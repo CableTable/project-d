@@ -10267,8 +10267,11 @@ try {
     assert.equal(await t('px').isVisible(), false, 'no part placed yet: the bar is about the layout');
     await t('panel-library').click();
     assert.equal(await page.locator('[data-ribbon-tab=Part]').count(), 0);
-    await libCard('Plate A').locator('[data-testid=lib-add]').click();
+    await libCard('Plate A').locator('[data-testid=lib-add]').click();                 // the first part is the live grid (TODO 364b1)
     assert.match(await t('cmd-prompt').textContent(), /Plate A \(100\.00 × 60\.00 mm\) added to Layout 1/);
+    const gridCopies = Number(await t('count').textContent());
+    assert.ok(gridCopies > 4, 'the grid is on the sheet: ' + gridCopies);
+    await libCard('Plate A').locator('[data-testid=lib-add]').click();                 // the second is a placed part
     await t('ptab-drawing').click();
     assert.equal(await t('placed-name').textContent(), 'Plate A');
     assert.equal(await t('px').isVisible(), true);
@@ -10295,23 +10298,24 @@ try {
     assert.ok(Math.abs(mid[0] - hint[1]) <= 0.51 && Math.abs(mid[1] - hint[2]) <= 0.51, 'centred on the drop point the hint showed, to whole mm (TODO 45): ' + mid + ' vs ' + hint.slice(1));
     assert.ok(Number(await t('px').inputValue()) % 1 === 0 && Number(await t('py').inputValue()) % 1 === 0, 'the dropped part sits on whole mm');
     const rows = await partRows();
-    assert.equal(rows.length, 2); assert.match(rows[0], /^Plate A\|100 × 60 · 1 copy$/); assert.match(rows[1], /^Dial\|[\d.]+ × [\d.]+ · 1 copy$/);
+    assert.equal(rows.length, 2); assert.match(rows[0], /^Plate A\|100 × 60 · \d+ copies$/); assert.match(rows[1], /^Dial\|[\d.]+ × [\d.]+ · 1 copy$/);
     assert.equal(await page.locator('[data-testid=part-rows] .prow').first().locator('[data-part-remove]').getAttribute('aria-label'), 'Take Plate A off this layout');
     await t('panel-library').click();
     await shotBoth('layout');
   });
 
-  await step('step and repeat per layout: pick the part; Fit to sheet on works out rows × columns, off lets them be typed (it may not fit, and says so); Apply makes them placed parts', async () => {
+  await step('step and repeat per layout: pick the part; Fit to sheet on works out rows × columns, off lets them be typed (it may not fit, and says so); a move makes them placed parts', async () => {
     await t('ptab-drawing').click();
     // Keep this older oversized-grid flow unanchored; TODO 127 covers matching placed cells.
-    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
+    const hits = page.locator('[data-group=parts] .part-hit');                       // the grid's copies come first, the two placed parts last
+    await hits.nth(-2).click({ force: true });
     await partTab(); await t('px').fill('850'); await t('px').press('Enter');
     await partTab(); await t('py').fill('550'); await t('py').press('Enter');
     await partTab(); await t('pa').fill('180'); await t('pa').press('Enter');
-    await page.locator('[data-group=parts] [data-i="1"] .part-hit').click({ force: true });
+    const dialBox = await hits.nth(-1).boundingBox();                               // below its middle: a live grid's gap strip lies over that
+    await hits.nth(-1).click({ force: true, position: { x: dialBox.width / 2, y: dialBox.height - 2 } });
     await partTab(); await t('px').fill('50'); await t('px').press('Enter');
     await partTab(); await t('py').fill('550'); await t('py').press('Enter');
-    await t('part').selectOption({ label: 'Plate A · 100 × 60' });
     const worked = gridOf(layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text)));
     assert.equal(await t('count').textContent(), String(worked.count));
     assert.equal(await t('fit-switch').isChecked(), true); assert.equal(await t('fit-state').textContent(), 'On');
@@ -10351,11 +10355,10 @@ try {
     assert.equal(await t('count').textContent(), '6');
     want = stepRepeat({ ...base, gripBottom: 0, partW: 100, partH: 60, fit: false, rows: 2, cols: 3, extraRows: [{ after: 1, mm: 12 }] });
     assert.equal(Math.round(want.gridH), 60 + 5 + 12 + 60);
-    // Apply: the copies become placed parts of their own and the grid is empty again
-    await t('apply').click();
+    // no Apply: a move makes the copies placed parts of their own and the grid is empty again
+    await bakeLive();
     assert.equal(await t('count').textContent(), '0');
-    assert.equal(await t('part').evaluate((s) => s.value), '', 'no grid part');
-    assert.match(await t('cmd-prompt').textContent(), /6 copies of Plate A are now placed parts of their own/);
+    assert.equal(await t('step-foot').evaluate((e) => e.classList.contains('idle')), true, 'no grid part');
     const after = await partRows();
     assert.match(after[0], /^Plate A\|100 × 60 · 7 copies$/);
     assert.equal(await page.locator('[data-group=parts] .part-hit').count(), 8);
@@ -10363,19 +10366,24 @@ try {
 
   let saved = null;
   await step('Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts', async () => {
+    // no part picker (TODO 364b1): Dial becomes the grid part in the file, opened again
+    const opened = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    opened.s.gridPart = Object.values(opened.parts).find((p) => p.name === 'Dial').id;
+    await closeTabs(/^Layout 1/);
+    await t('picker').setInputFiles({ name: 'Layout 1.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(opened)), 'latin1') });
+    await waitTab(page, 'Layout 1.dxf');
+    await t('ptab-drawing').click();
     await setSheet(420, 297);
     await layoutTab(); await grip('Top').fill('12'); await layoutTab(); await grip('Left').fill('8');
     await panelControl(page, page.locator('[data-key=gapX]')).fill('7'); await panelControl(page, page.locator('[data-key=gapY]')).fill('9');
     await t('rotate').selectOption('90'); await t('align').selectOption('topleft');
     await layoutTab(); await panelControl(page, page.locator('[data-key=crop]')).uncheck(); await layoutTab(); await panelControl(page, page.locator('[data-key=reg]')).check();
-    const dialLabel = await t('part').locator('option').evaluateAll((o) => o.map((x) => x.textContent).find((x) => x.startsWith('Dial')));
-    await t('part').selectOption({ label: dialLabel });
     await panelControl(page, page.locator('[data-key=rows]')).fill('2'); await panelControl(page, page.locator('[data-key=cols]')).fill('2');
     assert.equal(await t('count').textContent(), '4');
     assert.equal(await t('fit-switch').isChecked(), false);
     const dl = await downloaded(() => page.keyboard.press('Control+s'));
     saved = dl;
-    assert.equal(dl.name, 'Layout 1.dxf', 'a new layout: the first Save is a Save As, named after the layout');
+    assert.equal(dl.name, 'Layout 1.dxf', 'the layout saves under its name');
     assert.ok(/^[\x00-\x7f]*$/.test(dl.text), 'ASCII only');
     const doc = readDxf(dl.text);
     assert.equal(doc.entities.filter((e) => e.type === 'INSERT').length, 12, '7 plates, 1 dropped dial, 4 dials in the grid');
@@ -11462,10 +11470,11 @@ try {
     await t('fit-switch').uncheck();
     const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     const cols0 = Number(await field('cols').inputValue());
+    const copiesAre = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-group=parts] .part-hit').length === n, n, { timeout: 10000 });
     await field('rows').fill('1');
-    assert.equal(await copies(), cols0, 'one row, at once');
+    await copiesAre(cols0);                                                          // one row, at once
     await field('cols').fill('2');
-    assert.equal(await copies(), 2);
+    await copiesAre(2);
     await key('Control+z'); assert.equal(await copies(), cols0, 'one Undo: the columns');
     await key('Control+z'); assert.equal(await copies(), all, 'one more: the rows');
     await key('Control+y'); await key('Control+y'); assert.equal(await copies(), 2);
@@ -14252,6 +14261,7 @@ try {
       s = await state();
       assert.deepEqual(ctSizes(s, 'Plate F'), [[130, 90], [140, 100]], 'the original keeps 15 mm, the copy has 20 mm');
       await t('contour-close').click();
+      assert.equal(s.lay.s.gridPart, null, 'no linked contour part became the grid part');
       await shotBoth('todo147b-step');
       await t('nest').click();
       const nestNames = await t('nest-dialog').locator('.nnm').allTextContents();
@@ -32227,6 +32237,14 @@ try {
       assert.equal(meta.s.gridPart, 'fit'); assert.equal(meta.placed.length, 1);
       const copies = raw.entities.filter((e) => e.type === 'INSERT').map((e) => [10, 20].map((c) => e.r.v[e.r.c.indexOf(c)]).join());
       assert.equal(copies.length, 12); assert.equal(new Set(copies).size, 12, 'no cell overlaps the original');
+      // every cell taken: those copies as placed parts, and the same part still the live grid
+      const full = layoutFromRaw(raw);
+      full.placed.push(...placedAll(full).filter((p) => p.src === 'grid').map(({ partId, x, y, rot }) => ({ partId, x, y, rot, mirrorX: false, mirrorY: false })));
+      await closeTabs(/./);
+      await t('picker').setInputFiles({ name: 'fit-full.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(full)), 'latin1') });
+      await waitTab(page, 'fit-full.dxf'); await t('ptab-drawing').click();
+      assert.equal(await t('count').textContent(), '0');
+      assert.equal(await t('step-hint').textContent(), '4 × 3: 1 cell skipped');
     }
     await closeTabs(/./);
   });
@@ -32259,6 +32277,11 @@ try {
     }
     const preview = readMeta(await savedDoc());
     assert.equal(preview.placed.length, 2, 'derived copies are not stored');
+    // no Apply: each live change reports the skipped and dropped cells again
+    const rowsField = panelControl(page, page.locator('[data-key=rows]'));
+    for (const v of ['1', '2']) { await rowsField.fill(v); await rowsField.press('Tab'); }
+    assert.equal(await t('step-hint').textContent(), note);
+    assert.ok((await prompt()).includes(note), 'a live change reports skipped and dropped cells');
     await bakeLive();
     assert.equal(await sheetParts(), 4);
     const meta = readMeta(await savedDoc());
