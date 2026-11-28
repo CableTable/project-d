@@ -11050,6 +11050,7 @@ try {
     await t('new-layout').click();
     assert.equal(await t('nudge-step').count(), 1);
     await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click(); await t('ptab-drawing').click();
+    await page.locator('[data-group=parts] .part-hit').first().click({ force: true });       // TODO 364b1: the first part is the grid; the bar shows the step for a selected copy
     assert.equal(await t('nudge-step').inputValue(), '2.5', 'remembered after a reload');
     await partTab(); await t('nudge-step').fill('1'); await t('nudge-step').press('Enter');
   });
@@ -12197,7 +12198,7 @@ try {
     assert.equal(await guideLines(), 2);
     await menuItem('Edit', 'Undo history…'); await t('hist-dialog').waitFor();
     const rows = await page.locator('[data-testid=hist-row] > span:last-child').allTextContents();
-    assert.deepEqual(rows, ['Start', 'Add Plate A', 'Add guide', 'Add guide', 'Move guide', 'Delete guide']);
+    assert.deepEqual(rows, ['Start', 'Add guide', 'Add guide', 'Move guide', 'Delete guide']);       // TODO 364b1: the plate comes from an opened file (freshLayoutWithPlate), not an Add step
     await page.keyboard.press('Escape'); await t('hist-dialog').waitFor({ state: 'detached' });
     await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
     assert.equal(await guideLines(), 0, 'every step undone');
@@ -20383,17 +20384,17 @@ try {
   await step('Sheet resize: a click on a handle then a click at the new place does it too; typed Width and Height are whole mm', async () => {
     await threeParts();
     await layoutTab(); await t('sheet-select').click();
-    const a = await handleAt('right'), b = await at(1080, 350);       // 1100 is past the canvas's right edge now that the command line no longer takes the bottom 64 px
+    const a = await handleAt('right'), b = await at(1050, 350);       // 1080 is at the canvas's right edge since the Layout panel is 30% of the window (TODO 364b1)
     await page.mouse.click(a.x, a.y);
     assert.equal(await page.locator('[data-testid=sheet-handle-hot]').count(), 1, 'hot after one click');
     assert.match(await prompt(), /Sheet resize: click the new place, or Esc/);
     await page.mouse.move(b.x, b.y, { steps: 4 });
     await frames();                                                      // the readout follows the pointer on the next frame
     const ro = await t('sheet-readout').textContent(), mw = /^W (\d+) × H 700 mm$/.exec(ro);
-    assert.ok(mw); near1(Number(mw[1]), 1080, 'width');
+    assert.ok(mw); near1(Number(mw[1]), 1050, 'width');
     await page.mouse.click(b.x, b.y);
     await sizeChanged('sheetW', 1000);
-    near1((await sizeNum())[0], 1080, 'set');
+    near1((await sizeNum())[0], 1050, 'set');
     assert.equal(await page.locator('[data-testid=sheet-handle-hot]').count(), 0);
     await layoutTab(); await panelControl(page, page.locator('[data-key=sheetW]')).fill('1000.6'); await panelControl(page, page.locator('[data-key=sheetW]')).press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1001');
@@ -25637,7 +25638,7 @@ try {
     await t('nest').click();
     const dlg = page.locator('[data-testid=nest-dialog]');
     assert.equal(await dlg.getAttribute('role'), 'dialog'); assert.equal(await dlg.getAttribute('aria-label'), 'Auto-nest'); assert.equal(await dlg.getAttribute('data-state'), 'idle');
-    assert.match(await t('nest-sub').textContent(), /^Layout \d+ · sheet 1000 × 700 mm · gripper 0 mm · gap 5 mm$/);
+    assert.match(await t('nest-sub').textContent(), /^Layout \d+\.dxf · sheet 1000 × 700 mm · gripper 0 mm · gap 5 mm$/);       // TODO 364b1: nestLayout opens its parts from a file
     assert.equal(await t('nest-gap').textContent(), '5 mm');
     assert.deepEqual(await page.locator('[data-testid^=nest-rot-]').allTextContents(), ['0° only', '0° + 180°', 'Every 90°', 'Free angles']);
     assert.equal(await t('nest-rot-all').getAttribute('aria-pressed'), 'true');
@@ -27912,6 +27913,7 @@ try {
       await q('new-layout').click();
       await q('panel-library').click();
       await p.locator('[data-testid=lib-list] .card[data-name="Plate A"] [data-testid=lib-add]').click();
+      await p.locator('[data-testid=lib-list] .card[data-name="Plate A"] [data-testid=lib-add]').click();       // TODO 364b1: the first is the grid, the second a selected placed part
       await q('ptab-drawing').click();
       await q('px').fill('950'); await q('px').press('Enter');
       await waitTinted('r > 150 && r - g > 40 && g - b > 40', 'a part off the sheet keeps the mark colour in Wireframe');
@@ -29061,7 +29063,7 @@ try {
     await click(100, 100);
     await t('bal-panel').waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.querySelector('[data-testid=bal-chip]').textContent === 'Balloon 1');
-    await page.locator('.tabs .dtab:not([aria-label])').nth(1).click(); await frames();       // (the first tab is the empty Drawing 1)
+    await page.locator('.tabs .dtab').filter({ has: page.locator('.tname', { hasText: /^Layout 1\.dxf$/ }) }).click(); await frames();       // tab A: freshLayoutWithPlate opens it from a file (TODO 364b1)
     assert.equal(await t('bal-panel').isVisible(), false, 'switching to tab A clears the selection (A has a balloon with the same id)');
     assert.equal(await page.locator('[data-testid=bal-row].hi').count(), 0);
     assert.deepEqual(await balNums(), ['1', '2', '3']);
@@ -34138,7 +34140,7 @@ try {
     const within = (r, budgets) => { for (const [action, paints] of Object.entries(budgets)) assert.ok(r[action].paints <= paints, `${action}: full paints ${r[action].paints} exceeds ${paints}`); };
     const big = Buffer.from(writeDxf(bigDoc(20000)));
     const lay = await flow((p) => interactLayout(p, big, 'lag-big.dxf', 2));
-    assert.deepEqual(Object.keys(lay), ['open', 'Add to layout x 3', 'Layout wheel', 'Layout pan', 'Layout zoom in', 'Layout Measure hover', 'Layout Line hover', 'Layout part click', 'Layout part drag', 'Layout undo', 'Layout sheet size', 'Layout Apply']);
+    assert.deepEqual(Object.keys(lay), ['open', 'Add to layout x 3', 'Layout wheel', 'Layout pan', 'Layout zoom in', 'Layout Measure hover', 'Layout Line hover', 'Layout part click', 'Layout part drag', 'Layout undo', 'Layout sheet size']);
     assert.ok(lay['Layout undo'].lineTo > 30000, `two placed parts paint: lineTo ${lay['Layout undo'].lineTo}`);
     assert.equal(lay['Layout wheel'].snap, '1', 'Layout wheel reuses the kept picture after the burst');
     within(lay, { 'Layout wheel': 1, 'Layout pan': 1, 'Layout zoom in': 1, 'Layout Measure hover': 0, 'Layout Line hover': 0, 'Layout part click': 0, 'Layout part drag': 2, 'Layout undo': 2 });
@@ -38918,7 +38920,8 @@ try {
     await open97c(tab === 'Layout' ? layoutRaw(lay) : raw, `distribute292-${tab}.dxf`);
     if (tab === 'Drawing') { await t('ptab-objects').click(); await page.locator('.or.layer[data-layer=Locked] [data-act=lock]').click(); await t('ptab-drawing').click(); }
     await key97c('Control+a');
-    if (tab === 'Layout') await click(200, 50, { shift: true });
+    // (450, 225): the middle of the group's slanted line; (200, 50) is under the command history rows since the Layout panel is 30% wide (TODO 364b1)
+    if (tab === 'Layout') await click(450, 225, { shift: true });
     const boxes = async () => {
       const saved = await savedDoc();
       if (tab === 'Layout') { const l = layoutFromRaw(saved); return l.placed.map((p) => placedBox(l.parts[p.partId], p)); }
@@ -38940,7 +38943,7 @@ try {
     await expectNote(/^Distribute cancelled$/); assert.deepEqual(await boxes(), before);
     await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/); await click(140, 100);
     await expectNote(/an object in the selection cannot be the rectangle/); assert.deepEqual(await boxes(), before);
-    await click(200, 50); await expectNote(/^Distributed left edges \(the rectangle\)$/);
+    await click(450, 225); await expectNote(/^Distributed left edges \(the rectangle\)$/);
     const area = await boxes();
     approx(area[0][0], 50, .001, 'near edge flush'); approx(area[2][2], 500, .001, 'far edge uses whole group');
     approx(area[1][0], 245, .001, 'chosen edges evenly spaced'); assert.deepEqual(area.slice(3), before.slice(3), 'target stays put');
@@ -38964,7 +38967,7 @@ try {
       await key97c('Control+z'); assert.deepEqual(boxes97i2(await savedDoc()), boxes97i2(inch));
     } else {
       const two = structuredClone(lay); two.placed.splice(2, 1);
-      await open97c(layoutRaw(two), 'distribute292-two-layout.dxf'); await key97c('Control+a'); await click(200, 50, { shift: true });
+      await open97c(layoutRaw(two), 'distribute292-two-layout.dxf'); await key97c('Control+a'); await click(450, 225, { shift: true });
       const sheetBefore = await boxes();
       const sheetWidth = layoutFromRaw(await savedDoc()).s.sheetW;
       await t('arrange-rel').selectOption('sheet'); await t('distribute-left').click(); await expectNote(/^Distributed left edges \(the sheet\)$/);

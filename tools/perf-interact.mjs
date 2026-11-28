@@ -191,8 +191,7 @@ export async function interactLayout(page, buffer, name = 'lay.dxf', n = 2) {
       for (const [key, v] of [['sheetW', '3000'], ['sheetH', '2000']]) { const f = page.locator(`[data-key=${key}]:visible`).first(); await f.fill(v); await f.press('Enter'); }
       await frame();
     });
-    console.log(`grid copies after the sheet size: ${await page.locator('[data-testid=count]').textContent()}`);
-    await run('Layout Apply', async () => { await page.locator('[data-testid=apply]').dispatchEvent('click'); });
+    console.log(`grid copies after the sheet size: ${await page.locator('[data-testid=count]').textContent()}`);       // TODO 364b1: the grid is live, no Apply to time
     return results;
   } finally { await stop(); }
 }
