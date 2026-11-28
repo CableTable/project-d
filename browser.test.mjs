@@ -13,9 +13,9 @@ import { decode as decodeText } from './web/text.js';
 import { readOverride } from './web/dimension-text.js';
 import { stepRepeat } from './web/layout.js';
 import { readDxf, decodeDxf, flatten, mapply } from './web/drawing.js';
-import { readMeta, newLayout, makePart, layoutRaw, layoutFromRaw, gridOf, objectPart, objectPlacement, objectDoc, layersOf } from './web/layoutdoc.js';
+import { readMeta, newLayout, makePart, layoutRaw, layoutFromRaw, gridOf, placedAll, objectPart, objectPlacement, objectDoc, layersOf } from './web/layoutdoc.js';
 import { newDoc, addEntities, addLayer, addBlock, entity, insert as dxfInsert, text as dxfText, mtext as dxfMtext, roundRect, circle as dxfCircle, line as dxfLine, arc as dxfArc, ellipse as dxfEllipse, lwpoly as dxfPoly, point, writeDxf, writeDxfSteps } from './web/dxf-write.js';
-import { placedBox, placedMat } from './web/apply.js';
+import { placedBox, placedMat, bakeGrid } from './web/apply.js';
 import * as GR from './web/grips.js';
 import { rotateEntities } from './web/rotate.js';
 import { rotateAbout } from './web/place.js';
@@ -3723,7 +3723,7 @@ try {
       await q('ptab-step').click(); assert.equal(await q('step-panel').isVisible(), true); assert.equal(await q('parts-panel').isVisible(), false);
       await q('ptab-drawing').click(); await p.locator('.rail [data-tool=step]').click();
       assert.equal(await q('ptab-step').getAttribute('aria-selected'), 'true', 'rail opens Step and repeat');
-      await fold('step-panel').click(); assert.equal(await q('apply').isVisible(), false);
+      await fold('step-panel').click(); assert.equal(await q('rotate').isVisible(), false);
       await p.locator('[data-ribbon-tab=Home]').click();
       await p.locator('.ribbon-body').getByRole('button', { name: 'Step and repeat', exact: true }).click();
       assert.equal(await q('ptab-step').getAttribute('aria-selected'), 'true', 'ribbon entry opens Step and repeat');
@@ -4800,8 +4800,8 @@ try {
         await checkText('.panel .sec, .panel .lbl, .layer.current .nm, .layer.current .lbl, .ptab.on, .status .lbl');
         await p.screenshot({ path: `${shotDir}/todo110a-drawing-${mode}.png` });
         await q('picker').setInputFiles({ name: 'R19 layout.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(layoutFixture)), 'latin1') });
-        await q('apply').waitFor({ state: 'visible' });
-        await checkText('.layer.on .nm, .layer.on .lbl, .stepbox .sec, .stepbox .field, .stepbox .lbl, .stepfoot .btn.primary:not(:disabled), .stepfoot .lbl');
+        await q('step-panel').waitFor({ state: 'visible' });
+        await checkText('.layer.on .nm, .layer.on .lbl, .stepbox .sec, .stepbox .field, .stepbox .lbl, .stepfoot .lbl');
         await p.screenshot({ path: `${shotDir}/todo110a-layout-${mode}.png` });
         await p.locator('.tabs .dtab', { hasText: 'outline.dxf' }).click();
         await p.emulateMedia({ colorScheme: mode === 'light' ? 'dark' : 'light' });
@@ -4814,15 +4814,31 @@ try {
     } finally { await context.close(); }
   });
 
-  const partText = () => t('part').evaluate((s) => s.selectedOptions[0].textContent);
-  await step('start state: one empty "Drawing 1", no sample data, Apply disabled with its hint', async () => {
+  // TODO 364b1: no part picker. The first row of the parts list, as 'name · W × H' ('' = no parts)
+  const partText = () => page.evaluate(() => {
+    const r = document.querySelector('[data-testid=part-rows] .prow');
+    return r ? `${r.querySelector('.nm').textContent} · ${r.querySelector('.mono').textContent.split(' · ')[0]}` : '';
+  });
+  // TODO 364b1: no Apply. Nudging every part right and back turns the live grid into the same placed parts (what Apply gave)
+  // The live grid of a layout built here, turned into an applied grid (what Apply did; a move would take copies off their slots)
+  const bakedFile = (made, gid = 'g1') => {
+    const L = gridOf(made);
+    bakeGrid(made, gid, placedAll(made, L).filter((p) => p.src === 'grid').map(({ partId, x, y, rot }) => ({ partId, x, y, rot, mirrorX: false, mirrorY: false })), L);
+    made.s.gridPart = null;
+    return made;
+  };
+  const bakeLive = async (pg = page) => {
+    await pg.evaluate(() => document.activeElement?.blur());
+    for (const k of ['Control+a', 'ArrowRight', 'ArrowLeft', 'Escape']) await pg.keyboard.press(k);
+  };
+  await step('start state: one empty "Drawing 1", no sample data, no Apply and no part picker', async () => {
     assert.deepEqual(await tabNames(), ['Drawing 1']);
     assert.equal(await t('count').textContent(), '0');
     assert.deepEqual(await page.locator('.layer .nm').allTextContents(), [], 'an empty drawing has no layers');
     assert.equal(await page.locator('[data-group=parts] [data-i]').count(), 0);
     assert.equal(await t('mode-part').count(), 0, 'no Part | Layout switch');
     assert.equal(await t('new-layout').textContent(), 'New layout');
-    assert.equal(await t('apply').isDisabled(), true);
+    assert.equal(await t('apply').count() + await t('part').count(), 0);
     for (const id of ['sheet-panel', 'step-panel', 'propbar', 'drawing-panel']) assert.equal(await t(id).isVisible(), false, id);
     const body = await page.locator('body').textContent();
     assert.ok(!/Overlay-A|overlays-oct|front-panel|Print · /.test(body), 'no sample data');
@@ -4938,7 +4954,7 @@ try {
     await page.waitForFunction(() => document.querySelector('.tabs .dtab.on').dataset.kind === 'layout');
     assert.deepEqual(await tabNames(), ['overlay.dxf', 'overlay layout']);
     assert.equal(await partText(), 'overlay · 120 × 80');
-    assert.equal(await t('apply').isDisabled(), false);
+    assert.notEqual(await t('count').textContent(), '0', 'the grid is on the sheet at once');
   });
 
   await step('TODO 284: default sheet case: 64, 8 × 8, 88%', async () => {
@@ -7083,7 +7099,7 @@ try {
 
   await step('an empty tab: Apply disabled, Save and PDF say there is nothing yet', async () => {
     await t('new-tab').click();
-    assert.equal(await t('apply').isDisabled(), true);
+    assert.equal(await t('apply').count(), 0, 'no Apply button at all');
     await page.keyboard.press('Control+s');
     assert.match(await t('cmd-prompt').textContent(), /Nothing to save yet/);
     await t('pdf-open').click();
@@ -7748,10 +7764,10 @@ try {
     assert.equal(await page.locator('.tabs .dtab.on').getAttribute('data-kind'), 'layout');
     assert.match((await tabNames()).at(-1), /^Layout 1$/);
     assert.equal(await t('count').textContent(), '0');
-    assert.equal(await partText(), 'No parts yet');
-    assert.match(await t('step-hint').textContent(), /Pick a part to repeat over the sheet, or add parts from the Parts library/);
-    assert.equal(await t('apply').isDisabled(), true);
-    await setSheet(420, 297);                                                                        // this layout's own sheet
+    assert.equal(await partText(), '', 'no parts yet');
+    assert.match(await t('step-hint').textContent(), /Add a part from the Parts library, or paste one: it is repeated over the sheet/);
+    assert.equal(await t('step-foot').evaluate((e) => e.classList.contains('idle')), true, 'no grid part: only the hint');
+    await setSheet(420, 297);                                                                       // this layout's own sheet
     assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
     await menuItem('File', 'New layout');
     assert.match((await tabNames()).at(-1), /^Layout 2$/);
@@ -10093,6 +10109,23 @@ try {
     await waitTab(page, 'library-fixture.dxf');
     await closeTabs(/./);
   };
+  /** A layout with these library parts as placed parts and no grid (the first part added on an empty layout is the live grid, TODO 364b1):
+      added, saved, and opened again with the grid taken out, each where Add put it before (the sheet's middle, then 10 mm on). */
+  const looseLayout = async (...names) => {
+    await closeTabs(/./);
+    await ensureLibraryParts();
+    await t('new-layout').click();
+    await t('panel-library').click();
+    for (const n of names) await libCard(n).locator('[data-testid=lib-add]').click();
+    const lay = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    const ids = names.map((n) => Object.values(lay.parts).find((p) => p.name === n).id);
+    lay.s.gridPart = null;
+    lay.placed = ids.map((partId, k) => ({ partId, x: Math.round(lay.s.sheetW / 2 + 10 * k - lay.parts[partId].w / 2), y: Math.round(lay.s.sheetH / 2 + 10 * k - lay.parts[partId].h / 2), rot: 0 }));
+    await closeTabs(/./);
+    await t('picker').setInputFiles({ name: 'Layout 1.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(lay)), 'latin1') });
+    await waitTab(page, 'Layout 1.dxf');
+    await t('panel-library').click();
+  };
   const nameDlg = page.locator('[data-testid=name-dialog]');
   const ctxItems = () => page.locator('[data-testid=ctx-menu] .mi').allTextContents();
   /** A screenshot of a screen light and dark: show() opens what is to be seen, hide() puts it away again. */
@@ -10617,10 +10650,10 @@ try {
     await t('ptab-step').click();
     const panel = await rectOf(page.locator('aside.panel'));
     assert.equal(await page.locator('aside.panel').evaluate((e) => e.scrollTop), 0);
-    const apply = await rectOf(t('apply')), count = await rectOf(t('count'));
-    assert.ok(apply.y >= panel.y && apply.y + apply.height <= panel.y + panel.height + 1, 'Apply is in view: ' + JSON.stringify([apply, panel]));
+    const nest = await rectOf(t('nest')), count = await rectOf(t('count'));
+    assert.ok(nest.y >= panel.y && nest.y + nest.height <= panel.y + panel.height + 1, 'Auto-nest is in view: ' + JSON.stringify([nest, panel]));
     assert.ok(count.y >= panel.y && count.y + count.height <= panel.y + panel.height + 1, 'the count line is in view');
-    assert.equal(await t('apply').isDisabled(), false);
+    assert.equal(await t('apply').count(), 0);
     await page.setViewportSize({ width: 1440, height: 900 });
     // Add to layout again from the drawing: loose copies, each 10 mm right and up from the last, on the sheet
     await page.locator('.tabs .dtab[data-kind=drawing]').first().click();
@@ -10640,8 +10673,6 @@ try {
   });
 
   await step('review: Rows and Columns say why a typed value is refused; a huge count is refused with a note', async () => {
-    await t('apply').click();                                                         // the grid becomes placed parts, so a new grid can be picked
-    await t('part').selectOption({ index: 1 });
     await t('fit-switch').uncheck();
     const rows = panelControl(page, page.locator('[data-key=rows]'));
     for (const v of ['0', '-3', 'abc']) {
@@ -10700,9 +10731,8 @@ try {
     assert.match(await t('lib-nomatch').textContent(), /No part matches "zzz-no-such-part"/);
     await page.locator('[data-testid=lib-search]').fill('');
     assert.equal(await page.locator('[data-testid=lib-menu]').first().getAttribute('title'), 'Open as drawing, Rename, Export, Delete');
-    await libCard('Plate A').locator('[data-testid=lib-add]').click();
+    await libCard('Plate A').locator('[data-testid=lib-add]').click();                 // the first part: Plate A fills the sheet as a grid
     await t('ptab-drawing').click();
-    await t('part').selectOption({ index: 1 });                                        // Plate A fills the sheet as a grid
     await layoutTab();
     for (const k of ['Top', 'Right', 'Bottom', 'Left']) await grip(k).fill('30');
     await layoutTab(); await panelControl(page, page.locator('[data-key=reg]')).check();
@@ -10881,11 +10911,7 @@ try {
     return n;
   });
   const freshLayoutWithPlate = async () => {
-    await closeTabs(/./);
-    await ensureLibraryParts();
-    await t('new-layout').click();
-    await t('panel-library').click();
-    await libCard('Plate A').locator('[data-testid=lib-add]').click();
+    await looseLayout('Plate A');
     await t('ptab-drawing').click();
   };
 
@@ -11171,7 +11197,7 @@ try {
     await freshLayoutWithPlate();
     assert.equal(await t('step-foot').evaluate((e) => e.classList.contains('idle')), true);
     assert.equal(await t('count').isVisible(), false, 'no big 0');
-    assert.equal(await t('apply').isVisible(), false);
+    assert.equal(await t('apply').count(), 0);
     assert.equal(await t('step-foot').evaluate((e) => getComputedStyle(e).position), 'static');
     await partTab(); await t('px').fill('50'); await t('px').press('Enter'); await partTab(); await t('py').fill('100'); await t('py').press('Enter');
     await t('dup-count').fill('1'); await t('dup-count').press('Enter'); await t('dup-gap').fill('5'); await t('dup-gap').press('Enter');
@@ -11277,19 +11303,17 @@ try {
   await step('placing: a part of the step and repeat grid becomes a placed part of its own when it is changed', async () => {
     await t('new-layout').click();
     await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click(); await t('ptab-drawing').click();
-    await t('apply').isDisabled();
-    await t('part').selectOption({ index: 1 });
     const n = Number(await t('count').textContent());
     assert.ok(n > 4);
     await page.locator('[data-group=parts] [data-i="3"] .part-hit').click({ force: true });
     await partTab(); await t('px').fill('5'); await t('px').press('Enter');
     assert.match(await prompt(), /The step and repeat grid became separate placed parts/);
-    assert.equal(await t('count').textContent(), '0', 'the grid is cleared, as Apply does');
-    assert.equal(await nParts(), n + 1);
+    assert.equal(await t('count').textContent(), '0', 'the grid is cleared: its copies are placed parts');
+    assert.equal(await nParts(), n);
     assert.equal((await pos())[0], 5);
     await page.keyboard.press('Control+z');
     assert.equal(await t('count').textContent(), String(n), 'undo brings the grid back');
-    assert.equal(await nParts(), n + 1 - 0, 'the same parts');
+    assert.equal(await nParts(), n, 'the same parts');
     await closeTabs(/./);
   });
 
@@ -11299,47 +11323,45 @@ try {
     addEntities(small, roundRect(0, 0, 100, 60, 0));
     made.parts.grid = makePart('grid', 'Grid part', small, 1);
     Object.assign(made.s, { sheetW: 1000, sheetH: 700, gridPart: 'grid', rows: 2, cols: 2, fit: false, gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0 });
-    await t('picker').setInputFiles({ name: 'applied-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await t('picker').setInputFiles({ name: 'applied-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(bakedFile(made)))) });
     await waitTab(page, 'applied-grid.dxf');
     await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
     const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     const rows = field('rows'), cols = field('cols'), gapX = field('gapX');
     const copy = (i) => page.locator(`[data-group=parts] [data-i="${i}"] .part-hit`).click({ force: true });
-    assert.equal(await t('count').textContent(), '4');
-    await t('apply').click();
-    assert.equal(await nParts(), 4); assert.equal(await t('count').textContent(), '0'); assert.equal(await t('apply').textContent(), 'Apply');
-    // a copy selected: the section holds its grid; Rows 3 and a wider gap make six copies once Update grid is pressed
+    await page.keyboard.press('Escape');                                    // a file opens with a copy selected
+    assert.equal(await nParts(), 4); assert.equal(await t('count').textContent(), '0'); assert.equal(await t('apply').count(), 0);
+    // a copy selected: the section holds its grid; Rows 3 (on Tab) and a wider gap lay six copies at once, one Undo each
     await copy(0);
     assert.equal(await rows.inputValue(), '2'); assert.equal(await cols.inputValue(), '2'); assert.equal(await gapX.inputValue(), '5');
     assert.equal(await t('fit-switch').isChecked(), false);
-    await rows.fill('3'); await gapX.fill('20');
-    const shown = await (await page.waitForFunction(() => { const c = document.querySelector('[data-testid=count]').textContent; return c === '6' && c; }, null, { timeout: 30000 })).jsonValue();
-    assert.equal(shown, '6', 'the section shows the applied grid: 3 rows of 2');
-    assert.equal(await t('apply').textContent(), 'Update grid');
-    assert.equal(await nParts(), 4, 'nothing moves before Update grid');
+    await rows.fill('3');
+    assert.equal(await nParts(), 4, 'typed Rows wait for Enter or leaving the field');
+    await rows.press('Tab');
+    assert.equal(await nParts(), 6, '3 rows of 2, at once');
+    assert.match(await prompt(), /^Grid updated: 4 copies laid again, 2 added\. Copies moved by hand/);
+    await page.waitForTimeout(900);       // past pushLay's 0.8 s merge window
+    await gapX.fill('20');
     await shotBoth('step-update-grid');
-    await t('apply').click();
-    const said = await (await page.waitForFunction(() => { const s = document.querySelector('[data-testid=cmd-prompt]').textContent; return /^Grid updated/.test(s) && s; }, null, { timeout: 30000 })).jsonValue();
-    assert.equal(await nParts(), 6);
-    assert.match(said, /^Grid updated: 4 copies laid again, 2 added\. Copies moved by hand/);
     const lay = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
     const xs = [...new Set(lay.placed.map((p) => p.x))].sort((a, b) => a - b), ys = new Set(lay.placed.map((p) => p.y));
     assert.equal(xs.length, 2); assert.equal(Math.round(xs[1] - xs[0]), 120, 'width 100 + the new gap 20'); assert.equal(ys.size, 3);
     assert.equal(new Set(lay.placed.map((p) => p.gid)).size, 1, 'the six copies are one grid, saved with the layout');
     assert.equal(Object.keys(lay.grids).length, 1); assert.equal(Object.values(lay.grids)[0].rows, 3);
-    // one undo step
-    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
-    assert.equal(await nParts(), 4, 'Update grid is one undo step'); await page.keyboard.press('Control+y'); assert.equal(await nParts(), 6);
-    // a copy moved by hand leaves the grid: Update keeps it, and the other copies follow the new rows
+    // one undo step per change: the gap, then the rows
+    const key = async (k) => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press(k); };
+    await key('Control+z'); assert.equal(await nParts(), 6, 'the first Undo takes back the gap only');
+    await key('Control+z'); assert.equal(await nParts(), 4, 'the second takes back the rows');
+    await key('Control+y'); await key('Control+y'); assert.equal(await nParts(), 6);
+    // a copy moved by hand leaves the grid: a change keeps it, and the other copies follow the new rows
     await copy(0); await partTab(); await t('px').fill('5'); await t('px').press('Enter');
-    await copy(1); await rows.fill('2');
-    await t('apply').click();
+    await copy(1); await rows.fill('2'); await rows.press('Tab');
     assert.equal(await nParts(), 4, 'the moved copy, and three laid again in 2 rows (its own slot stays empty)');
     assert.match(await prompt(), /^Grid updated: 3 copies laid again, 2 taken off\. Copies moved by hand stay where they are$/);
-    // the moved copy is on its own now: the live grid is in the section (no grid part, Apply)
+    // the moved copy is on its own now: the live grid is in the section (no grid part)
     await copy(0); await partTab();
     assert.equal((await pos())[0], 5, 'the moved copy stayed');
-    assert.equal(await t('apply').textContent(), 'Apply'); assert.equal(await t('count').textContent(), '0');
+    assert.equal(await t('count').textContent(), '0');
     await closeTabs(/./);
   });
 
@@ -11350,7 +11372,8 @@ try {
     made.parts.grid = makePart('grid', 'Grid part', small, 1); made.parts.other = makePart('other', 'Other part', other, 1);
     made.placed.push({ partId: 'other', x: 900, y: 20, rot: 0, mirrorX: true });   // keeps the second part in the file; mirrored, so the second grid does not anchor on it
     Object.assign(made.s, { sheetW: 1000, sheetH: 700, gridPart: 'grid', rows: 3, cols: 2, fit: false, align: 'topleft', gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0 });
-    await t('picker').setInputFiles({ name: 'gap-after.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    const gapFile = () => Buffer.from(writeDxf(layoutRaw(bakedFile(structuredClone(made)))));
+    await t('picker').setInputFiles({ name: 'gap-after.dxf', mimeType: 'text/plain', buffer: gapFile() });
     await waitTab(page, 'gap-after.dxf');
     await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
     // the distinct left / top edges (sheet mm, y down) of the 100 mm wide copies of the grid part
@@ -11362,7 +11385,7 @@ try {
     const gap = (g) => page.locator(`[data-gap=${g}]`).click({ force: true, position: g[0] === 'r' ? { x: 30, y: 5 } : { x: 5, y: 30 }, timeout: 5000 });
     const field = (g) => page.locator(`[data-gap-row=${g}] input`);
     const key = async (k) => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press(k); };
-    await t('apply').click();
+    await key('Escape');                                                    // a file opens with a copy selected
     assert.equal(await nParts(), 7); assert.deepEqual(await ys(), [0, 65, 130]);
     // under a drawing tool the strips let clicks through to the sheet and parts; Select takes them again
     const through = () => page.locator('[data-gap=r1]').evaluate((e) => getComputedStyle(e).pointerEvents);
@@ -11396,15 +11419,20 @@ try {
     assert.deepEqual(await xs(), [0, 115], 'the column after column 1 moved 10 mm');
     assert.deepEqual(await ys(), [0, 65, 130]);
     // two applied grids, nothing selected: the command line asks for a copy, and nothing changes
-    await page.waitForTimeout(900);
-    await page.keyboard.press('Escape'); await key('Escape');
-    await t('ptab-step').click();
-    await t('part').selectOption('other'); await panelControl(page, page.locator('[data-key=rows]')).fill('2'); await panelControl(page, page.locator('[data-key=cols]')).fill('2'); await t('align').selectOption('centre');
-    await t('apply').click();
+    // (no Apply, one live grid part per layout: the second grid comes from a file, the first already applied with its gap after column 1)
+    await closeTabs(/./);
+    made.s.extraCols = [{ after: 1, mm: 10 }];
+    bakedFile(made, 'g2');                                                   // ids unlike the tab before: its picked gap names 'g1'
+    Object.assign(made.s, { gridPart: 'other', rows: 2, cols: 2, align: 'centre', extraCols: [] });
+    await t('picker').setInputFiles({ name: 'two-grids.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(bakedFile(made, 'g3')))) });
+    await waitTab(page, 'two-grids.dxf');
+    await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
+    await key('Escape');
     assert.equal(await nParts(), 11);
+    const listed = await page.locator('[data-gap-row]').count();            // renderGaps keeps the closed tab's rows when the new one has none (older than 364b1)
     await page.locator('[data-gap=c1]').first().click({ force: true, position: { x: 5, y: 30 } });
     await page.waitForFunction(() => document.querySelector('[data-testid=cmd-prompt]').textContent === 'Select a copy of the grid first', null, { timeout: 5000 });
-    assert.equal(await page.locator('[data-gap-row]').count(), 0);
+    assert.equal(await page.locator('[data-gap-row]').count(), listed, 'the click added no gap');
     assert.deepEqual(await xs().then((x) => x.slice(0, 2)), [0, 115], 'nothing moved');
     // a copy of the first grid selected: its gaps only
     await copy();
@@ -11417,6 +11445,74 @@ try {
     await t('ptab-drawing').click();
     assert.equal(await t('gap-panel').isVisible(), false);
     await closeTabs(/./);
+  });
+
+  await step('TODO 364b1: the grid is live: the first added part fills the sheet at once, one Undo per change, no Apply; Auto-nest keeps it as placed parts', async () => {
+    await closeTabs(/./);
+    await ensureLibraryParts();
+    await t('new-layout').click();
+    await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click();
+    await t('ptab-drawing').click();
+    const copies = () => page.locator('[data-group=parts] .part-hit').count();
+    const key = async (k) => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press(k); };
+    const all = await copies();
+    assert.ok(all > 4, 'the first added part is the grid part: ' + all);
+    assert.equal(await t('count').textContent(), String(all));
+    assert.equal(await t('apply').count() + await t('part').count(), 0);
+    await t('fit-switch').uncheck();
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
+    const cols0 = Number(await field('cols').inputValue());
+    await field('rows').fill('1');
+    assert.equal(await copies(), cols0, 'one row, at once');
+    await field('cols').fill('2');
+    assert.equal(await copies(), 2);
+    await key('Control+z'); assert.equal(await copies(), cols0, 'one Undo: the columns');
+    await key('Control+z'); assert.equal(await copies(), all, 'one more: the rows');
+    await key('Control+y'); await key('Control+y'); assert.equal(await copies(), 2);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.screenshot({ path: `${shotDir}/todo364b1-live-${theme}.png` });
+    }
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await page.screenshot({ path: `${shotDir}/todo364b1-live-1024.png` });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await t('nest').click(); await t('nest-run').click(); await t('nest-apply').click();
+    assert.equal(await copies(), 3, 'the two live copies stay and the nested part joins them');
+    assert.equal(await t('count').textContent(), '0');
+    await key('Control+z'); assert.equal(await copies(), 2); assert.equal(await t('count').textContent(), '2', 'one Undo: the grid is live again');
+    await closeTabs(/./);
+  });
+
+  await step('TODO 364b1: a part pasted on an empty layout becomes the grid', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'paste-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'paste-grid.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click();
+    await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    assert.equal(await page.locator('[data-group=parts] .part-hit').count(), Number(await t('count').textContent()));
+    await closeTabs(/./);
+  });
+
+  await step('TODO 364b1: the panel on a Layout tab is 30% of the window and resizes up to 50%; a drawing tab keeps 290 and 520', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await context.newPage();
+      await p.goto(URL_); await p.getByTestId('new-tab').waitFor();
+      const width = () => p.locator('aside.panel').evaluate((e) => Math.round(e.getBoundingClientRect().width));
+      const press = async (k) => { await p.getByTestId('panel-resize').focus(); await p.keyboard.press(k); };
+      await p.getByTestId('picker').setInputFiles('fixtures/overlay.dxf'); await waitTab(p, 'overlay.dxf');
+      assert.equal(await width(), 290);
+      await p.getByTestId('new-layout').click(); await p.locator('.tabs .dtab.on[data-kind=layout]').waitFor();
+      assert.equal(await width(), 432, '30% of 1440');
+      await press('End'); assert.equal(await width(), 720, '50% of 1440');
+      await p.locator('.tabs .dtab', { hasText: 'overlay.dxf' }).click();
+      assert.equal(await width(), 290, 'the drawing tab keeps its own width');
+      await press('End'); assert.equal(await width(), 520);
+    } finally { await context.close(); }
   });
 
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
@@ -14156,10 +14252,6 @@ try {
       s = await state();
       assert.deepEqual(ctSizes(s, 'Plate F'), [[130, 90], [140, 100]], 'the original keeps 15 mm, the copy has 20 mm');
       await t('contour-close').click();
-      const choices = await t('part').locator('option').allTextContents();
-      assert.deepEqual(choices.filter((n) => / - contour/.test(n)), [], 'Step and repeat never offers linked contour parts');
-      assert.ok(choices.some((n) => n.startsWith('Plate F ·')) && choices.some((n) => n.startsWith('Block F ·')), 'normal parts are still offered');
-      await t('part').focus();
       await shotBoth('todo147b-step');
       await t('nest').click();
       const nestNames = await t('nest-dialog').locator('.nnm').allTextContents();
@@ -25518,14 +25610,8 @@ try {
   const nestSetCount = async (i, n) => { await t('nest-count-' + i).fill(String(n)); await t('nest-count-' + i).press('Tab'); };
   const sheetParts = () => page.locator('.part-hit').count();
   const nestLayout = async () => {                       // a fresh layout with Plate A and Dial in it, no grid
-    await closeTabs(/./);
-    await ensureLibraryParts();
-    await t('new-layout').click();
-    await t('panel-library').click();
-    await libCard('Plate A').locator('[data-testid=lib-add]').click();
-    await libCard('Dial').locator('[data-testid=lib-add]').click();
+    await looseLayout('Plate A', 'Dial');
     await t('ptab-drawing').click();
-    await t('part').selectOption({ index: 0 });
   };
   await step('Auto-nest: the button and the n command open the dialog on a layout tab only; the dialog lists the parts with counts, the rotations (default Every 90°), the gap, and nothing is placed until Apply', async () => {
     await closeTabs(/./);
@@ -32136,15 +32222,11 @@ try {
       assert.equal(await t('step-hint').textContent(), '4 × 3: 1 cell skipped');
       assert.equal(await sheetParts(), 12);
       await page.screenshot({ path: shotDir + `/s15-86-fit-${theme}.png` });
-      await t('apply').click();
-      assert.match(await prompt(), /11 copies.*1 cell skipped/);
-      const meta = readMeta(await savedDoc());
-      assert.equal(meta.s.gridPart, null); assert.equal(meta.placed.length, 12);
-      assert.equal(new Set(meta.placed.map((p) => `${p.x},${p.y}`)).size, 12, 'no cell overlaps the original');
-      await t('part').selectOption('fit');
-      assert.equal(await t('count').textContent(), '0');
-      assert.equal(await t('step-hint').textContent(), '4 × 3: 1 cell skipped');
-      assert.equal(await t('apply').isDisabled(), true);
+      // no Apply: the live grid is what Save writes, and the skipped cell stays clear of the placed part
+      const raw = await savedDoc(), meta = readMeta(raw);
+      assert.equal(meta.s.gridPart, 'fit'); assert.equal(meta.placed.length, 1);
+      const copies = raw.entities.filter((e) => e.type === 'INSERT').map((e) => [10, 20].map((c) => e.r.v[e.r.c.indexOf(c)]).join());
+      assert.equal(copies.length, 12); assert.equal(new Set(copies).size, 12, 'no cell overlaps the original');
     }
     await closeTabs(/./);
   });
@@ -32177,13 +32259,11 @@ try {
     }
     const preview = readMeta(await savedDoc());
     assert.equal(preview.placed.length, 2, 'derived copies are not stored');
-    await t('apply').click();
-    assert.equal(await t('part').inputValue(), '');
-    assert.ok((await prompt()).includes(note), 'Apply reports skipped and dropped cells');
+    await bakeLive();
     assert.equal(await sheetParts(), 4);
     const meta = readMeta(await savedDoc());
     assert.equal(meta.s.gridPart, null); assert.equal(meta.placed.length, 4);
-    assert.equal(new Set(meta.placed.map((p) => `${p.x},${p.y}`)).size, 4, 'Apply leaves one part per cell');
+    assert.equal(new Set(meta.placed.map((p) => `${p.x},${p.y}`)).size, 4, 'one part per cell');
     assert.deepEqual(meta.placed.map((p) => [p.x, p.y]), [[150, 100], [250, 100], [150, 0], [250, 0]]);
     await closeTabs(/./);
   });
@@ -32216,29 +32296,31 @@ try {
     for (const theme of ['light', 'dark']) {
       await menuItem('View', 'Theme: ' + theme);
       await fitFixture('nest-preview.dxf');
-      const runTen = async () => {
+      await t('fit-switch').uncheck();                                   // a 1 × 2 live grid leaves room for the nest
+      await panelControl(page, page.locator('[data-key=rows]')).fill('1'); await panelControl(page, page.locator('[data-key=cols]')).fill('2');
+      const runFive = async () => {
         await t('nest').click();
         for (const input of await page.locator('[data-testid^=nest-count-]').all()) { await input.fill('0'); await input.press('Tab'); }
-        await nestSetCount(0, 10); await t('nest-rot-none').click(); await nestRun();
-        assert.equal(await t('nest-placed').textContent(), '10 of 10 placed');
-        assert.equal(await page.locator('[data-testid=nest-svg] polygon:not([data-testid])').count(), 1, 'only the placed part is fixed');
+        await nestSetCount(0, 5); await t('nest-rot-none').click(); await nestRun();
+        assert.equal(await t('nest-placed').textContent(), '5 of 5 placed');
+        assert.equal(await page.locator('[data-testid=nest-svg] polygon:not([data-testid])').count(), 2, 'the placed part and the live grid copy (its other cell is taken) are fixed');
       };
-      await runTen();
+      await runFive();
       await page.screenshot({ path: shotDir + `/s15-87-nest-${theme}.png` });
       await t('nest-cancel').click();
-      assert.equal(await t('count').textContent(), '11', 'Cancel preserves the grid preview');
-      assert.equal(await sheetParts(), 12);
-      await runTen(); await t('nest-apply').click();
-      assert.match(await prompt(), /Auto-nest: 10 parts placed.*Step and repeat preview cleared/);
-      assert.equal(await t('part').inputValue(), ''); assert.equal(await sheetParts(), 11);
+      assert.equal(await t('count').textContent(), '1', 'Cancel preserves the grid');
+      assert.equal(await sheetParts(), 2);
+      await runFive(); await t('nest-apply').click();
+      assert.match(await prompt(), /Auto-nest: 5 parts placed/);
+      assert.equal(await sheetParts(), 7, 'the live grid stays, as placed parts');
       const meta = readMeta(await savedDoc());
-      assert.equal(meta.s.gridPart, null); assert.equal(meta.placed.length, 11);
+      assert.equal(meta.s.gridPart, null); assert.equal(meta.placed.length, 7);
       assert.deepEqual([meta.placed[0].x, meta.placed[0].y], [0, 200], 'original part stays put');
       await page.keyboard.press('Control+z');
-      assert.equal(await t('part').inputValue(), 'fit'); assert.equal(await t('count').textContent(), '11');
-      assert.equal(await sheetParts(), 12, 'one undo restores the preview and original part');
+      assert.equal(await t('count').textContent(), '1');
+      assert.equal(await sheetParts(), 2, 'one undo restores the live grid and original part');
       await page.keyboard.press('Control+Shift+z');
-      assert.equal(await t('part').inputValue(), ''); assert.equal(await sheetParts(), 11);
+      assert.equal(await sheetParts(), 7);
     }
     await closeTabs(/./);
   });
@@ -33415,7 +33497,7 @@ try {
       for (const key of ['sheetW', 'sheetH']) {
         const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('2000'); await f.press('Enter');
       }
-      await panelControl(p, p.getByTestId('apply')).click();
+      await bakeLive(p);
       await p.getByTestId('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
       assert.equal(await p.locator('[data-group=parts] [data-i]').count(), 1, 'one placed part from one Add to layout');
       assert.ok(Number(await drawing.getAttribute('data-drawn')) > 15000, 'the fitted layout is heavy by item count');
@@ -33662,7 +33744,7 @@ try {
       await p.locator('.tabs .dtab').first().click(); await menu('Layout', 'Add to layout');
       await p.locator('[data-ribbon-tab=Layout]').click();
       for (const key of ['sheetW', 'sheetH']) { const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('3000'); await f.press('Enter'); }
-      await panelControl(p, p.getByTestId('apply')).click();
+      await bakeLive(p);
       await p.getByTestId('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
       const parts = p.locator('[data-group=parts] [data-i]');
       assert.ok(await parts.count() >= 2, 'two placed parts: the base stays heavy while one is dragged');
@@ -34545,7 +34627,7 @@ try {
   await step('TODO 74: Zoom Selection on a layout fits the selected parts; Zoom Previous keeps at most 10', async () => {
     await openGrips(); await t('add-to-layout').click();
     await page.waitForFunction(() => /layout/.test(document.querySelector('.tabs .dtab.on .tname')?.textContent));
-    await t('apply').click();
+    await bakeLive();
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape');
     assert.equal(await viewItemOff('Zoom Selection'), true, 'greyed with no part selected');
     await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
@@ -34597,8 +34679,7 @@ try {
     await openGrips();
     await t('add-to-layout').click();
     await page.waitForFunction(() => /layout/.test(document.querySelector('.tabs .dtab.on .tname')?.textContent));
-    await t('apply').click();
-    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape');
+    await bakeLive();
     for (const key of ['sheetW', 'sheetH']) { const c = panelControl(page, page.locator(`[data-key=${key}]`)); await layoutTab(); await c.fill('100000'); await c.blur(); }    await exercise('Layout', '0.05%');
     await page.locator('.zoombox').getByRole('button', { name: 'Fit', exact: true }).click(); await frames();       // the part sits at the bottom of the 100000 mm sheet
     const wf = await width();

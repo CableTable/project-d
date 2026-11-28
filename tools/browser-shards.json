@@ -48,7 +48,7 @@
   "TODO 93 fix: a launched picture PDF prompt leaves library, autosave and recovery running": 0.3,
   "TODO 119 / T36: View theme rows match, full-row hover, separate dividers and moving theme tick": 1.18,
   "TODO 110a: R19 palette, AA panel / selected / button text, explicit and system themes": 1.01,
-  "start state: one empty \"Drawing 1\", no sample data, Apply disabled with its hint": 0.38,
+  "start state: one empty \"Drawing 1\", no sample data, no Apply and no part picker": 0.38,
   "× on the only tab leaves the Start screen and no tab (TODO 343); + gives \"Drawing 1\", then \"Drawing 2\"; × closes any tab": 0.3,
   "TODO 136a: Start screen Recent: a pushpin pins a row to the top (kept after a reload, in the File menu too); Pin / Unpin in the row menu; Options \"Recent files\" count 0-50 keeps pins": 4,
   "TODO 136b: Start screen Recent: a thumbnail per opened / saved file (icon until then, dropped with its row); Search recent filters name + path (pinned too), Esc clears; Save As records a row": 1.8,
