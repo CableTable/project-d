@@ -10298,7 +10298,7 @@ try {
     assert.ok(Math.abs(mid[0] - hint[1]) <= 0.51 && Math.abs(mid[1] - hint[2]) <= 0.51, 'centred on the drop point the hint showed, to whole mm (TODO 45): ' + mid + ' vs ' + hint.slice(1));
     assert.ok(Number(await t('px').inputValue()) % 1 === 0 && Number(await t('py').inputValue()) % 1 === 0, 'the dropped part sits on whole mm');
     const rows = await partRows();
-    assert.equal(rows.length, 2); assert.match(rows[0], /^Plate A\|100 × 60 · \d+ copies$/); assert.match(rows[1], /^Dial\|[\d.]+ × [\d.]+ · 1 copy$/);
+    assert.equal(rows.length, 2); assert.match(rows[0], new RegExp(`^Plate A\\|100 × 60 · ${Number(await t('count').textContent()) + 1} copies$`));   // the grid's copies (placed parts skip cells) and the placed one assert.match(rows[1], /^Dial\|[\d.]+ × [\d.]+ · 1 copy$/);
     assert.equal(await page.locator('[data-testid=part-rows] .prow').first().locator('[data-part-remove]').getAttribute('aria-label'), 'Take Plate A off this layout');
     await t('panel-library').click();
     await shotBoth('layout');
@@ -10367,7 +10367,9 @@ try {
   let saved = null;
   await step('Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts', async () => {
     // no part picker (TODO 364b1): Dial becomes the grid part in the file, opened again
-    const opened = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    const first = await downloaded(() => page.keyboard.press('Control+s'));
+    assert.equal(first.name, 'Layout 1.dxf', 'a new layout: the first Save is a Save As, named after the layout');
+    const opened = layoutFromRaw(readDxf(first.text));
     opened.s.gridPart = Object.values(opened.parts).find((p) => p.name === 'Dial').id;
     await closeTabs(/^Layout 1/);
     await t('picker').setInputFiles({ name: 'Layout 1.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(opened)), 'latin1') });
@@ -11475,9 +11477,9 @@ try {
     await copiesAre(cols0);                                                          // one row, at once
     await field('cols').fill('2');
     await copiesAre(2);
-    await key('Control+z'); assert.equal(await copies(), cols0, 'one Undo: the columns');
-    await key('Control+z'); assert.equal(await copies(), all, 'one more: the rows');
-    await key('Control+y'); await key('Control+y'); assert.equal(await copies(), 2);
+    await key('Control+z'); await copiesAre(cols0);                                  // one Undo: the columns
+    await key('Control+z'); await copiesAre(all);                                    // one more: the rows
+    await key('Control+y'); await key('Control+y'); await copiesAre(2);
     for (const theme of ['light', 'dark']) {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
       await page.screenshot({ path: `${shotDir}/todo364b1-live-${theme}.png` });
@@ -11487,9 +11489,9 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await t('nest').click(); await t('nest-run').click(); await t('nest-apply').click();
-    assert.equal(await copies(), 3, 'the two live copies stay and the nested part joins them');
+    await copiesAre(3);                                                              // the two live copies stay and the nested part joins them
     assert.equal(await t('count').textContent(), '0');
-    await key('Control+z'); assert.equal(await copies(), 2); assert.equal(await t('count').textContent(), '2', 'one Undo: the grid is live again');
+    await key('Control+z'); await copiesAre(2); assert.equal(await t('count').textContent(), '2', 'one Undo: the grid is live again');
     await closeTabs(/./);
   });
 
