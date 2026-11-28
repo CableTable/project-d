@@ -10298,7 +10298,8 @@ try {
     assert.ok(Math.abs(mid[0] - hint[1]) <= 0.51 && Math.abs(mid[1] - hint[2]) <= 0.51, 'centred on the drop point the hint showed, to whole mm (TODO 45): ' + mid + ' vs ' + hint.slice(1));
     assert.ok(Number(await t('px').inputValue()) % 1 === 0 && Number(await t('py').inputValue()) % 1 === 0, 'the dropped part sits on whole mm');
     const rows = await partRows();
-    assert.equal(rows.length, 2); assert.match(rows[0], new RegExp(`^Plate A\\|100 × 60 · ${Number(await t('count').textContent()) + 1} copies$`));   // the grid's copies (placed parts skip cells) and the placed one assert.match(rows[1], /^Dial\|[\d.]+ × [\d.]+ · 1 copy$/);
+    // the grid's copies (placed parts skip cells) and the placed one
+    assert.equal(rows.length, 2); assert.match(rows[0], new RegExp(`^Plate A\\|100 × 60 · ${Number(await t('count').textContent()) + 1} copies$`)); assert.match(rows[1], /^Dial\|[\d.]+ × [\d.]+ · 1 copy$/);
     assert.equal(await page.locator('[data-testid=part-rows] .prow').first().locator('[data-part-remove]').getAttribute('aria-label'), 'Take Plate A off this layout');
     await t('panel-library').click();
     await shotBoth('layout');
