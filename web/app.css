@@ -695,7 +695,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 /* the count line and Apply stay in view at the bottom of the layout panel */
 .panel section.stepbox { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 0; }
 .stepfoot.idle { position: static; }
-.stepfoot.idle .readout, .stepfoot.idle .btnrow [data-testid=apply] { display: none; }
+.stepfoot.idle .readout { display: none; }
 .stepfoot { position: sticky; bottom: -6px; z-index: 2; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--panel); }
 .stepfoot[hidden] { display: none; }
 .dim-bg.tag { stroke: var(--dim); stroke-width: .8; }

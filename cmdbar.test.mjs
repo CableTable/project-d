@@ -103,7 +103,7 @@ test('resolve: name or alias, any case, the open tab first', () => {
   assert.equal(CB.resolve('r', 'layout').name, 'rotate');
   for (const tab of ['draw', 'layout']) for (const word of ['ro', 'rotate']) assert.equal(CB.resolve(word, tab).name, 'rotate');
   assert.equal(CB.COMMANDS.filter((c) => c.name === 'rotate').length, 1);
-  assert.equal(CB.resolve('a', 'layout').name, 'apply');
+  assert.equal(CB.resolve('apply', 'layout'), null, 'TODO 364b1: the grid is live, there is no apply command');
   assert.equal(CB.resolve('sr', 'layout').name, 'step');
   assert.equal(CB.resolve('a', 'draw').name, 'arc');
   assert.equal(CB.resolve('zzz'), null);

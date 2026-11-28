@@ -118,7 +118,7 @@ let ownBindings = SC.bindings(), ownCommands = SC.commandsFor(ownBindings);
 let clipboard = null;
 let selectionCycle = null;
 const ribbon = { mode: 'full', last: 'full', tab: 'Home', flyout: false, panel: null, rail: true, guideSnap: true };
-const docker = { width: 290, folded: false, folds: {} };
+const docker = { width: 290, layWidth: null, folded: false, folds: {} };       // layWidth: the Layout tabs' own remembered width (null = 30% of the window)
 const strip = { on: true, saved: [], recent: [] };
 let currentColour = 'bylayer';
 let currentFill = 'aci:7';
@@ -474,12 +474,24 @@ function numField(label, key, opts = {}) {
     flagInvalid(input, why && input.value.trim() !== '');
     if (why) { if (input.value.trim() !== '') note(why); return; }       // an empty field is only half typed: said when it is left
     const sized = key === 'sheetW' || key === 'sheetH';
+    // an applied grid's Rows / Columns wait for Enter or leaving the field: the "1" on the way to "12" would take rows off and refill emptied slots
+    const gid = opts.int && gridEdit() && curLay().placed[placedNow[state.sel].i].gid;
+    if (gid) { typed = { gid, key, v: Math.floor(v) }; return; }
     pushLay(curDoc(), null, sized ? 'sheetsize' : 'set:' + key, sized ? 'Sheet size' : opts.undo || label);
     state[key] = opts.int ? Math.floor(v) : v;
-    touch(); update();
+    settingChanged(key);
     if (JUMBO_KEYS.includes(key)) renderJumbo();
   });
+  let typed = null;
   input.addEventListener('change', () => {
+    const lay = curLay(), t = typed;
+    typed = null;
+    if (t && !refusal() && lay?.grids?.[t.gid] && lay.grids[t.gid][t.key] !== t.v) {
+      const sel = gridEdit() ? lay.placed[placedNow[state.sel].i] : null;
+      pushLay(curDoc(), null, '', label);
+      lay.grids[t.gid][t.key] = t.v;
+      relayShown(lay, t.gid, sel?.gid === t.gid ? sel : null);
+    }
     const why = curLay() ? refusal() : '';
     if ((key === 'sheetW' || key === 'sheetH') && curLay() && !Number.isInteger(state[key])) { const was = state[key]; state[key] = Math.round(was) < opts.floor() ? Math.ceil(was) : Math.round(was); touch(); update(); note(`Sheet ${key === 'sheetW' ? 'width' : 'height'} ${was} rounded to whole mm: ${state[key]}`); }
     input.value = String(state[key]); flagInvalid(input, why); if (why) note(why);
@@ -2203,27 +2215,26 @@ function buildPanel() {
     ribbonGroup('Sheet', ui.sheetSelBtn = ribbonButton('Select sheet', '<rect x="3" y="4" width="18" height="16"/>', () => selectSheet(!sheetSelOn()), { small: true, description: 'Or click the sheet edge. Drag a side handle to resize.', pressed: sheetSelOn })),
     ribbonGroup('Marks', check('crop', 'Crop marks'), check('reg', 'Reg marks')),
       ribbonGroup('Guides', ...[['y', '+ Horizontal'], ['x', '+ Vertical']].map(([axis, label]) => ribbonButton(label, axis === 'y' ? '<path d="M3 12h18" stroke-dasharray="3 2"/><path d="M12 5v4M10 7h4"/>' : '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M17 10h4M19 8v4"/>', () => addTypedGuide(axis, ui.ribbonGuide))), ribbonStack(ribbonField('x or y', ui.ribbonGuide = h('input', { class: 'fld', 'aria-label': 'Guide position in mm', oninput: (e) => flagInvalid(e.target, false) })))),
-    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest'),
-      ribbonButton('Apply', '<path d="M4 12l5 5L20 6"/>', apply, { enabled: () => !ui.applyBtn.disabled })));
+    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest')));
   ui.sheetSelBtn.dataset.testid = 'sheet-select';
   ui.ribbonCache.append(ui.sheetSec);
 
   ui.count = h('span', { class: 'big mono', 'data-testid': 'count' }, '0');
   ui.grid = h('span', { 'data-testid': 'grid' }, '');
   ui.pctSheet = h('span', { class: 'lbl of', 'data-testid': 'pct' }, '');
-  ui.rotate = select([['best', 'Best fit'], ['0', '0°'], ['90', '90°']], state.rotate, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:rotate', 'Rotate'); state.rotate = v; touch(); update(); }, { 'data-testid': 'rotate' });
-  ui.align = select([['centre', 'Centre'], ['topleft', 'Top-left']], state.align, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:align', 'Align'); state.align = v; touch(); update(); }, { 'data-testid': 'align' });
+  ui.rotate = select([['best', 'Best fit'], ['0', '0°'], ['90', '90°']], state.rotate, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:rotate', 'Rotate'); state.rotate = v; settingChanged('rotate'); }, { 'data-testid': 'rotate' });
+  ui.align = select([['centre', 'Centre'], ['topleft', 'Top-left']], state.align, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:align', 'Align'); state.align = v; settingChanged('align'); }, { 'data-testid': 'align' });
 
   // Fit to sheet: on = rows and columns are worked out; off = typed by hand (the grid may not fit)
   ui.fit = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'fit-switch', 'aria-label': 'Fit to sheet' });
   ui.fit.addEventListener('change', () => {
     if (!curLay()) return;
-    if (!ui.fit.checked) { const L = sectionLayout(); state.rows = Math.max(1, L.rows || 1); state.cols = Math.max(1, L.cols || 1); }     // typing starts from what was worked out
-    pushLay(curDoc(), null, 'set:fit', 'Fit to sheet'); state.fit = ui.fit.checked; touch(); update();
+    const L = !ui.fit.checked && sectionLayout();
+    pushLay(curDoc(), null, 'set:fit', 'Fit to sheet');       // before rows / columns change, so one Undo brings all three back
+    if (L) { state.rows = Math.max(1, L.rows || 1); state.cols = Math.max(1, L.cols || 1); }     // typing starts from what was worked out
+    state.fit = ui.fit.checked; settingChanged('fit');
   });
   ui.fitText = h('span', { class: 'lbl', 'data-testid': 'fit-state' }, 'On');
-  ui.partSel = h('select', { class: 'fld', 'data-testid': 'part', 'aria-label': 'Part for step and repeat' });
-  ui.partSel.addEventListener('change', () => pickGridPart(ui.partSel.value));
   const rowsF = numField('Rows', 'rows', { min: 1, int: true, max: 200 }), colsF = numField('Columns', 'cols', { min: 1, int: true, max: 200 });
   ui.fitNote = h('div', { class: 'lbl warn', 'data-testid': 'fit-note', hidden: true });
   ui.stepHint = h('div', { class: 'lbl', 'data-testid': 'step-hint' });
@@ -2255,18 +2266,16 @@ function buildPanel() {
     ui.stepSec = h('section', { class: 'stepbox', 'data-testid': 'step-panel' },
       h('h2', { class: 'sec' }, 'Step and repeat'),
       h('label', { class: 'row swrow' }, h('span', null, 'Fit to sheet'), h('span', { class: 'row' }, ui.fitText, ui.fit)),
-      h('label', { class: 'field' }, 'Part', ui.partSel),
       h('div', { class: 'grid2' }, rowsF, colsF),
       h('div', { class: 'grid2' }, numField('Gap X', 'gapX', { cap: () => MAX_SHEET }), numField('Gap Y', 'gapY', { cap: () => MAX_SHEET })),
       h('span', { class: 'lbl' }, 'Grippers, mm'),
       h('div', { class: 'grid2', role: 'group', 'aria-label': 'Grippers, mm', 'data-testid': 'grippers' }, ...Object.values(GRIP_KEYS).map(sheetField)),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Rotate', ui.rotate), h('label', { class: 'field' }, 'Align', ui.align))),
-    // the count line and Apply stay in view at the bottom of the panel (sticky), however far the panel is scrolled
+    // the count line and Auto-nest stay in view at the bottom of the panel (sticky), however far the panel is scrolled
     ui.stepFoot = h('div', { class: 'stepfoot', 'data-testid': 'step-foot' },
       h('div', { class: 'readout' }, ui.count, h('span', null, ui.grid), ui.pctSheet),
       ui.fitNote, ui.stepHint,
       h('div', { class: 'btnrow' },
-        ui.applyBtn = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'apply', onclick: apply }, 'Apply'),
         h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openNestDialog() }, 'Auto-nest…'))),
     ui.gapSec = h('section', { 'data-testid': 'gap-panel' },
       h('h2', { class: 'sec' }, 'Extra gaps'),
@@ -2309,7 +2318,7 @@ function buildPanel() {
 }
 
 function rememberDocker() {
-  viewStore.put({ id: 'docker', width: docker.width, on: state.propsOn, folded: docker.folded, folds: docker.folds })
+  viewStore.put({ id: 'docker', width: docker.width, layWidth: docker.layWidth, on: state.propsOn, folded: docker.folded, folds: docker.folds })
     .catch(() => note('Could not remember the panel settings; they still apply until the app closes'));
 }
 
@@ -2338,14 +2347,22 @@ function applySectionFold(section) {
   section.querySelector('.section-body').inert = folded;
 }
 
+// Layout tabs and the others keep a panel width each (TODO 364b1)
+const panelNow = () => (curLay() ? panelWidth(docker.layWidth, window.innerWidth) : docker.width);
+function setPanelWidth(value) {
+  if (curLay()) docker.layWidth = panelWidth(value, window.innerWidth); else docker.width = panelWidth(value);
+  renderDocker();
+}
+
 function buildPanelResize() {
   const handle = h('div', { class: 'panel-resize', role: 'separator', tabindex: '0', 'aria-label': 'Resize panel', 'aria-orientation': 'vertical', 'aria-valuemin': '220', 'aria-valuemax': '520', 'data-testid': 'panel-resize' });
+  window.addEventListener('resize', renderDocker);
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const start = e.clientX, width = docker.width;
+    const start = e.clientX, width = panelNow();
     handle.setPointerCapture(e.pointerId);
-    const move = (event) => { docker.width = panelWidth(width + start - event.clientX); renderDocker(); };
+    const move = (event) => setPanelWidth(width + start - event.clientX);
     const end = () => {
       handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', end); handle.removeEventListener('pointercancel', end);
       rememberDocker();
@@ -2355,8 +2372,8 @@ function buildPanelResize() {
   handle.addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault(); e.stopPropagation();
-    docker.width = panelWidth(e.key === 'Home' ? 220 : e.key === 'End' ? 520 : docker.width + (e.key === 'ArrowLeft' ? 10 : -10));
-    renderDocker(); rememberDocker();
+    setPanelWidth(e.key === 'Home' ? 220 : e.key === 'End' ? 1e6 : panelNow() + (e.key === 'ArrowLeft' ? 10 : -10));       // 1e6: clamped to the tab kind's maximum
+    rememberDocker();
   });
   return ui.panelResize = handle;
 }
@@ -2365,10 +2382,11 @@ function renderDocker() {
   if (!ui.panelEl) return;
   ui.panelEl.hidden = !state.propsOn; ui.panelShow.hidden = state.propsOn;
   ui.panelEl.classList.toggle('panel-folded', docker.folded);
-  ui.panelEl.style.width = (docker.folded ? 25 : docker.width) + 'px';
+  ui.panelEl.style.width = (docker.folded ? 25 : panelNow()) + 'px';
   ui.panelTitle.textContent = ui.dockerTabs.find((button) => button.dataset.tab === state.ptab).textContent;
   ui.panelFold.setAttribute('aria-expanded', String(!docker.folded));
-  ui.panelResize.setAttribute('aria-valuenow', String(docker.width));
+  ui.panelResize.setAttribute('aria-valuenow', String(panelNow()));
+  ui.panelResize.setAttribute('aria-valuemax', String(curLay() ? panelWidth(1e6, window.innerWidth) : 520));
   for (const button of ui.dockerTabs) {
     const on = button.dataset.tab === state.ptab;
     button.classList.toggle('on', on); button.setAttribute('aria-selected', String(on)); button.tabIndex = on ? 0 : -1;
@@ -2507,7 +2525,7 @@ async function newLayoutTab() {
   const t = freshLayout('Layout ' + n);
   Object.assign(t.lay.s, jumbo);
   addTab(t, false);
-  note('New layout: set the sheet, then add parts from the Parts library, or pick a part for step and repeat');
+  note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
 }
 function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false) {
   lay.name = name;
@@ -2564,7 +2582,7 @@ function addToLayout() {
   if (!part) { note('Add to layout: this drawing has nothing with a size to lay out'); return; }
   state.panel = 'main';
   const existing = targetLayout(), t = existing || freshLayout(baseName(d.name) + ' layout'), lay = t.lay;
-  const grid = !lay.s.gridPart && !lay.placed.some((p) => !lay.parts[p.partId]?.obj);
+  const grid = takesGrid(lay);
   if (!grid) pushLay(t, null, '', `Add ${part.name}`);          // the first part of a layout (its grid) is not an undo step
   lay.parts[part.id] = part;
   if (grid) lay.s.gridPart = part.id; else addPlaced(lay, part);
@@ -2599,43 +2617,12 @@ function titleBlockCommand() {
   note('Title block added at the bottom right. Double-click it to edit its fields. Ctrl+Z takes it back');
 }
 
-/** Pick the part of the step-and-repeat grid: one of the layout's parts, or one from the library (it is added to the layout). */
-function pickGridPart(v) {
-  const lay = curLay();
-  if (!lay) return;
-  const G = gridEdit(), own = G || lay.s;           // an applied grid has a part always: "No grid" does nothing there
-  if (G && !v) { update(); return; }
-  state.gapSel = null;                              // a new grid: its gaps, not a picked applied one's
-  if (v.startsWith('lib:')) {
-    const rec = lib.items.find((r) => r.id === v.slice(4)), part = rec && libPart(rec);
-    if (!part) { note('This part could not be read'); update(); return; }
-    pushLay(curDoc(), null, '', 'Pick the grid part');
-    lay.parts[part.id] = { ...part }; own.gridPart = part.id;
-  } else { pushLay(curDoc(), null, '', 'Pick the grid part'); own.gridPart = v || null; }
-  touch(); update();
-}
-
-/** Apply: the grid's copies become separate placed parts (to place one by one); the grid is cleared, so another can be made. */
-function apply() {
-  if (gridEdit()) { updateGrid(); return; }
-  const d = curDoc(), lay = d && d.lay;
-  if (!lay) { note('Apply is on a layout tab: Add to layout, or New layout'); return; }
-  if (!lay.s.gridPart) { note('Pick a part for step and repeat first'); return; }
-  if (!layout.count) { note('Nothing fits on the sheet, so there is nothing to apply'); return; }
-  const grid = placedNow.filter((p) => p.src === 'grid'), id = lay.s.gridPart, cellNote = gridCellNote(layout);
-  pushLay(d, null, '', 'Apply the grid');
-  bakeGrid(lay, 'g' + uid(), grid.map((p) => placement1(p.partId, p.x, p.y, p.rot)), layout);
-  lay.s.gridPart = null; state.sel = -1;         // nothing selected, so the section is the live grid again (another grid can be made); select a copy to change this one
-  touch(); update();
-  note(`${grid.length} copies of ${lay.parts[id].name} are now placed parts of their own. ${cellNote ? cellNote + '. ' : ''}Select one to change the grid (Update grid), or pick a part in Step and repeat to make another grid`);
-}
-/** Update grid: the selected copy's applied grid is laid again from the section's values, as one undo step. */
-function updateGrid() {
-  const d = curDoc(), lay = d && d.lay, G = gridEdit(), cur = G && lay.placed[placedNow[state.sel].i];
-  if (!G) return;
-  if (!gridLayout(lay, G).count) { note('Nothing fits on the sheet, so there is nothing to lay out'); return; }
-  pushLay(d, null, '', 'Update the grid');
-  relayShown(lay, cur.gid, cur);
+/** The first part put on a layout is its grid's part (TODO 364b1): no grid yet and no part placed. */
+const takesGrid = (lay) => !lay.s.gridPart && !lay.placed.some((p) => !lay.parts[p.partId]?.obj);
+/** After a step-and-repeat setting changed (its undo step already pushed): a selected copy's applied grid is laid again at once. */
+function settingChanged(key) {
+  if (GRID_KEYS.includes(key) && gridEdit()) { const lay = curLay(), cur = lay.placed[placedNow[state.sel].i]; relayShown(lay, cur.gid, cur); }
+  else { touch(); update(); }
 }
 /** Lays an applied grid again, keeps the selected copy `cur` (if any) selected and says what happened. */
 function relayShown(lay, gid, cur) {
@@ -2660,7 +2647,7 @@ function openNestDialog(counts = null, autoRun = false) {
     if (!thumb) { if (!nestThumbs.has(part.id)) nestThumbs.set(part.id, thumbFor(part)); thumb = nestThumbs.get(part.id); }
     return { id: part.id, name: part.name, w: part.w, h: part.h, thumb, count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) };
   });
-  const fixed = LD.placedAll(lay, null).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
+  const fixed = LD.placedAll(lay).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
   const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
   const area = { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip };
   if (!(area.w > 0 && area.h > 0)) { note('Auto-nest: the grippers leave no room on the sheet'); return; }
@@ -2676,8 +2663,10 @@ function applyNest(d, res) {
   const lay = d.lay, r6 = (v) => Math.round(v * 1e6) / 1e6;
   if (!res || !res.placed) return 0;
   pushLay(d, null, '', 'Auto-nest');
-  const first = lay.placed.length, hadGrid = !!lay.s.gridPart;
+  const L = lay.s.gridPart && LD.gridOf(lay);       // the live grid is on the sheet (the nest packed round it): it becomes placed parts
+  if (L && L.count) bakeGrid(lay, 'g' + uid(), LD.placedAll(lay, L).filter((p) => p.src === 'grid').map(placementOf), L);
   lay.s.gridPart = null;
+  const first = lay.placed.length;
   for (const pl of res.placements) {
     if (!lay.parts[pl.partId]) { const rec = lib.items.find((r) => r.id === pl.partId), part = rec && libPart(rec); if (!part) continue; lay.parts[pl.partId] = { ...part }; }
     lay.placed.push(placement1(pl.partId, r6(pl.x), r6(pl.y), pl.rot));
@@ -2685,7 +2674,7 @@ function applyNest(d, res) {
   const n = lay.placed.length - first;
   selLooseMany = Array.from({ length: n }, (_, k) => first + k);
   touch(); update();
-  note(`Auto-nest: ${n} part${n === 1 ? '' : 's'} placed, ${Math.round(res.usedPct)} % of the usable sheet used. Ctrl+Z takes them off again${hadGrid ? '. Step and repeat preview cleared' : ''}`);
+  note(`Auto-nest: ${n} part${n === 1 ? '' : 's'} placed, ${Math.round(res.usedPct)} % of the usable sheet used. Ctrl+Z takes them off again`);
   return n;
 }
 /** Applies the nest, then a new layout tab (same sheet, grippers and gap) opens the dialog with the left-overs ready to run. */
@@ -2720,7 +2709,7 @@ function removeFromLayout(id) {
 // ---- editing placed parts: move, turn, mirror, copy, nudge, delete (place.js is the maths) ----
 // A layout keeps an undo history of its own (d.lhist): the loose placed parts, the grid's part and the parts, as they were before each
 // change. A part of the step-and-repeat grid is not a placed part of its own, so the first change to one turns the whole grid into
-// placed parts (as Apply does) and then changes that one.
+// placed parts (they keep the grid's id and settings) and then changes that one.
 let pdrag = null;                    // a drag on the sheet: { kind: 'move' | 'rotate' | 'pivot', … }
 let selLooseMany = null;             // after the next update(): select the loose placed parts with these indexes in lay.placed (the last is the main one)
 let lastPush = { key: '', t: 0, d: null };
@@ -2949,13 +2938,13 @@ const say = (...bits) => note(bits.filter(Boolean).join('. '));
 function startGesture(d, label = 'Edit') { return { d, lay: d.lay, dirty: d.dirty, snap: null, loosened: false, key: '', label }; }
 function gMark(g) { if (!g.snap) g.snap = laySnap(g.lay); }
 function gCommit(g) { if (g.snap) pushLay(g.d, g.snap, g.key, g.label); touch(); }
-/** The indexes in lay.placed of placedNow[sels]; a grid copy first turns the whole grid into placed parts (as Apply does), once. */
+/** The indexes in lay.placed of placedNow[sels]; a grid copy first turns the whole grid into placed parts, once. */
 function gLooseMany(g, sels) {
   const ps = sels.map((i) => placedNow[i]);
   if (ps.some((p) => p.src !== 'loose')) {
     gMark(g);
     const grid = placedNow.filter((q) => q.src === 'grid'), base = g.lay.placed.length;
-    bakeGrid(g.lay, 'g' + uid(), grid.map(placementOf), layout);       // an applied grid too: Update grid can lay it again
+    bakeGrid(g.lay, 'g' + uid(), grid.map(placementOf), layout);       // an applied grid too: a selected copy changes it
     g.lay.s.gridPart = null; g.loosened = true;
     return ps.map((p) => (p.src === 'loose' ? p.i : base + p.i));
   }
@@ -3826,13 +3815,6 @@ function cancelPlacedDrag() {
 
 function renderStep() {
   const lay = curLay(), s = state, on = s.fit, applied = !!gridEdit(), layout = sectionLayout();       // an applied grid's own grid while one of its copies is selected (TODO 283)
-  const label = (p) => `${p.name} · ${fmtSize(p.w)} × ${fmtSize(p.h)}`;
-  const own = lay ? LD.partsForPlacement(lay) : [], rest = lay ? lib.items.filter((r) => !lay.parts[r.id]) : [];
-  ui.partSel.replaceChildren(h('option', { value: '' }, lay && own.length + rest.length ? 'No grid' : 'No parts yet'),
-    ...own.map((p) => h('option', { value: p.id }, label(p))),
-    ...rest.map((r) => h('option', { value: 'lib:' + r.id }, `${r.name} · ${fmtSize(r.w)} × ${fmtSize(r.h)} (library)`)));
-  ui.partSel.value = lay && s.gridPart && lay.parts[s.gridPart] ? s.gridPart : '';
-  ui.partSel.disabled = !lay;
   ui.fit.checked = on; ui.fit.disabled = !lay;
   ui.fitText.textContent = on ? 'On' : 'Off';
   ui.rows.readOnly = ui.cols.readOnly = on;
@@ -3844,11 +3826,8 @@ function renderStep() {
   const bad = layout.count > 0 && !layout.fits;
   ui.fitNote.hidden = !bad;
   ui.fitNote.textContent = bad ? `Does not fit: the grid is ${fmtSize(layout.gridW)} × ${fmtSize(layout.gridH)} mm, the usable area ${fmtSize(layout.area.w)} × ${fmtSize(layout.area.h)} mm.` : '';
-  ui.stepHint.textContent = !lay ? '' : !s.gridPart ? 'Pick a part to repeat over the sheet, or add parts from the Parts library.' : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
-  ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0" and a greyed Apply
-  ui.applyBtn.textContent = applied ? 'Update grid' : 'Apply';
-  ui.applyBtn.disabled = !lay || !layout.count;
-  ui.applyBtn.title = !lay ? 'Apply is on a layout tab' : applied ? 'Lay the copies of this grid again with these values' : !s.gridPart ? 'Pick a part for step and repeat first' : '';
+  ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
+  ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
 }
 
@@ -3947,13 +3926,17 @@ function addLibToSheet(rec, at, keepPosition = false) {
   if (!part) { note(`${rec.name}: this part could not be read`); return; }
   const existing = targetLayout(), t = existing || freshLayout('Layout 1'), lay = t.lay;
   pushLay(t, null, '', `Add ${part.name}`);
-  const i = addPlaced(lay, { ...part }, at);
+  const grid = takesGrid(lay);
+  let i = -1;
+  if (grid) { lay.parts[part.id] = { ...part }; lay.s.gridPart = part.id; }
+  else i = addPlaced(lay, { ...part }, at);
   // Paste keeps fractional source coordinates; library drops snap to whole mm.
-  if (keepPosition) { lay.placed[i].x = part.box[0] * part.factor; lay.placed[i].y = part.box[1] * part.factor; }
+  if (keepPosition && !grid) { lay.placed[i].x = part.box[0] * part.factor; lay.placed[i].y = part.box[1] * part.factor; }
   t.dirty = true; renderTabs();
   showLayoutTab(t, !existing);
-  update(); selectLoose(i);
-  note(`${rec.name} (${fmt(rec.w)} × ${fmt(rec.h)} mm) added to ${t.name}, ${keepPosition ? 'at the same coordinates' : 'on whole mm'}. ${SHIFT_HINT}`);
+  update();
+  if (!grid) selectLoose(i);
+  note(`${rec.name} (${fmt(rec.w)} × ${fmt(rec.h)} mm) added to ${t.name}` + (grid ? `: ${layout.count} fit on the sheet` : `, ${keepPosition ? 'at the same coordinates' : 'on whole mm'}. ${SHIFT_HINT}`));
 }
 
 /** A library part dropped on a drawing tab: loose entities at the drop point, 1:1, selected; one Undo takes them away (dropin.js is the maths). */
@@ -5488,7 +5471,7 @@ const DO = {
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
-  extract: () => extractPart(), apply: () => apply(), nest: () => openNestDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
+  extract: () => extractPart(), nest: () => openNestDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
   weld: () => shapeSelection('weld'), shapetrim: () => shapeSelection('trim'), intersect: () => shapeSelection('intersect'),
   explode: () => explodeSelected(),
   burst: () => burstSelected(),
@@ -6755,9 +6738,9 @@ function renderCommand() {
     : nSel > 1 ? (wholeGroup() ? 'Command [Group / Ungroup / Lock / Unlock]:' : ARRANGE_PROMPT)
     : state.tool === 'balloon' && lay ? balPrompt()
     : lay ? (gp
-      ? (layout.count ? `${layout.count} ${word}${gridCellNote(layout) ? ' copies' : ` (${layout.cols} × ${layout.rows})`}, ${Math.round(layout.usedPct)}% of sheet${layout.fits ? '' : '. Does not fit the usable area'}. ${gridCellNote(layout) ? gridCellNote(layout) + '. ' : ''}[Apply / Rotate / Nest]:`
-        : `${gridCellNote(layout) || (layout.taken ? 'All grid cells are already placed' : '0 fit: the part is larger than the usable area')}. [Apply / Rotate / Nest]:`)
-      : `${placedNow.length} placed part${placedNow.length === 1 ? '' : 's'}. Pick a part for step and repeat, or add one from the Parts library:`)
+      ? (layout.count ? `${layout.count} ${word}${gridCellNote(layout) ? ' copies' : ` (${layout.cols} × ${layout.rows})`}, ${Math.round(layout.usedPct)}% of sheet${layout.fits ? '' : '. Does not fit the usable area'}. ${gridCellNote(layout) ? gridCellNote(layout) + '. ' : ''}[Rotate / Nest]:`
+        : `${gridCellNote(layout) || (layout.taken ? 'All grid cells are already placed' : '0 fit: the part is larger than the usable area')}. [Rotate / Nest]:`)
+      : `${placedNow.length} placed part${placedNow.length === 1 ? '' : 's'}. Add a part from the Parts library:`)
     : state.tool === 'balloon' && ed ? balPrompt()
     : ed && ed.sel.size ? `${ed.sel.size} selected. [Extract / Keep only / Measure]:`
     : ed ? 'Click an object; right-click → Select connected for its outline. [Extract / Keep only / Measure]:' : '';
@@ -7454,7 +7437,9 @@ async function pasteClipboard(inPlace, snap = clipboard) {
         placed = [placement1(part.id, part.box[0] * part.factor, part.box[1] * part.factor)];
       }
       const g = { d, parts, placed, part, dx: 0, dy: 0 };
-      if (inPlace) { await finishLayoutPaste(g, true); return; }
+      // one part pasted on an empty layout is its grid: there is no spot to click. In place keeps coordinates, so it stays a placed part
+      g.grid = !inPlace && placed.length === 1 && !parts[placed[0].partId].obj && takesGrid(d.lay);
+      if (inPlace || g.grid) { await finishLayoutPaste(g, inPlace); return; }
       const box = A.unionBox(placed.map((p) => placedBox(parts[p.partId], p)));
       state.paste = { ...g, box, anchor: [box[0], box[3]], from: null, kind: 'move', moved: true,
         alignmentLines: [...sheetAlignmentLines(d.lay.s), ...partAlignmentLines(d.lay.parts, placedNow, partSelectable)] };
@@ -7490,11 +7475,12 @@ async function finishLayoutPaste(g, inPlace = false) {
   for (const part of Object.values(parts)) if (part.obj) for (const [n, def] of Object.entries(part.raw.layers)) if (!(n in own) && !(n in more)) more[n] = def;
   if (Object.keys(more).length) lay.layers = { ...own, ...more };
   const from = lay.placed.length;
-  lay.placed.push(...placed.map((p) => fresh(inPlace ? p : PL.translate(p, g.dx, g.dy), groups)));
+  if (g.grid) lay.s.gridPart = placed[0].partId;
+  else lay.placed.push(...placed.map((p) => fresh(inPlace ? p : PL.translate(p, g.dx, g.dy), groups)));
   if (sheetSelOn()) selectSheet(false);
-  selLooseMany = placed.map((_, i) => from + i);
+  if (!g.grid) selLooseMany = placed.map((_, i) => from + i);
   touch(); update();
-  const where = inPlace ? 'at the same coordinates' : 'at the cursor';
+  const where = g.grid ? 'as the grid, over the sheet' : inPlace ? 'at the same coordinates' : 'at the cursor';
   if (part) {
     libCache.set(part.id, part);
     const ok = await libAdd(rec);
@@ -14902,7 +14888,7 @@ async function init() {
     if (['full', 'titles'].includes(rb?.last)) ribbon.last = rb.last;
     ribbon.rail = rb?.rail !== false; ribbon.guideSnap = rb?.guideSnap !== false;
     const panel = saved.find((r) => r.id === 'docker');
-    docker.width = panelWidth(panel?.width); state.propsOn = panel?.on !== false; docker.folded = panel?.folded === true;
+    docker.width = panelWidth(panel?.width); docker.layWidth = Number.isFinite(panel?.layWidth) ? panel.layWidth : null; state.propsOn = panel?.on !== false; docker.folded = panel?.folded === true;
     if (panel?.folds && typeof panel.folds === 'object') docker.folds = Object.fromEntries(Object.entries(panel.folds).filter(([, value]) => typeof value === 'boolean'));
   } catch { /* storage may be blocked */ }
   try { state.shapingKeepOriginals = (await shapingStore.all()).some((r) => r.id === 'keepOriginals' && r.on === true); } catch { /* storage may be blocked */ }
