@@ -1,5 +1,5 @@
 // autoplan.js — pure: the Auto plan search (no DOM) — autoplan.test.mjs; TODO 364d.
-// Part, gaps, grippers and extra gaps in mm; jumbo, roll, machine max and print sheet in cm; areas in cm².
+// Part, gaps, grippers and extra gaps in mm; jumbo, roll, machine max, print sheet and stripStep (split's cut points) in cm; areas in cm².
 // printsize.js is the only size maths.
 import { needCm, sheetPlans, rollPlans } from './printsize.js';
 
@@ -8,9 +8,34 @@ const TOP = 10;
 
 const bad = (message) => { throw new RangeError(message); };
 
-/** The checked search: the ranges, the pieces to fill (the whole jumbo and, with split on, each strip /2../16) and their counts. */
+const round = (v) => Math.round(v * 1e6) / 1e6;     // 3 x 0.1 and side - the other strips are one width
+
+/**
+ * Every way to cut `side` cm into 2..most strips of at least `min`, order aside: all but one strip a multiple of `step`,
+ * that one the remainder; and the equal cut. step >= side: none.
+ */
+function cutsOf(side, step, most, min) {
+  const cuts = [];
+  if (!(step < side)) return cuts;
+  const onStep = Number.isInteger(round(side / step));   // then the remainder is a multiple too: it is the widest strip
+  const walk = (from, left, parts) => {
+    for (let k = from; ; k++) {
+      const a = round(k * step), rest = round(left - a);
+      if (rest < min - 1e-9 || rest <= 0) break;
+      if (!onStep || rest >= a) cuts.push([...parts, a, rest]);
+      if (parts.length + 2 < most) walk(k, rest, [...parts, a]);
+    }
+  };
+  walk(Math.max(1, Math.ceil(min / step - 1e-9)), side, []);
+  for (let n = 2; n <= most && side / n >= min - 1e-9; n++) {
+    if (!Number.isInteger(round(side / n / step))) cuts.push(Array(n).fill(side / n));
+  }
+  return cuts;
+}
+
+/** The checked search: the ranges, the pieces to fill (the whole jumbo and, with split on, each strip width), the cuts and the count. */
 function setup(input) {
-  const { partL, partW, jumboL, jumboW, rollW, machineL, machineW, split = false, strips = 2 } = input;
+  const { partL, partW, jumboL, jumboW, rollW, machineL, machineW, split = false, strips = 2, stripStep = 5 } = input;
   if (!(partL > 0 && partW > 0 && Number.isFinite(partL + partW))) bad('The part needs a length and a width');
   const ranges = Object.entries(RANGES).map(([key, name]) => {
     const r = input[key] || (key.startsWith('extra') ? { min: 0, max: 0, step: 1 } : null);
@@ -23,24 +48,37 @@ function setup(input) {
     return { key, min: r.min, step: r.step, n: Math.floor((r.max - r.min) / r.step + 1e-9) + 1 };
   });
   if (split && !(Number.isInteger(strips) && strips >= 1)) bad('Strips per side: a whole number from 1');
+  if (split && !(stripStep > 0)) bad('Strip step: a number above 0');
   if ((machineL > 0) !== (machineW > 0)) bad('Machine max needs both a length and a width');
   const sheet = jumboL > 0 && jumboW > 0, roll = rollW > 0;
   if (!sheet && !roll) bad('Give a jumbo sheet or a roll width');
   const most = split ? strips : 1;
-  // side: the jumbo side cut into strips (null = not cut); n: the strip is side / n
+  // side: the jumbo side cut into strips (null = not cut)
   const pieces = [];
-  const add = (kind, L, W, side = null, n = 1) => pieces.push({ kind, L, W, side, n });
+  const add = (kind, L, W, side = null) => pieces.push({ kind, L, W, side }) - 1;
   if (sheet) add('sheet', jumboL, jumboW);
   if (roll) add('roll', null, rollW);
-  for (let n = 2; most > 1 && n <= 16; n++) {
-    if (sheet) { add('sheet', jumboL / n, jumboW, 'L', n); add('sheet', jumboL, jumboW / n, 'W', n); }
-    if (roll) add('roll', null, rollW / n, 'W', n);
+  const cuts = [], at = new Map();   // a cut = the piece indexes of its strips; one piece per strip width
+  if (most > 1) {
+    const grip = ranges.find((r) => r.key === 'grip').min;
+    const narrowest = needCm(1, Math.min(partL, partW), 0, [grip, grip]);   // one print sheet of one part
+    const cutSide = (kind, side, length) => {
+      for (const parts of cutsOf(length, stripStep, most, narrowest)) {
+        cuts.push(parts.map((size) => {
+          const key = `${kind} ${side} ${round(size)}`;
+          if (!at.has(key)) at.set(key, add(kind, ...(kind === 'roll' ? [null, size] : side === 'L' ? [size, jumboW] : [jumboL, size]), side));
+          return at.get(key);
+        }));
+      }
+    };
+    if (sheet) { cutSide('sheet', 'L', jumboL); cutSide('sheet', 'W', jumboW); }
+    if (roll) cutSide('roll', 'W', rollW);
   }
   const combos = ranges.reduce((a, r) => a * r.n, 1);
-  return { ranges, pieces, combos, total: combos * pieces.length, most };
+  return { ranges, pieces, cuts, combos, total: combos * pieces.length + cuts.length, most };
 }
 
-/** How many tries autoPlan(input) makes: every combination of the ranges, on the whole jumbo and on each strip width. */
+/** The size of the search: every combination of the ranges on the whole jumbo and on each strip width, plus the cut choices. */
 export const countCombos = (input) => setup(input).total;
 
 // Best first: most parts (sheet: per jumbo, roll: per metre), least wastage (most jumbo used), fewer print sizes.
@@ -57,14 +95,16 @@ const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3))
 /**
  * The top 10 plans for the jumbo sheet and for the roll: { sheet, roll }.
  * input: partL, partW (mm); upsAcross, upsAlong, gapX, gapY, grip (all four sides), extraX, extraY (optional) each { min, max, step };
- * jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, optional); split, strips (per side, default 2); partArea (cm², optional).
+ * jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, optional); split, strips (per side, default 2),
+ * stripStep (cm between the places a side may be cut, default 5, above 0); partArea (cm², optional).
+ * A split plan's strips add up to the side it cuts.
  * A plan: sheet { parts, waste } or roll { perMetre, unusedPct }, sizes (print sizes), side ('L' / 'W' cut into strips, or null) and
  * strips: [{ size (strip cm, split only), cols, rows, gapX, gapY, grip, extraCols, extraRows, ...its printsize.js plan }]
  * (that plan's percentages are of its own strip).
  * stop() true ends the search with what was found so far; progress(done, total) counts as countCombos does.
  */
 export function autoPlan(input, { stop, progress } = {}) {
-  const { ranges, pieces, combos, total, most } = setup(input);
+  const { ranges, pieces, cuts, combos, total, most } = setup(input);
   const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, machineL, machineW } = input;
   const inside = (w, h) => w <= machineL + 1e-9 && h <= machineW + 1e-9;
   const fits = (p) => !(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w);
@@ -101,32 +141,29 @@ export function autoPlan(input, { stop, progress } = {}) {
   }
 
   const lists = { sheet: new Map(), roll: new Map() };
-  const cut = {};                                   // 'sheet L' → [n] = the best plans of the strip side / n
   // shortcut: each strip keeps only its best TOP + strips plans, so a tie on parts and wastage past that can miss a fewer-sizes plan
-  pieces.forEach((piece, j) => {
-    if (!piece.side) for (const plan of found[j].values()) keep(lists[piece.kind], plan);
-    else (cut[`${piece.kind} ${piece.side}`] ??= { piece, byN: [] }).byN[piece.n] = best(found[j], TOP + most);
+  const stripBest = pieces.map((piece, j) => {
+    if (piece.side) return best(found[j], TOP + most);
+    for (const plan of found[j].values()) keep(lists[piece.kind], plan);
+    return null;
   });
 
   let joined = 0;
-  for (const { piece: { kind, side }, byN } of Object.values(cut)) {
-    // 2 .. most strips, widest first, together no wider than the side
-    const walk = (from, left, partial, count) => {
-      for (let n = from; n <= 16 && !stopped; n++) {
-        if (1 / n > left + 1e-9 || !byN[n]?.length) continue;
-        const next = new Map();
-        for (const a of partial) {
-          for (const b of byN[n]) {
-            if (++joined % 1000 === 0 && stop?.()) stopped = true;
-            keep(next, { rate: a.rate + b.rate, used: a.used + b.used, sizes: [...new Set([...a.sizes, ...b.sizes])].sort(), side, strips: [...a.strips, ...b.strips] });
-          }
+  for (const cut of cuts) {
+    if (stopped) break;
+    const { kind, side } = pieces[cut[0]];
+    let partial = [{ rate: 0, used: 0, sizes: [], strips: [] }];
+    for (const j of cut) {
+      const next = new Map();
+      for (const a of partial) {
+        for (const b of stripBest[j]) {
+          if (++joined % 1000 === 0 && stop?.()) stopped = true;
+          keep(next, { rate: a.rate + b.rate, used: a.used + b.used, sizes: [...new Set([...a.sizes, ...b.sizes])].sort(), side, strips: [...a.strips, ...b.strips] });
         }
-        const kept = best(next, TOP + most);
-        if (count > 0) for (const plan of kept) keep(lists[kind], plan);
-        if (count + 1 < most) walk(n, left - 1 / n, kept, count + 1);
       }
-    };
-    walk(2, 1, [{ rate: 0, used: 0, sizes: [], strips: [] }], 0);
+      partial = best(next, TOP + most);
+    }
+    for (const plan of partial) keep(lists[kind], plan);
   }
   if (!stopped) progress?.(total, total);
 

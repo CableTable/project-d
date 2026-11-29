@@ -109,7 +109,9 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
 
-**Strip**: With Auto plan's split on, one of the parts a jumbo side or the roll width is cut into, each a Division of it with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md`. Avoid: Job strip; Swatch strip.
+**Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.
+
+**Strip step**: The distance in cm (5 unless changed) between the places Auto plan's split may cut a jumbo side or the roll width; the equal cut is tried too. Where: `web/autoplan.js` (`stripStep`); `rook-hq/runs61/grill-364e.md` Part A.
 
 **Print layout**: The panel tab on a Layout tab for planning how parts are printed on sheets cut from the jumbo. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Layout tab (the whole tab).
 
