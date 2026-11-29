@@ -5770,6 +5770,7 @@ function buildStatus() {
   ui.wireframe = h('button', { class: 'tog' + (state.wireframe ? ' on' : ''), type: 'button', 'data-testid': 'wireframe', 'aria-pressed': String(state.wireframe), 'aria-label': 'Wireframe', title: 'Wireframe: outline-only view; PDF / Print and export keep fills (F9)', onclick: toggleWireframe }, 'Wire');
   ui.workArea = h('button', { class: 'tog work-area', type: 'button', 'data-testid': 'work-area', onclick: () => setWorkArea(WORK_AREAS[(WORK_AREAS.indexOf(state.workArea) + 1) % WORK_AREAS.length]) });
   return h('div', { class: 'status' }, ui.fontNote = h('span', { class: 'font-note', hidden: true, 'data-testid': 'font-note' }), ui.cmdUI.echo, ui.cmdUI.hint, ui.coords, toggles, ui.wireframe, ui.workArea, ui.toolChip, ui.sheetChip, h('span', { class: 'gap' }),
+    ui.partCount = h('span', { class: 'lbl part-count', hidden: true, 'data-testid': 'part-count' }),
     ui.entities = h('span', { class: 'lbl', 'data-testid': 'entities' }),
     ui.units = h('span', { class: 'lbl', 'data-testid': 'units' }),
     ui.layerInfo = h('span', { class: 'lbl layer-info', 'data-testid': 'layer-info' }), ui.drawingUnit = h('button', { class: 'tog', type: 'button', 'data-testid': 'drawing-unit', 'aria-label': 'Drawing unit', title: 'Choose the drawing unit (UNITS)', onclick: chooseUnits }, 'mm'),
@@ -5817,6 +5818,9 @@ function renderStatus() {
   renderCoords();
   const d = editable() || curDoc();
   ui.drawingUnit.textContent = drawingUnit();
+  const lay = curLay();
+  ui.partCount.hidden = !lay;
+  if (lay && placedLay === lay) ui.partCount.textContent = LD.partCountText(lay, placedNow);       // a tab switch draws before update() has remade placedNow
   ui.entities.textContent = d && d.fl ? 'Entities ' + d.entities : '';
   ui.units.textContent = d && d.fl ? d.conv : '';
   if (!d || d !== selectionEditDoc) renderStatusLayer(d);

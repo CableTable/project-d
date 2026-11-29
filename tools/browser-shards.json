@@ -190,6 +190,7 @@
   "placing: Mirror X flips left to right, Mirror Y top to bottom; twice is the start; the Rotate/Mirror sections do the same": 3.11,
   "exe review fixes: with no grid part the step footer is only its hint (no floating 0); Duplicate says when copies land on other parts": 3.14,
   "placing: Duplicate along X or Y (gap edge to edge), Copy once / Ctrl+D, Delete, off the sheet is tinted and said once": 3.48,
+  "TODO 366: the status bar of a layout counts its parts and those off the sheet; not shown on Drawings": 1.61,
   "TODO 342: a turned part inside the sheet is not orange; nor is a part in the top gripper (TODO 367), with the gripper note once": 3,
   "placing: a part of the step and repeat grid becomes a placed part of its own when it is changed": 2.77,
   "TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm": 3.74,

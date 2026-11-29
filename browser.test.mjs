@@ -11331,6 +11331,48 @@ try {
     assert.doesNotMatch(await prompt(), /off the sheet/);
   });
 
+  await step('TODO 366: the status bar of a layout counts its parts and those off the sheet; not shown on Drawings', async () => {
+    await freshLayoutWithPlate();
+    const count = t('part-count'), says = (text, what) => page.waitForFunction((x) => {
+      const el = document.querySelector('[data-testid=part-count]');
+      return !el.hidden && el.textContent === x;
+    }, text, { timeout: 5000 }).catch(() => assert.fail(`${what}: the status bar never said "${text}"`));
+    await says('Parts: 1', 'added from the drawing');
+    await page.keyboard.press('Control+d');
+    await says('Parts: 2', 'duplicated');
+    const [x, y] = await pos(), w = Number(await t('pw').inputValue()), h = Number(await t('ph').inputValue());
+    await dragMm([x + w / 2, y + h / 2], [1000, y + h / 2]);
+    await says('Parts: 2 · 1 off sheet', 'dragged over the edge');
+    const was = page.viewportSize(), theme = await page.evaluate(() => document.documentElement.dataset.theme || null);
+    for (const [name, th, size] of [['light', 'light', was], ['dark', 'dark', was], ['1024', 'light', { width: 1024, height: was.height }]]) {
+      await page.setViewportSize(size); await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, th);
+      await page.screenshot({ path: `${shotDir}/todo366-${name}.png` });
+      const over = await page.evaluate(() => { const bar = document.querySelector('.status'); return bar.scrollWidth - bar.clientWidth; });
+      assert.ok(over <= 0, `${name}: the status bar fits (${over} px over)`);
+    }
+    await page.setViewportSize(was); await page.evaluate((v) => { if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }, theme);
+    await page.keyboard.press('Control+z');
+    await says('Parts: 2', 'undo');
+    await page.keyboard.press('Control+y');
+    await says('Parts: 2 · 1 off sheet', 'redo');
+    await page.keyboard.press('Delete');
+    await says('Parts: 1', 'deleted');
+    const plain = newDoc(4); addEntities(plain, dxfLine(0, 0, 100, 0));
+    await t('picker').setInputFiles({ name: 'Plain 366.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(plain), 'latin1') });
+    await waitTab(page, 'Plain 366.dxf');
+    await count.waitFor({ state: 'hidden' });
+    await page.locator('.tabs .dtab[data-kind=layout]').last().click();
+    await says('Parts: 1', 'back on the layout');
+    await t('new-layout').click();
+    await says('Parts: 0', 'an empty layout');
+    await t('panel-library').click();
+    await libCard('Plate A').locator('[data-testid=lib-add]').click();
+    await page.waitForFunction(() => document.querySelector('[data-group=parts] .part-hit'));
+    const copies = await nParts();
+    assert.ok(copies > 1, 'a live step and repeat grid: ' + copies);
+    await says(`Parts: ${copies}`, 'added from the library: every grid copy counts');
+  });
+
   await step('TODO 342: a turned part inside the sheet is not orange; nor is a part in the top gripper (TODO 367), with the gripper note once', async () => {
     await closeTabs(/./);
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });

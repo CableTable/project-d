@@ -985,4 +985,26 @@ test('TODO 235: damaged layout settings open with defaults, never throw', () => 
   assert.equal(LD.layoutFromRaw({ header: {}, blocks: { [LD.LAYOUT_BLOCK]: {} } }), null, 'anything else that throws: not a layout');
 });
 
+test('366: status bar text counts placed parts and those with any outline off the sheet', () => {
+  const lay = LD.newLayout('Count'), text = () => LD.partCountText(lay, LD.placedAll(lay));
+  Object.assign(lay.s, { sheetW: 400, sheetH: 300, gripBottom: 20, gapX: 0, gapY: 0 });
+  assert.equal(text(), 'Parts: 0');
+  lay.parts.a = LD.makePart('a', 'Plate', plate(100, 100));
+  lay.placed.push(placement1('a', 0, 0));                  // fully in (and in the bottom gripper: still on the sheet)
+  assert.equal(text(), 'Parts: 1');
+  lay.placed.push(placement1('a', 350, 100));              // partly out
+  assert.equal(text(), 'Parts: 2 · 1 off sheet');
+  lay.placed.push(placement1('a', 900, 100));              // fully out
+  assert.equal(text(), 'Parts: 3 · 2 off sheet');
+  lay.parts.o = { ...lay.parts.a, id: 'o', obj: true };    // a drawn object is not a part, on or off the sheet
+  lay.placed.push(placement1('o', 900, 100));
+  assert.equal(text(), 'Parts: 3 · 2 off sheet');
+  lay.placed = []; lay.s.gripBottom = 0; lay.s.gridPart = 'a';
+  const copies = LD.placedAll(lay).length;
+  assert.ok(copies > 1);
+  assert.equal(text(), `Parts: ${copies}`);                 // every grid copy counts 1
+  lay.s.sheetW = 50;                                        // the same copies against a narrower sheet
+  assert.equal(LD.partCountText(lay, LD.placedAll({ ...lay, s: { ...lay.s, sheetW: 400 } })), `Parts: ${copies} · ${copies} off sheet`);
+});
+
 console.log(n + ' tests passed');

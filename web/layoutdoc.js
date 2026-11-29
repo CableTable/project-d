@@ -26,6 +26,7 @@ import { TITLE_BLOCK, PRINT_BLOCK } from './pdf-export.js';
 import { titlePartOf, titleAuto, titleValues, withTitleValues } from './titleblock.js';
 import { colourKey, withColour, widthKey, withWidth } from './props.js';
 import { renameLayer, layerUseMap } from './objects.js';
+import { offSheet } from './place.js';
 
 export const LAYOUT_BLOCK = 'PD_LAYOUT';
 const CHUNK = 200;
@@ -510,6 +511,13 @@ export function usesOf(list) {
   const n = {};
   for (const p of list) n[p.partId] = (n[p.partId] || 0) + 1;
   return n;
+}
+
+/** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet. */
+export function partCountText(lay, placed) {
+  const mine = placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj);
+  const off = mine.filter((p) => offSheet(lay.parts[p.partId], p, lay.s.sheetW, lay.s.sheetH)).length;
+  return `Parts: ${mine.length}` + (off ? ` · ${off} off sheet` : '');
 }
 
 /** The ids of the parts the layout uses (placed, or the grid's): the others are not written to the file. Layout objects are plain entities, not parts. */
