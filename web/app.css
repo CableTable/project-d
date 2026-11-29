@@ -500,6 +500,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .pd-set legend { padding: 0; margin-bottom: 8px; }
 .pd-set[hidden] { display: none; }
 .pd-title-fields .wide { grid-column: 1 / -1; }
+.pd-data { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+.pd-data[hidden] { display: none; }
 .pd-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pd-row .fld { width: 70px; }
 .pd-sub { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }

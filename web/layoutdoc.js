@@ -22,7 +22,7 @@ import { keepOnly, newLayerName, DIM_LAYER, DIM_BLOCK, LDR_BLOCK, dimTag, freeNa
 import { followDimensions } from './linked-dimensions.js';
 import { isDimPart, dimName, isSettled, bakeBlock, turnedTag, freeBlockName } from './layoutdim.js';
 import { cleanGuides } from './guides.js';
-import { TITLE_BLOCK } from './pdf-export.js';
+import { TITLE_BLOCK, PRINT_BLOCK } from './pdf-export.js';
 import { titlePartOf, titleAuto, titleValues, withTitleValues } from './titleblock.js';
 import { colourKey, withColour, widthKey, withWidth } from './props.js';
 import { renameLayer, layerUseMap } from './objects.js';
@@ -435,8 +435,8 @@ export function partsForPlacement(lay) {
   return Object.values(lay.parts).filter((p) => !ctParts.has(p.id) && !p.obj);
 }
 
-/** A part keeps drawing blocks, never the source file's PDF title settings. */
-export const partBlocks = (blocks) => Object.fromEntries(Object.entries(blocks).filter(([name]) => name !== TITLE_BLOCK));
+/** A part keeps drawing blocks, never the source file's PDF title or Print data settings. */
+export const partBlocks = (blocks) => Object.fromEntries(Object.entries(blocks).filter(([name]) => name !== TITLE_BLOCK && name !== PRINT_BLOCK));
 
 /** A part from a drawing's document: { id, name, raw, space, factor, box, w, h, fl, off (the layers its file has switched off) }, or null when it has no extents. */
 export function makePart(id, name, raw, factor, src = '') {

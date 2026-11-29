@@ -105,7 +105,7 @@ import * as TO from './textoutline.js';
 import { loadFont } from './fontload.js';
 import { fontForStyle, fontSubstitutions } from './fontsub.js';
 import { outlineOf } from './nestshape.js';
-import { partSource, readTitleBlock, withTitleBlock, planPagesPdf, hasPagePictures, planPdf } from './pdf-export.js';
+import { partSource, readTitleBlock, withTitleBlock, readPrintData, withPrintData, planPagesPdf, hasPagePictures, planPdf } from './pdf-export.js';
 import { pageToSvg } from './svg-write.js';
 import { readPdf, renderPdfPage, renderPdfPages, renderPdfPictures, isPdf, pageLayout } from './pdf-read.js';
 import { readTiff } from './tiff.js';
@@ -1161,7 +1161,7 @@ async function duplicateTab(d) {
   if (i < 0) return;
   try {
     const name = dupName(d.name, state.docs.map((x) => x.name));
-    const copy = { ...structuredClone({ titleBlock: d.titleBlock, drawingUnit: d.drawingUnit, guideState: d.guideState,
+    const copy = { ...structuredClone({ titleBlock: d.titleBlock, printData: d.printData, drawingUnit: d.drawingUnit, guideState: d.guideState,
       balloons: d.balloons, bg: d.bg, curLayer: d.curLayer, scaleTarget: d.scaleTarget, viewHist: d.viewHist }),
       name, path: null, dirty: !d.cmp, tabId: uid(), hist: Ed.createHistory(),
       view: { ...(d === shownDoc ? { ...view, ...canvasSize() } : d.view) } };
@@ -1524,7 +1524,7 @@ async function openBytes(name, buf, path = null, batch = {}) {
   const subs = fontSubstitutions(r.doc.styles, fl.items);
   const fontNote = subs.length ? 'Fonts: ' + subs.map(({ asked, shown }) => `${asked} → ${shown}`).join(', ') : '';
   const lay = LD.layoutFromRaw(r.doc, name);
-  if (lay) { openLayoutFile(lay, name, path, fontNote, readTitleBlock(r.doc), dwg); await balLoad(curDoc(), path, name); if (dwg && path) rememberRecent(path); return; } // one of our saved layouts: it opens as a layout tab
+  if (lay) { openLayoutFile(lay, name, path, fontNote, readTitleBlock(r.doc), dwg, readPrintData(r.doc)); await balLoad(curDoc(), path, name); if (dwg && path) rememberRecent(path); return; } // one of our saved layouts: it opens as a layout tab
   // openPath: the source file. Save backs up an opened DXF before overwriting it; a DWG has no writable path until Save As.
   const doc = { name, path: dwg ? null : path, openPath: path, guideFile: G.fileKey(path, name), dirty: false, ...(dwg && { fromDwg: true }), ...tabFields(r.doc, fl) };
   addTab(doc);
@@ -2245,6 +2245,15 @@ function jumboData() {
     sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts });
 }
 
+/** What the PDF dialog's Print data box reads live from the open Layout tab (pdf-export.js printDataTexts), or null (not a layout). */
+function printInfo() {
+  const lay = curLay(), s = lay?.s;
+  if (!s) return null;
+  const part = s.gridPart && lay.parts[s.gridPart];
+  return { value: curDoc().printData, kind: curDoc().jumboKind, jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, partW: part?.w, partH: part?.h, sheetW: s.sheetW, sheetH: s.sheetH,
+    grips: [s.gripTop, s.gripRight, s.gripBottom, s.gripLeft], gapX: s.gapX, gapY: s.gapY, ups: part && layout ? layout.count : 0 };
+}
+
 const jumboShown = () => !!ui.jumboBox && !ui.jumboBox.hidden;
 
 /** The panel switch and the drawing over the canvas, read only. View state on the tab: never saved, off on open. */
@@ -2662,11 +2671,11 @@ async function newLayoutTab() {
   addTab(t, false);
   note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
 }
-function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false) {
+function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false, printData = undefined) {
   lay.name = name;
   const tp = TB.titlePartOf(lay);
   if (tp) titleBlock = TB.typedFromEnt(tp.raw.entities[0], TB.titleAuto(lay, name, today()), titleBlock, TB.FROM_FILE);       // a field changed in another CAD app is typed here (the date and file name stay auto unless the settings hold them)
-  const doc = { name, path: dwg ? null : path, openPath: path, dirty: false, lay, titleBlock, fromFile: true, ...(dwg && { fromDwg: true }) };
+  const doc = { name, path: dwg ? null : path, openPath: path, dirty: false, lay, titleBlock, printData, fromFile: true, ...(dwg && { fromDwg: true }) };
   state.panel = 'main';
   addTab(doc);
   const used = LD.placedAll(lay, LD.gridOf(lay)).filter((p) => !lay.parts[p.partId]?.obj).length, np = Object.values(lay.parts).filter((p) => !p.obj).length;
@@ -4285,11 +4294,12 @@ async function savePdfPages() {
 }
 async function exportPdf() {
   const d = curDoc(), s = exportSource(), pics = s?.fl.items.some((it) => it.k === 'i') ? await pdfPictures(s) : new Map();         // no await without pictures
-  openExport({ source: (selectionOnly, cut) => { const src = exportSource(selectionOnly, cut); return src && { ...src, titleBlock: d.titleBlock, pics }; }, sheet: () => ({ w: state.sheetW, h: state.sheetH }), readDrawing, note, jumbo: jumboData,
+  openExport({ source: (selectionOnly, cut) => { const src = exportSource(selectionOnly, cut); return src && { ...src, titleBlock: d.titleBlock, pics }; }, sheet: () => ({ w: state.sheetW, h: state.sheetH }), readDrawing, note, jumbo: jumboData, printData: printInfo,
+    setPrintData: (value) => { d.printData = value; d.dirty = true; renderTabs(); },        // like the title block's typing: no undo step
     setTitleBlock: (value) => { d.titleBlock = value; d.dirty = true; renderTabs(); if (d.lay && curDoc() === d) update(); } });       // a layout's title block follows the typed fields and the switch
 }
 
-const rawForSave = (d) => withTitleBlock(d.lay ? LD.layoutRaw(d.lay) : nativeDimensionOverrides(d.raw), d.titleBlock);
+const rawForSave = (d) => withPrintData(withTitleBlock(d.lay ? LD.layoutRaw(d.lay) : nativeDimensionOverrides(d.raw), d.titleBlock), d.printData);
 
 // ---- save ----
 const dxfName = (n) => (/\.dxf$/i.test(n) ? n : n.replace(/\.dwg$/i, '') + '.dxf');
@@ -4390,7 +4400,7 @@ async function recoverOne(c, target = null) {
     }
     const lay = c.kind === 'layout' ? LD.layoutFromRaw(r.doc, c.name) : null;
     const openPath = (target ? c.openPath : null) || (c.saved ? null : c.path); // a fallback drawing tab must not claim the PDF (openBytes would call it "already open")
-    const doc = lay ? { name: c.name, path: c.path, openPath, dirty: true, lay, titleBlock: readTitleBlock(r.doc), fromFile: c.fromFile, saved: c.saved }
+    const doc = lay ? { name: c.name, path: c.path, openPath, dirty: true, lay, titleBlock: readTitleBlock(r.doc), printData: readPrintData(r.doc), fromFile: c.fromFile, saved: c.saved }
       : { name: c.name, path: c.path, openPath, dirty: true, saved: c.saved, fromPdf: c.fromPdf || undefined, acceptedLoss: c.acceptedLoss, ...tabFields(r.doc, r.result) };
     if (lay) lay.name = c.name;
     if (c.balloons) {

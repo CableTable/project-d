@@ -5616,7 +5616,7 @@ try {
     assert.deepEqual(await t('pdf-check-paper').locator('option').allTextContents(), ['A4', 'A3']);
     const on = { mirror: true, negative: false, black: true, separate: true, crop: false, reg: false, strip: true };
     for (const [k, v] of Object.entries(on)) assert.equal(await t('pdf-' + k).isChecked(), v, k);
-    assert.deepEqual(await dialog.locator('legend').allTextContents(), ['Page', 'Title block', 'Film', 'Pages', 'Marks']);
+    assert.deepEqual(await dialog.locator('legend').allTextContents(), ['Page', 'Title block', 'Film', 'Pages', 'Marks', 'Print data']);       // 364c2: layouts also get Print data, last
     const labels = (await dialog.locator('.pd-left .pd-set:not([hidden]) label').allTextContents()).map((x) => x.replace(/\s+/g, ' ').trim());
     assert.deepEqual(labels.slice(0, 3), ['Sheet size, 1:1 1000 × 700', 'Tile 1:1 on A3A4 pages 3 × 3 tiles'.replace('3 × 3', '4 × 2'), 'Check print, fit to A4A3 scale 1 : 3.97'.replace('3.97', labels[2].match(/1 : [\d.]+/)[0].slice(4))]);
     assert.equal(labels[3], 'Custom scale on A4A3A2A1A0', 'TODO 215a: the Custom scale radio');
@@ -10089,7 +10089,7 @@ try {
     await t('add-to-layout').click();
     await t('pdf-open').click(); await dialog.waitFor();
     assert.equal(await t('pdf-tab-batch').isVisible(), true);
-    assert.equal(await dialog.locator('legend').allTextContents().then((x) => x.join()), 'Page,Title block,Film,Pages,Marks');
+    assert.equal(await dialog.locator('legend').allTextContents().then((x) => x.join()), 'Page,Title block,Film,Pages,Marks,Print data');
     await t('pdf-close').click(); await dialog.waitFor({ state: 'detached' });
     await closeTabs(/^outline/);
   });
@@ -11698,6 +11698,106 @@ try {
     await page.locator('.dtab .tname', { hasText: 'jumbo-view.dxf' }).click();
     await t('pdf-open').click(); await dlg.waitFor();
     assert.equal(await t('pdf-jumbo-page').count(), 0);
+    await t('pdf-close').click();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 364c2: the Print data box prints the typed and the live layout fields on the PDF pages, per page and per field ticks, saved with the layout', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'print-data-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'print-data-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), dlg = t('pdf-dialog');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    await field('jumboL').fill('123'); await field('jumboW').fill('42');
+    await field('sheetW').fill('410'); await field('sheetH').fill('140');
+    await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
+    const ups = Number(await t('count').textContent());
+    const grips = [];
+    for (const k of ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']) grips.push(await field(k).inputValue());
+    const open = async () => { await t('pdf-open').click(); await dlg.waitFor(); await t('pdf-tab-one').click(); await t('pdf-page-check').check(); };
+    const pdf = async () => (await downloaded(() => t('pdf-go').click())).text;
+    const times = (text, line) => text.split(`(${line}) Tj`).length - 1;
+    const autos = ['Jumbo size: 123 x 42 cm', 'Part L x W: 100 x 60 mm', 'Print sheet L x W: 410 x 140 mm', `Ups: ${ups}`,
+      `Grippers T / R / B / L: ${grips.join(' / ')} mm`, `Gap X / Y: ${await field('gapX').inputValue()} / ${await field('gapY').inputValue()} mm`];
+
+    // off at first, fields empty; ticking a page shows them
+    await open();
+    const ticked = (id, on) => page.waitForSelector(`[data-testid=${id}]${on ? ':checked' : ':not(:checked)'}`, { state: 'attached' });
+    const shows = (id, text) => page.waitForFunction(([x, want]) => { const e = document.querySelector(`[data-testid=${x}]`); return !!e && (e.value ?? e.textContent) === want; }, [id, text], { timeout: 10000 });
+    await ticked('pdf-data-on-layout', false);
+    await ticked('pdf-data-on-jumbo', false);
+    assert.equal(await t('pdf-data-fields').isVisible(), false);
+    await t('pdf-data-on-layout').check();
+    await shows('pdf-data-customer', '');
+    await shows('pdf-data-jumbo', '123 x 42 cm');
+    await t('pdf-page-sheet').check();
+    assert.equal(await t('pdf-data-note').isVisible(), true, 'a 1:1 sheet page has no band for it');
+    await t('pdf-page-check').check();
+    assert.equal(await t('pdf-data-note').isVisible(), false);
+    await t('pdf-data-customer').fill('Acme Foils'); await t('pdf-data-project').fill('Label run');
+    await t('pdf-data-volume').fill('5000'); await t('pdf-data-machine').fill('Press 2'); await t('pdf-data-thickness').fill('50 micron');
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('pdf-data-show-gap').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo364c2-dialog-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await t('pdf-fullscreen').click(); await t('pdf-full').waitFor(); await page.waitForTimeout(200);
+    await page.screenshot({ path: `${shotDir}/todo364c2-page.png` });
+    await t('pdf-full-close').click();
+    let text = await pdf();
+    for (const line of ['Customer: Acme Foils', 'Project: Label run', 'Volume: 5000', 'Machine: Press 2', 'Thickness: 50 micron', ...autos]) assert.ok(times(text, line) >= 1, line + ' is PDF text');
+
+    // the jumbo view page has its own tick, and a field's tick off leaves it out
+    await open();
+    await t('pdf-data-show-machine').uncheck();
+    await t('pdf-jumbo-page').check();
+    const total = async () => Number((await t('pdf-preview-label').textContent()).match(/page \d+ of (\d+)/)[1]);
+    const n = await total();
+    await t('pdf-data-on-jumbo').check();
+    await t('pdf-pagebtn').last().click();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${shotDir}/todo364c2-jumbo.png` });
+    text = await pdf();
+    assert.equal(times(text, 'Customer: Acme Foils'), n, 'every page');
+    assert.equal(times(text, 'Machine: Press 2'), 0);
+    await open();
+    await t('pdf-data-on-layout').uncheck();
+    await t('pdf-jumbo-page').check();
+    assert.equal(times(await pdf(), 'Customer: Acme Foils'), 1, 'the jumbo view page alone');
+    await open();
+    await t('pdf-data-on-jumbo').uncheck();
+    assert.equal(times(await pdf(), 'Customer: Acme Foils'), 0, 'box off');
+    await open();
+    await t('pdf-data-on-layout').check();
+    await t('pdf-close').click();
+
+    // saved in the layout file: typed fields and ticks come back
+    const dl = await downloaded(() => page.keyboard.press('Control+s'));
+    await closeTabs(/./);
+    await t('picker').setInputFiles({ name: 'print-data.dxf', mimeType: 'text/plain', buffer: Buffer.from(dl.text) });
+    await waitTab(page, 'print-data.dxf');
+    await open();
+    await ticked('pdf-data-on-layout', true);
+    await ticked('pdf-data-on-jumbo', false);
+    await shows('pdf-data-customer', 'Acme Foils');
+    await shows('pdf-data-thickness', '50 micron');
+    await ticked('pdf-data-show-machine', false);
+    await shows('pdf-data-part', '100 x 60 mm');
+    await t('pdf-close').click();
+
+    // a drawing tab has no Print data
+    await t('picker').setInputFiles({ name: 'print-data-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'print-data-part.dxf');
+    await t('pdf-open').click(); await dlg.waitFor();
+    assert.equal(await t('pdf-data-on-layout').count(), 0);
     await t('pdf-close').click();
     await closeTabs(/./);
   });
