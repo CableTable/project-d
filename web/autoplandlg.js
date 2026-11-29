@@ -26,16 +26,19 @@ export function autoPlanTyped(defaults, saved) {
 const tidy = (v) => Math.round(v * 1e6) / 1e6;                 // min + k × step: 8.299999999999999 is 8.3
 const upMm = (cm) => Math.ceil(cm * 1000 - 1e-6) / 100;        // cm → mm, up to 0.01: never below what the grid needs
 
-/** The layout settings a plan sets (layoutdoc.js keys, mm). RangeError when a layout cannot hold it. */
-export function planSettings(plan) {
+const stripSettings = (s) => {
   const extra = (list) => list.map((e) => ({ after: e.after, mm: tidy(e.mm) }));
-  const [set, ...others] = plan.strips.map((s) => {
-    const grip = tidy(s.grip);
-    return { sheetW: upMm(s.w), sheetH: upMm(s.h), gripTop: grip, gripRight: grip, gripBottom: grip, gripLeft: grip, gapX: tidy(s.gapX), gapY: tidy(s.gapY),
-      fit: false, rows: s.rows, cols: s.cols, extraRows: extra(s.extraRows), extraCols: extra(s.extraCols), rotate: '0' };     // the search lays the part as it is
-  });
-  // shortcut: a layout holds one print sheet and one live grid, so strips that differ cannot go in; needs a strips model in the layout
-  if (others.some((o) => JSON.stringify(o) !== JSON.stringify(set))) bad('The strips of this plan need different print sheets or grids. A layout holds only one, so it was not applied.');
+  const grip = tidy(s.grip);
+  return { sheetW: upMm(s.w), sheetH: upMm(s.h), gripTop: grip, gripRight: grip, gripBottom: grip, gripLeft: grip, gapX: tidy(s.gapX), gapY: tidy(s.gapY),
+    fit: false, rows: s.rows, cols: s.cols, extraRows: extra(s.extraRows), extraCols: extra(s.extraCols), rotate: '0' };     // the search lays the part as it is
+};
+
+/** A split plan whose strips need different print sheets or grids: a layout holds one, so each strip is applied on its own. */
+export const stripsDiffer = (plan) => new Set(plan.strips.map((s) => JSON.stringify(stripSettings(s)))).size > 1;
+
+/** The layout settings strip i of a plan sets (layoutdoc.js keys, mm). RangeError when a layout cannot hold it. */
+export function planSettings(plan, i = 0) {
+  const set = stripSettings(plan.strips[i]);
   if (set.cols > MAX_LINE || set.rows > MAX_LINE || set.cols * set.rows > MAX_COUNT) bad(`Too many ups for a layout grid (${MAX_LINE} a line, ${MAX_COUNT} in all), so it was not applied.`);
   return set;
 }
@@ -164,19 +167,27 @@ export function openAutoPlan(cfg) {
     bar.setAttribute('aria-valuenow', String(pct));
     if (worker) status.textContent = `Searching… ${pct} %`;
     // the first cell is a button for the keyboard; its click reaches the row's
-    const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan) => h('tr', { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(plan) },
-      planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : h('button', { class: 'btn sm', type: 'button', disabled: !!worker }, t))))))));
+    const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!worker, ...more }, text);
+    // strips that differ: a button each in the first cell, and the row itself applies nothing
+    const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan) => {
+      const each = stripsDiffer(plan);
+      const mark = (t) => (each
+        ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(plan, k) })))]
+        : btn(t));
+      return h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(plan) },
+        planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))))));
+    }));
     body.replaceChildren(...rows);
     table.hidden = !rows.length;
     none.hidden = !!rows.length;
     none.textContent = worker ? 'Searching…' : 'No plan found.';
   }
 
-  /** A row clicked. Not while the search runs: the rows change under the pointer. */
-  function apply(plan) {
+  /** A row (or one strip's button) clicked. Not while the search runs: the rows change under the pointer. */
+  function apply(plan, k) {
     if (worker) return;
     let set;
-    try { set = planSettings(plan); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
+    try { set = planSettings(plan, k); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
     close();
     cfg.onApply(set);
   }

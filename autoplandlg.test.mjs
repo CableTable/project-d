@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 
@@ -67,13 +67,15 @@ test('planSettings: a need with decimals is rounded up, never under; a step-buil
   assert.deepEqual([s.sheetW, s.sheetH, s.gapX], [310.01, 60, 8.3]);
 });
 
-test('planSettings: a split plan applies when its strips need the same settings, else it says why not; so do too many ups', () => {
+test('planSettings: strips alike give one set; strips that differ give each its own; too many ups says why not', () => {
   const one = r(1);
   const { input } = autoPlanInput({ partL: 100, partW: 60, jumboL: 400, jumboW: 42, rollW: 0 }, typed({ upsAcross: one, upsAlong: one, gapX: r(5), gapY: r(5), grip: r(0), split: true }));
   const { sheet } = autoPlan(input);
   const alike = sheet.find((p) => p.strips.length === 2 && p.sizes === 1), uneven = sheet.find((p) => p.sizes === 2);
   assert.deepEqual([planSettings(alike).sheetW, planSettings(alike).sheetH], [125, 60]);
-  assert.throws(() => planSettings(uneven), { name: 'RangeError', message: /holds only one/ });
+  assert.deepEqual([stripsDiffer(alike), stripsDiffer(uneven)], [false, true]);
+  assert.notDeepEqual(planSettings(uneven, 0), planSettings(uneven, 1));
+  assert.equal(planSettings(uneven, 1).sheetW, Math.ceil(uneven.strips[1].w * 1000 - 1e-6) / 100);
   assert.throws(() => planSettings({ strips: [{ ...alike.strips[0], cols: 200, rows: 200 }] }), { name: 'RangeError', message: /Too many ups/ });
 });
 

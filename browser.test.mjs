@@ -11880,7 +11880,7 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 364e2: an Auto plan row clicked sets the layout in one undo step, a split row all its strips or says why not; the typed ranges are saved with the layout', async () => {
+  await step('TODO 364e2: an Auto plan row clicked sets the layout in one undo step, a split row all its strips or one strip at a time; the typed ranges are saved with the layout', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
     await t('picker').setInputFiles({ name: 'ap-apply-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
@@ -11929,22 +11929,31 @@ try {
     await open.click(); await dlg.waitFor();
     await holds('ap-extraY-max', '3');
 
-    // split: strips that need different print sheets are refused; strips alike go on in one step
+    // split: strips that differ have an Apply each (strip 2 here); strips alike go on in one step
     await type({ upsAcross: '1', upsAlong: '1', gapX: '5', gapY: '5', grip: '0', extraY: '0' });
     await t('ap-split').check(); await run();
-    await sheetRows.filter({ hasText: 'strip 160 cm' }).first().locator('td').nth(2).click();
-    await page.waitForFunction(() => /holds only one/.test(document.querySelector('[data-testid=ap-warn]').textContent));
+    const uneven = sheetRows.filter({ hasText: 'strip 160 cm' }).first();
+    const sizes = (await uneven.locator('td').nth(1).locator('div').allTextContents()).map((v) => v.split(': ')[1]);
+    assert.notEqual(sizes[0], sizes[1]);
+    await uneven.locator('td').nth(2).click();     // the row itself applies nothing
     assert.equal(await dlg.count(), 1);
-    assert.deepEqual(await panel(), before, 'a refused row changes nothing');
+    assert.deepEqual(await panel(), before);
     for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
       await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
-      await sheetRows.first().hover();
+      await uneven.scrollIntoViewIfNeeded(); await uneven.hover();
       await page.waitForTimeout(200);
-      await page.screenshot({ path: `${shotDir}/todo364e2-refused-${name}.png` });
+      await page.screenshot({ path: `${shotDir}/todo364e2-strips-${name}.png` });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await uneven.getByRole('button', { name: 'Apply strip 2' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    const [w2, h2] = sizes[1].split(' × ').map((v) => String(Number(v) * 10));
+    assert.deepEqual([(await panel()).sheetW, (await panel()).sheetH], [w2, h2], "strip 2's print sheet");
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await panel(), before, 'one Undo takes strip 2 back');
+    await open.click(); await dlg.waitFor(); await run();
     await sheetRows.filter({ hasText: /strip 200 cm.*strip 200 cm/ }).first().getByRole('button').press('Enter');     // by keyboard
     await dlg.waitFor({ state: 'detached' });
     assert.deepEqual(await panel(), { ...before, sheetW: '125', sheetH: '60', rows: '1', cols: '1', fit: false, rotate: '0' });
