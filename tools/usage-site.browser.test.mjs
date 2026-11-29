@@ -282,6 +282,18 @@ test('TODO upage-d3: the newest closed line shows open with his words and Rook\'
     assert.equal(await page.locator('#questions img').count(), 0);
     await emit({ open: [], closed: [older, newest, { n: 16, text: 'CLOSED 16:11 IST he ran it' }] });
     assert.deepEqual(await parts(), ['Closed: 16.', 'CLOSED 16:11 IST he ran it'], 'no ": " -> the whole line');
+    // for-him.md's own shapes: the old question (`Was:`, `Was OPEN`) and later colons are not the reply.
+    for (const [line, reply] of [
+      ['CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed). Was: `303` (Out of Memory): fixed on a stand-in.', 'CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed).'],
+      ['CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80). Was OPEN 2026-11-28, needed by 2026-11-29: R PR', 'CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80).'],
+      ['CLOSED 2026-11-27 his "yes cards"; was OPEN 2026-11-27 16:2x IST, needed by 2026-11-28: TODO `vmerge-c`', 'CLOSED 2026-11-27 his "yes cards"'],
+      ['CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`', 'CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`'],
+      ['CLOSED 2026-11-15 21:53 IST, his "coreldraw is installed": job re-exports. Was: 2026-11-15: old', 'job re-exports.'],
+    ]) {
+      await emit({ open: [], closed: [{ n: 17, text: line }] });
+      assert.deepEqual(await parts(), ['Closed: 17.', reply]);
+    }
+    await emit({ open: [], closed: [older, newest, { n: 16, text: 'CLOSED 16:11 IST he ran it' }] });
     // 8 days after closing the words are dropped; at 6 days they stay.
     await page.evaluate(() => {
       const kept = JSON.parse(localStorage.getItem('usage-answers')), day = 24 * 3600e3;

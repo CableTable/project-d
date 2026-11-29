@@ -247,7 +247,9 @@ const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(ke
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private browsing can deny storage. */ } };
 const kept = stored('usage-answers', {}), messages = stored('usage-messages', []); // by n: { text, at, gone? }; the last 5 messages to Rook
 const words = (text) => { const e = el('span', 'ud-words'); e.textContent = text; return e; }; // his own words as typed: no el() renaming
-const rookReply = (text) => text.match(/:\s+(\S.*)$/)?.[1] || text; // a time's colon (11:20) has no space after it
+// Rook's reply is what follows `CLOSED <date time> IST, his "…":`. A colon anywhere later is not it, and `Was:` / `was OPEN` starts the old question.
+const REPLY = /^CLOSED(?: \(marker[^)]*\))?(?: \d{4}-\d\d-\d\d)?(?: [\dx]+:[\dx]+)?(?: IST)?(?:,? his "[^"]*")?:\s+(\S.*)$/;
+const rookReply = (text) => { const line = text.split(/;?\s(?:Was:|[Ww]as OPEN\b)/)[0]; return line.match(REPLY)?.[1] || line; };
 const openCount = (forhim) => (Array.isArray(forhim?.open) ? forhim.open.length : Number(forhim?.open) || 0); // an older doc has a count only
 async function sendAnswer(n, text) {
   if (!text || answers.has(n)) return;
