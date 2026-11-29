@@ -127,7 +127,7 @@ export function openExport(host) {
   const part = !!src.part, settings = part ? partSettings : layoutSettings;        // Part: the drawing and its dimensions alone, three ways
   let selectionOnly = false, selCut = true, srcFull = { ...src, date, name: baseName(src.name) };
   let titleBlock = cleanTitleBlock(src.titleBlock);
-  const jumbo = host.jumbo();                                       // the layout's Jumbo view, or null (not a layout with a jumbo and a part)
+  const jumbo = host.jumbo?.() ?? null;                                   // the layout's Jumbo view, or null (not a layout with a jumbo and a part)
   let jumboPage = false;
   const t = window.__TAURI__;
   const inApp = !!(t && t.dialog && t.dialog.save && t.fs && t.fs.writeFile);

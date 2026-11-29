@@ -62,7 +62,9 @@ export function jumboView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH
   // the sheet's own width runs down the jumbo (y): a turned plan on a jumbo sheet, an as-is one on a roll
   const quarter = roll ? !p.turned : p.turned;
   const step = [roll ? p.along : p.turned ? p.h : p.w, p.turned === roll ? p.h : p.w];
-  const text = [`${count} sheets (${nL} × ${nW}) · Part use ${p.partPct.toFixed(1)} % · wastage ${Math.round(roll ? p.unused * L : p.waste)} cm²`];
+  // figures over the whole drawn jumbo, so a roll's leftover end counts as wastage too
+  const area = L * W;
+  const text = [`${count} sheets (${nL} × ${nW}) · Part use ${(count * perSheet * partArea / area * 100).toFixed(1)} % · wastage ${Math.round(area - count * step[0] * step[1])} cm²`];
   if (roll && !(rollLen > 0)) text.push('Type a roll length for the whole roll');
   return {
     L, W, nL, nW, count, step, size: quarter ? [h, w] : [w, h],

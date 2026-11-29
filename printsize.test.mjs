@@ -74,7 +74,7 @@ test('jumbo view: a roll shows one sheet repeat until Roll length is typed; too 
   assert.equal(one.text[1], 'Type a roll length for the whole roll');
   const long = jumboView({ ...o, rollLen: 100 });
   assert.deepEqual([long.L, long.nL, long.nW, long.count, long.text.length], [100, 3, 8, 24, 1]);
-  assert.match(long.text[0], /^24 sheets \(3 × 8\) · .* wastage 0 cm²$/);
+  assert.equal(long.text[0], '24 sheets (3 × 8) · Part use 86.4 % · wastage 550 cm²', '100 cm at 31.5 a sheet: the leftover end is wastage');
   for (const big of [jumboView({ ...o, rollW: 10 }), jumboView({ ...o, rollLen: 5 }), jumboView({ kind: 'sheet', jumboL: 20, jumboW: 20, sheetW: 315, sheetH: 125, perSheet: 6, partArea: 60 })]) {
     assert.deepEqual([big.count, big.at, big.text], [0, [], ['Print sheet does not fit the jumbo']]);
   }
