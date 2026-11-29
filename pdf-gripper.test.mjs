@@ -11,7 +11,7 @@ const raw = newDoc(4);
 addLayer(raw, 'Adhesive', { aci: 1 });
 addEntities(raw, line(100, 100, 500, 400), line(200, 200, 600, 500, { layer: 'Adhesive' }));
 const src = { fl: flatten(raw), factor: 1, off: new Set(), sheetW: 1000, sheetH: 700, grippers: { gripTop: 20, gripRight: 30, gripBottom: 12.5, gripLeft: 0 } };
-const opts = { page: 'check', sheetSizeGripper: true, titleBlock: { enabled: false }, strip: false };
+const opts = { page: 'check', sheetSizeGripper: true, titleBlock: { enabled: false }, strip: false, separate: true };
 const texts = (p) => p.cmds.filter((c) => c[0] === 'T');
 const bands = (p) => p.cmds.filter((c) => c[0] === 'rg' && c.slice(1).every((n) => n === 0.85));
 

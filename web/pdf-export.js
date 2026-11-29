@@ -49,7 +49,7 @@ export function marginsOf(o) {
 }
 export const DEFAULT_OPTIONS = {
   page: 'sheet', tilePaper: 'A3', checkPaper: 'A4', customPaper: 'A3', scale: 0.5,
-  mirror: true, negative: false, black: true, separate: true, crop: false, reg: false, strip: true,
+  mirror: true, negative: false, black: true, separate: false, crop: false, reg: false, strip: true,
   sheetSizeGripper: false, labelGap: false,
   titleBlock: { enabled: true },
 };

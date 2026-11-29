@@ -89,6 +89,7 @@
   "closing: ×, Cancel, Escape and a click outside": 0.24,
   "Save PDF at 1:1: a PDF per colour, the sheet's size in points, mirrored, marks and strip; settings are kept": 0.27,
   "Mirror off, Negative on, one page per colour off change the output": 0.83,
+  "TODO 365: PDF / Print opens with all colours on one page; ticking One page per print colour still splits them": 1.91,
   "Tile 1:1 on A3: more pages, A3 size, tile labels; check print: A4 with a scale": 0.77,
   "TODO 149: PDF export keeps decimal names and strips known uppercase extensions": 0.37,
   "TODO 101 / T18: editable title block, off frees the strip, Reset, per-tab settings saved and reopened": 1.75,

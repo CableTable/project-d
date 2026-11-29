@@ -5614,8 +5614,9 @@ try {
     assert.deepEqual(await t('pdf-tile-paper').locator('option').allTextContents(), ['A3', 'A4']);
     assert.equal(await t('pdf-check-paper').inputValue(), 'A4');
     assert.deepEqual(await t('pdf-check-paper').locator('option').allTextContents(), ['A4', 'A3']);
-    const on = { mirror: true, negative: false, black: true, separate: true, crop: false, reg: false, strip: true };
+    const on = { mirror: true, negative: false, black: true, separate: false, crop: false, reg: false, strip: true };
     for (const [k, v] of Object.entries(on)) assert.equal(await t('pdf-' + k).isChecked(), v, k);
+    await t('pdf-separate').check();                                                  // TODO 365: off by default; the page counts below are per colour
     assert.deepEqual(await dialog.locator('legend').allTextContents(), ['Page', 'Title block', 'Film', 'Pages', 'Marks', 'Print data']);       // 364c2: layouts also get Print data, last
     const labels = (await dialog.locator('.pd-left .pd-set:not([hidden]) label').allTextContents()).map((x) => x.replace(/\s+/g, ' ').trim());
     assert.deepEqual(labels.slice(0, 3), ['Sheet size, 1:1 1000 × 700', 'Tile 1:1 on A3A4 pages 3 × 3 tiles'.replace('3 × 3', '4 × 2'), 'Check print, fit to A4A3 scale 1 : 3.97'.replace('3.97', labels[2].match(/1 : [\d.]+/)[0].slice(4))]);
@@ -5659,7 +5660,7 @@ try {
 
   await step('Save PDF at 1:1: a PDF per colour, the sheet\'s size in points, mirrored, marks and strip; settings are kept', async () => {
     await openPdf();
-    await t('pdf-crop').check(); await t('pdf-reg').check();                          // off by default
+    await t('pdf-crop').check(); await t('pdf-reg').check(); await t('pdf-separate').check();   // all off by default
     const dl = await downloaded(() => t('pdf-go').click());
     assert.equal(dl.name, 'sample-copy layout.pdf');
     const txt = pdfText(dl), b = pdfBytes(dl);
@@ -5697,8 +5698,53 @@ try {
     assert.equal((one.match(/\/Type \/Page /g) || []).length, 1);
     assert.match(one, /\\267 ALL \\267 1\/1\)/);
     await openPdf();
-    await t('pdf-mirror').check(); await t('pdf-separate').check();           // back to the defaults
+    await t('pdf-mirror').check(); await t('pdf-separate').check();           // mirror back to its default; per-colour pages stay on for the steps below
     await closePdf();
+  });
+
+  await step('TODO 365: PDF / Print opens with all colours on one page; ticking One page per print colour still splits them', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+    const pages = async () => {
+      const [dl] = await Promise.all([p.waitForEvent('download'), q('pdf-go').click()]);
+      return (readFileSync(await dl.path(), 'latin1').match(/\/Type \/Page /g) || []).length;
+    };
+    try {
+      for (const tab of ['Drawings', 'Layouts', 'Compare']) {
+        await p.goto(URL_);
+        await p.evaluate(() => localStorage.setItem('pd-pdf-drawing', JSON.stringify({ separate: true })));    // a saved tick is never read back
+        await p.reload();
+        const raw = newDoc(4); addLayer(raw, 'Second', { aci: 1 });
+        addEntities(raw, dxfCircle(20, 20, 10), dxfCircle(60, 20, 10, { layer: 'Second' }));
+        const lay = newLayout('All365'); lay.parts.p = makePart('p', 'All365', raw); lay.placed = [{ partId: 'p', x: 100, y: 100, rot: 0 }];
+        await q('picker').setInputFiles({ name: tab + '365.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(tab === 'Layouts' ? layoutRaw(lay) : raw)) });
+        await waitTab(p, tab + '365.dxf');
+        if (tab === 'Compare') { await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click(); }
+        await q('pdf-open').click(); await q('pdf-dialog').waitFor();
+        if (tab !== 'Layouts') {                               // drawing and Compare tabs have the Part dialog: no per-colour tick, always one page
+          assert.equal(await q('pdf-separate').count(), 0, tab);
+          assert.equal(await q('pdf-pagebtn').count(), 1, tab);
+          assert.equal(await pages(), 1, tab);
+          continue;
+        }
+        await p.locator('[data-testid=pdf-separate]:not(:checked)').waitFor({ state: 'attached' });
+        await q('pdf-pages-note').filter({ hasText: /^All layers = 1 page$/ }).waitFor();
+        assert.equal(await q('pdf-pagebtn').count(), 1, tab);
+        for (const [theme, width] of [['light', 1440], ['dark', 1440], ['light', 1024]]) {
+          await p.setViewportSize({ width, height: 900 });
+          await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+          await p.waitForTimeout(150);
+          await p.screenshot({ path: `${shotDir}/todo365-${theme}-${width}.png` });
+        }
+        await p.setViewportSize({ width: 1440, height: 900 });
+        assert.equal(await pages(), 1, tab);
+        await q('pdf-open').click(); await q('pdf-dialog').waitFor();
+        await q('pdf-separate').check();
+        const split = await q('pdf-pagebtn').count();
+        assert.ok(split >= 2, `${tab}: ${split}`);
+        assert.equal(await pages(), split, tab);
+      }
+    } finally { await ctx.close(); }
   });
 
   await step('Tile 1:1 on A3: more pages, A3 size, tile labels; check print: A4 with a scale', async () => {
@@ -6014,7 +6060,7 @@ try {
       assert.equal(await q('pdf-sheet-size-gripper').isChecked(), false);
       assert.equal(await q('pdf-sheet-size-gripper').isDisabled(), true);
       assert.equal(await q('pdf-sheet-size-gripper').getAttribute('title'), 'Check print only');
-      await q('pdf-page-check').check(); await q('pdf-reg').check();
+      await q('pdf-page-check').check(); await q('pdf-reg').check(); await q('pdf-separate').check();   // TODO 365: off by default
       const before = await q('pdf-preview').evaluate((c) => c.toDataURL());
       await clearTexts(); await q('pdf-sheet-size-gripper').check();
       const wanted = ['Gripper 20 mm', 'Gripper 40 mm', 'Gripper 30 mm', 'Gripper 2 mm', '1000 mm', '700 mm'];
@@ -6814,6 +6860,7 @@ try {
       await p.goto(URL_);
       await openTab('full-screen.dxf', writeDxf(layoutRaw(lay)));
       await open();
+      await q('pdf-separate').check();                          // TODO 365: off by default; the page steps below need a page per colour
       // the button: top-right of the preview box, with its title
       const box = await q('pdf-fullscreen').boundingBox(), pb = await p.locator('.pd-prev').boundingBox();
       assert.equal(await q('pdf-fullscreen').getAttribute('title'), 'Full screen preview');
