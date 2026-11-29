@@ -20,7 +20,7 @@ const compact = (n) => Intl.NumberFormat('en', { notation: 'compact', maximumFra
 const num = (x) => (x === '' || x == null ? null : Number(x));
 
 let data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] };
-let queueNext = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
+let queueNext = [], queueNextWords = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
 let workFoldOpen = false; // the Work card's "N earlier today" fold, kept across redraws
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = label(text); return e; };
 const mark = (e, src, field, where) => { e.dataset.source = src; e.dataset.field = field; if (where) e.dataset.where = where; return e; };
@@ -308,7 +308,7 @@ function renderWork(box) {
   };
   const now = rows.filter(running), next = queueNext.map(String), done = rows.filter((row) => !running(row) && isTodayIst(row.ended));
   part('Now', 'nothing running', now.map(rowJob));
-  part('Next', 'nothing planned (no next: line in the queue)', next.map((id) => job(el('span', 'ud-chip muted', 'next'), '', id,todoTitle(id).slice(3))), queueNextFrom === 'todo' ? ' · from TODO order' : '');
+  part('Next', 'nothing planned (no next: line in the queue)', next.map((id, i) => job(el('span', 'ud-chip muted', 'next'), '', id, todoTitle(id).slice(3) || queueNextWords[i])), queueNextFrom === 'todo' ? ' · from TODO order' : '');
   part('Done today', 'nothing yet', done.slice(0, 5).map(rowJob), ` · ${done.length} ${done.length === 1 ? 'job' : 'jobs'}`);
   if (done.length > 5) {
     const fold = el('details', 'ud-fold'), more = el('div', 'ud-jobs');
@@ -434,7 +434,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   getRedirectResult(auth).catch(report);
   onAuthStateChanged(auth, (user) => {
     stopListening(); allowed = false; currentStatus = {};
-    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextFrom = ''; docs = {};
+    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; docs = {};
     drawTodo([]); drawTickets(); renderWork(document.getElementById('work-list')); drawQuestions(); drawRookStuck(); drawRelease();
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
@@ -453,7 +453,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         else if (['breaks', 'forhim', 'ci'].includes(name)) docs[name] = value;
         else data[name] = (value.rows || []).map((r) => (r.agent === 'Pip' ? { ...r, agent: 'Bishop' } : r)); // rows uploaded before the rename
         if (name === 'tickets') drawTickets();
-        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextFrom = value.nextFrom; }
+        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; }
         if (name === 'queue' || name === 'todo') renderWork(document.getElementById('work-list')); // a TODO upload can fill in titles
         if (name === 'forhim') {
           drawQuestions();

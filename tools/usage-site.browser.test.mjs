@@ -278,7 +278,7 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
   t.after(() => browser.close());
   const sha = '855b4951d56364408799500f0997906b99300edc';
   // Rows as the agent's parseQueue makes them, in file order.
-  const queue = { updated: '2026-11-05T18:45:00.000Z', next: ['264', 'U1d', 999], nextFrom: 'todo', rows: [
+  const queue = { updated: '2026-11-05T18:45:00.000Z', next: ['264', 'U1d', 999, 'upage-c1b'], nextWords: ['words a TODO id ignores', '', '', 'Next words <img src=x>'], nextFrom: 'todo', rows: [
     { kind: 'review', id: sha, out: 'review-277.jsonl', state: 'ended', extra: '' }, // chained review: out is review-<id>, not rv-<id>
     { kind: 'build', id: 'king/273a', out: 'b-273a.jsonl', state: 'ended', extra: '' }, // sub-id: title of TODO 273
     { kind: 'build', id: 'king/280bfix1', out: 'b-280bfix1.jsonl', state: 'ended', extra: '' },
@@ -309,7 +309,8 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
         'King|building 275 Rotate objects about a chosen pivot point', // running first
         'next|264 Rotate objects about a chosen pivot point with…', // Next: title cut at 8 words, letter id, none
         'next|U1d simpler Queue tab with Next and short titles',
-        'next|999',
+        'next|999', // no TODO row and no words
+        'next|upage-c1b Next words <img src=x>', // no TODO row: the queue's own words, as text
         'King|built 999', // no TODO 999: no title
         'review|checked 855b495', // sha only: short sha
         'review|checked 277 Copy objects with undo',
@@ -324,9 +325,14 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now', 'Next · from TODO order', 'Done today · 10 jobs']);
       assert.doesNotMatch((await jobs()).join('\n'), /[0-9a-f]{8,}/i);
       await fits(page);
+      assert.equal(await page.locator('#work-list img').count(), 0);
       await page.screenshot({ path: `${shotDir}/work-rows-${colorScheme}.png`, fullPage: true });
-      await page.evaluate((queue) => window.__emit('queue', { ...queue, nextFrom: 'queue' }), queue);
+      await page.setViewportSize({ width: 1024, height: 844 });
+      await fits(page);
+      await page.screenshot({ path: `${shotDir}/work-rows-1024-${colorScheme}.png`, fullPage: true });
+      await page.evaluate((queue) => window.__emit('queue', { ...queue, nextFrom: 'queue', nextWords: 'not a list' }), queue);
       assert.equal(await page.locator('#work-list h2').nth(1).textContent(), 'Next');
+      assert.equal((await jobs())[4], 'next|upage-c1b'); // nextWords that is no array is ignored
       await page.evaluate(() => window.__emit('todo', { sections: [] }));
       assert.equal(await page.locator('#work-list .job > span:last-child').first().textContent(), 'building 275'); // title left out when the TODO has none
       assert.deepEqual(errors, []);
