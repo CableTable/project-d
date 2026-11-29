@@ -5,7 +5,7 @@ import { h, fill, icon } from './dom.js';
 import { fitBase, zoomAt, panBy, paintView, FIT } from './pdf-view.js';
 import { baseName, saveDefault, withExt } from './savepath.js';
 import { SHEET_KEYS } from './titleblock.js';
-import { planPdf, DEFAULT_OPTIONS, tileGrid, scaleText, titleBlockTexts, cleanTitleBlock, readTitleBlock, PAPERS, PART_BORDER, marginsOf, OFFICE_MARGINS, MARGIN_MAX, parseScale, percentText, PageCapError } from './pdf-export.js';
+import { planPdf, DEFAULT_OPTIONS, tileGrid, scaleText, titleBlockTexts, cleanTitleBlock, readTitleBlock, cleanPrintData, printDataTexts, printDataLines, PRINT_FIELDS, PRINT_TYPED, PAPERS, PART_BORDER, marginsOf, OFFICE_MARGINS, MARGIN_MAX, parseScale, percentText, PageCapError } from './pdf-export.js';
 import { batchPdfSource } from './pdf-source.js';
 import { batchFolder, batchOutDir, newBatch, outPath } from './batch-folder.js';
 import { pictureBitmap } from './pictures.js';
@@ -117,7 +117,8 @@ export function paintPage(canvas, page, box, colours, view, margins) {
 
 /**
  * host: { source(selectionOnly) → { name, path, fl, factor, off, sheetW, sheetH, hide, hasSelection } | null, sheet() → { w, h },
- *         readDrawing(bytes) → { ok, result, doc, sorry, error }, setTitleBlock(value), note(text) }
+ *         readDrawing(bytes) → { ok, result, doc, sorry, error }, setTitleBlock(value), note(text), printData() → the layout for the
+ *         Print data box (printDataTexts' info + value, the saved settings) or null, setPrintData(value) }
  */
 export function openExport(host) {
   if (document.querySelector('.pdlg-back')) return;
@@ -127,6 +128,10 @@ export function openExport(host) {
   const part = !!src.part, settings = part ? partSettings : layoutSettings;        // Part: the drawing and its dimensions alone, three ways
   let selectionOnly = false, selCut = true, srcFull = { ...src, date, name: baseName(src.name) };
   let titleBlock = cleanTitleBlock(src.titleBlock);
+  const jumbo = host.jumbo?.() ?? null;                                   // the layout's Jumbo view, or null (not a layout with a jumbo and a part)
+  let jumboPage = false;
+  const info = host.printData?.() ?? null;                                // the Print data box's layout facts, or null (not a layout)
+  let printData = cleanPrintData(info?.value);
   const t = window.__TAURI__;
   const inApp = !!(t && t.dialog && t.dialog.save && t.fs && t.fs.writeFile);
   const ref = {};
@@ -238,6 +243,31 @@ export function openExport(host) {
     return h('label', { class: 'pd-row' }, i, ' ' + text);
   };
   ref.selPage = h('div', { class: 'pd-sub', hidden: true }, selRadio(true, 'Cut to selection', 'pdf-sel-cut'), selRadio(false, 'Sheet page', 'pdf-sel-sheet'));
+  ref.jumboPage = h('input', { type: 'checkbox', 'data-testid': 'pdf-jumbo-page' });
+  ref.jumboPage.addEventListener('change', () => { jumboPage = ref.jumboPage.checked; settings.pageIdx = 0; refresh(); });
+  const planSrc = () => ({ ...srcFull, ...(jumboPage && { jumbo }), ...(info && { printData: { layout: printData.layout, jumbo: printData.jumbo, lines: printDataLines(info, printData) } }) });
+  // ---- Print data (layouts only): a tick per PDF page, then a show tick per field
+  if (info) {
+    const rememberData = (patch) => { printData = { ...printData, ...patch }; ref.dataRows.hidden = !(printData.layout || printData.jumbo); host.setPrintData(printData); refresh(); };
+    const pageTick = (key, text) => {
+      const i = h('input', { type: 'checkbox', checked: printData[key], 'data-testid': 'pdf-data-on-' + key });
+      i.addEventListener('change', () => rememberData({ [key]: i.checked }));
+      return h('label', { class: 'pd-row' }, i, ' ' + text);
+    };
+    const auto = printDataTexts(info, printData);
+    ref.dataRows = h('div', { class: 'pd-data', hidden: !(printData.layout || printData.jumbo), 'data-testid': 'pdf-data-fields' }, PRINT_FIELDS.flatMap(([key, label]) => {
+      const show = h('input', { type: 'checkbox', checked: !printData.hide.includes(key), 'aria-label': 'Show ' + label, 'data-testid': 'pdf-data-show-' + key });
+      show.addEventListener('change', () => rememberData({ hide: show.checked ? printData.hide.filter((k) => k !== key) : [...printData.hide, key] }));
+      let cell;
+      if (PRINT_TYPED.includes(key)) {
+        cell = h('input', { class: 'fld', type: 'text', value: printData[key] || '', 'aria-label': label, 'data-testid': 'pdf-data-' + key });
+        cell.addEventListener('input', () => rememberData({ [key]: cell.value }));
+      } else cell = h('span', { class: 'lbl mono', 'data-testid': 'pdf-data-' + key }, auto[key] || '—');
+      return [h('label', { class: 'pd-row' }, show, ' ' + label), cell];
+    }));
+    ref.dataNote = h('div', { class: 'lbl', hidden: true, 'data-testid': 'pdf-data-note' }, 'The layout page shows it on a check print or a one-page custom scale');
+    ref.dataSet = fieldset('Print data', pageTick('layout', 'On the layout page'), jumbo && pageTick('jumbo', 'On the jumbo view page'), ref.dataNote, ref.dataRows);
+  }
   // ---- Margins (tiled and check print pages): a preset, or four numbers; editing a number picks Custom
   const shownMargins = () => marginsOf({ page: settings.page === 'custom' ? (plan && plan.pages[0].tile ? 'tile' : 'check') : settings.page, margins: settings.marginPreset === 'standard' ? undefined : settings.margins });   // a custom scale page is a check page when it is one page, else tiles
   const fillMargins = () => { for (const inputs of [ref.marginInputs, ref.fullMargins]) if (inputs) for (const [k, v] of Object.entries(shownMargins())) if (Number(inputs[k].value) !== v || inputs[k].value === '') inputs[k].value = v; };
@@ -279,7 +309,8 @@ export function openExport(host) {
       radio('check', 'pdf-page-check', part ? 'Scaled to fit one ' : 'Check print, fit to ', ref.checkPaper, part ? ' page ' : ' ', ref.checkLbl),
       radio('custom', 'pdf-page-custom', 'Custom scale ', ref.scaleBox, ' on ', ref.customPaper, ' ', ref.scaleOther, ' ', ref.customLbl), ref.scaleError,
       ref.marginRow,
-      h('label', { class: 'pd-row', hidden: !(part || src.hasSelection !== undefined) }, ref.selectionOnly, ' Selection only'), ref.selPage),
+      h('label', { class: 'pd-row', hidden: !(part || src.hasSelection !== undefined) }, ref.selectionOnly, ' Selection only'), ref.selPage,
+      jumbo && h('label', { class: 'pd-row' }, ref.jumboPage, ' Jumbo view page')),
     ref.titleSet,
     fieldset('Film',
       check('mirror', 'Mirror (emulsion down)', 'pdf-mirror'),
@@ -292,7 +323,8 @@ export function openExport(host) {
     fieldset(part ? 'Label' : 'Marks',
       ...(part ? [] : [check('crop', 'Crop marks', 'pdf-crop'), check('reg', 'Registration marks', 'pdf-reg')]),
       check('strip', 'Job strip: file, date, colour', 'pdf-strip'),
-      ...(part ? [] : [check('sheetSizeGripper', 'Sheet size and gripper', 'pdf-sheet-size-gripper'), check('labelGap', 'Label gap', 'pdf-label-gap')])));
+      ...(part ? [] : [check('sheetSizeGripper', 'Sheet size and gripper', 'pdf-sheet-size-gripper'), check('labelGap', 'Label gap', 'pdf-label-gap')])),
+    ref.dataSet);
   if (!part) ref.labelGap.addEventListener('change', () => save({ labelGap: ref.labelGap.checked }));
   const right = h('div', { class: 'pd-right' }, ref.preLabel, ref.prevBox, ref.pageBtns);
   const oneBody = h('div', { class: 'pd-body' }, left, right);
@@ -333,7 +365,8 @@ export function openExport(host) {
 
   // ---- keeping the dialog true to the settings
   const fileName = () => baseName(src.name) + '.pdf';
-  const pageName = (p) => `${p.n}${p.layer ? ' · ' + p.layer : ''}${p.tile ? ` · tile ${p.tile.n}/${p.tile.of}` : ''}`;
+  const pageName = (p) => `${p.n}${p.jumbo ? ' · Jumbo view' : ''}${p.layer ? ' · ' + p.layer : ''}${p.tile ? ` · tile ${p.tile.n}/${p.tile.of}` : ''}`;
+  const pageWhat = (p) => (p.jumbo ? 'Jumbo view' : p.layer || 'All layers');
 
   const clearPreview = () => { const c = ref.canvas.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, ref.canvas.width, ref.canvas.height); };      // paintPage leaves its page transform on the context
   function refresh() { refreshDialog(); if (ref.fullSync) ref.fullSync(); }      // the full-screen bar follows every change, whether it came from the dialog or the bar
@@ -375,7 +408,7 @@ export function openExport(host) {
     const showScaleError = (msg) => { ref.scaleError.textContent = msg; ref.scaleError.hidden = !msg; };
     showScaleError(badScale ? 'Type a scale like 1 : 50 or 2% (from 1 : 1000 to 1000 : 1)' : '');
     ref.scaleBox.setAttribute('aria-invalid', String(badScale));
-    try { plan = planPdf(srcFull, o); }
+    try { plan = planPdf(planSrc(), o); }
     catch (err) {
       if (!(err instanceof RangeError)) throw err;
       const cap = err instanceof PageCapError;
@@ -409,19 +442,20 @@ export function openExport(host) {
     const noFilm = check || custom;                                 // Mirror and Negative are for film
     for (const k of ['mirror', 'negative']) { ref[k].disabled = noFilm; ref[k].checked = !noFilm && settings[k]; }
     ref.filmNote.textContent = noFilm ? (cut || custom ? 'Mirror and negative are for film, not a scaled print' : 'Mirror and negative are for film, not a check print') : '';
-    const names = [...new Set(plan.pages.map((p) => p.layer || 'All layers'))];
+    const names = [...new Set(plan.pages.map(pageWhat))];
     const shownNames = names.length > 5 ? [...names.slice(0, 5), `+${names.length - 5} more`] : names;
     ref.pagesNote.textContent = `${shownNames.join(' · ')} = ${plan.count} ${plan.count === 1 ? 'page' : 'pages'}`;
-    const plainScale = check && o.sheetSizeGripper ? planPdf(srcFull, { ...o, sheetSizeGripper: false }).pages[0].scale : p0.scale;
+    const plainScale = check && o.sheetSizeGripper ? planPdf(planSrc(), { ...o, sheetSizeGripper: false }).pages[0].scale : p0.scale;
     ref.pagesNote2.textContent = check && p0.scale < plainScale ? `Scale reduced to fit sheet labels: ${scaleText(p0.scale).replaceAll(' ', '')}` : '';
     const p = plan.pages[settings.pageIdx];
     ref.titleSet.hidden = !oneCheck;
+    if (ref.dataNote) ref.dataNote.hidden = !printData.layout || (oneCheck && !srcFull.part);
     if (oneCheck) {
-      const texts = titleBlockTexts(srcFull, p, titleBlock);
+      const texts = titleBlockTexts(srcFull, p.jumbo ? p0 : p, titleBlock);
       for (const [key, input] of Object.entries(ref.titleInputs)) { input.value = texts[key]; input.disabled = !titleBlock.enabled; }
     }
-    ref.preLabel.textContent = `Preview · page ${p.n} of ${plan.count} · ${p.layer || 'All layers'}${p.tile ? ` · tile ${p.tile.n}/${p.tile.of}` : ''}`;
-    ref.canvas.setAttribute('aria-label', `Page ${p.n} preview: ${p.layer || 'all layers'}${o.mirror && !check ? ', mirrored' : ''}${o.negative && !check ? ', negative' : ''}, ${o.black ? 'in black' : 'in colour'}`);
+    ref.preLabel.textContent = `Preview · page ${p.n} of ${plan.count} · ${pageWhat(p)}${p.tile ? ` · tile ${p.tile.n}/${p.tile.of}` : ''}`;
+    ref.canvas.setAttribute('aria-label', p.jumbo ? `Page ${p.n} preview: Jumbo view, ${p.jumbo.w} × ${p.jumbo.h} mm` : `Page ${p.n} preview: ${p.layer || 'all layers'}${o.mirror && !check ? ', mirrored' : ''}${o.negative && !check ? ', negative' : ''}, ${o.black ? 'in black' : 'in colour'}`);
     const shownBtns = plan.pages.slice(0, 60);
     fill(ref.pageBtns, shownBtns.map((q, i) => {
       const btn = h('button', { class: 'btn' + (i === settings.pageIdx ? ' on' : ''), type: 'button', 'data-testid': 'pdf-pagebtn' }, pageName(q));
@@ -491,7 +525,7 @@ export function openExport(host) {
       if (plan) {
         const p = plan.pages[settings.pageIdx];
         btns.forEach((b, i) => b.classList.toggle('on', i === settings.pageIdx));
-        pageLbl.textContent = `Page ${p.n} of ${plan.count} · ${p.layer || 'All layers'}${p.tile ? ` · tile ${p.tile.n}/${p.tile.of}` : ''}`;
+        pageLbl.textContent = `Page ${p.n} of ${plan.count} · ${pageWhat(p)}${p.tile ? ` · tile ${p.tile.n}/${p.tile.of}` : ''}`;
         canvas.setAttribute('aria-label', `Page ${p.n} preview`);
       } else pageLbl.textContent = 'Nothing to print';
       if (!raf) raf = requestAnimationFrame(paintFull);

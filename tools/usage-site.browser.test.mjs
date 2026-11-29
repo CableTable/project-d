@@ -145,7 +145,7 @@ test('TODO upage-a: Questions tab answers by button or text box, marks sent, fol
     assert.equal(await card(15).locator('p.ud-muted').textContent(), 'needed by 2026-11-30');
     assert.deepEqual(await card(15).locator('button').allTextContents(), ['go', 'skip', 'Send']);
     assert.deepEqual(await card(19).locator('button').allTextContents(), ['Send']);
-    assert.equal(await card(28).locator('p.ud-muted').textContent(), 'sent, waiting for Rook'); // the agent's own flag
+    assert.equal(await card(28).locator('p.ud-muted').textContent(), 'PC got it'); // the agent's own flag
     assert.equal(await card(28).locator('button, input').count(), 0);
     assert.equal(await page.locator('#questions img').count(), 0);
     await fits(page);
@@ -153,11 +153,11 @@ test('TODO upage-a: Questions tab answers by button or text box, marks sent, fol
     await page.screenshot({ path: `${process.env.SHOTS_DIR || 'shots'}/upage-questions-phone.png`, fullPage: true });
 
     await card(15).getByRole('button', { name: 'go' }).click();
-    await card(15).getByText('sent, waiting for Rook').waitFor();
+    await card(15).getByText(/· sending$/).waitFor();
     assert.deepEqual(await added(), [{ collection: 'answers', n: 15, text: 'go', at: 0 }]);
     assert.equal(await card(15).locator('button, input').count(), 0);
     await emit(forhim);
-    assert.equal(await card(15).getByText('sent, waiting for Rook').count(), 1, 'sent survives a redraw');
+    assert.equal(await card(15).getByText(/· sending$/).count(), 1, 'sent survives a redraw');
 
     // An empty Send writes nothing; typed text and focus survive a redraw; a failed send keeps the text.
     await card(19).getByRole('button', { name: 'Send' }).click();
@@ -173,24 +173,24 @@ test('TODO upage-a: Questions tab answers by button or text box, marks sent, fol
     assert.equal((await added()).length, 1);
     await page.evaluate(() => { window.__addFails = ''; });
     await card(19).getByRole('button', { name: 'Send' }).click();
-    await card(19).getByText('sent, waiting for Rook').waitFor();
+    await card(19).getByText(/· sending$/).waitFor();
     assert.deepEqual((await added())[1], { collection: 'answers', n: 19, text: 'in samples', at: 0 });
 
-    // Closed: the last 10, folded, and the fold stays open across a redraw.
+    // Closed: the last 10, the newest open and the 9 older folded; the fold stays open across a redraw.
     const fold = page.locator('#question-list details');
-    assert.equal(await fold.locator('summary').textContent(), 'Closed (10)');
+    assert.equal(await fold.locator('summary').textContent(), 'Older closed (9)');
     assert.equal(await fold.evaluate((node) => node.open), false);
     await fold.locator('summary').click();
     await emit(forhim);
     assert.equal(await fold.evaluate((node) => node.open), true);
     assert.deepEqual(await fold.locator('li').first().locator('span').allTextContents(), ['3.', 'Closed line 3']);
-    assert.equal(await fold.locator('li').count(), 10);
+    assert.equal(await fold.locator('li').count(), 9);
 
     // A line that leaves `open` is forgotten: the same number later is answerable again.
     await emit({ open: [q19], closed: [] });
     await emit(forhim);
     assert.equal(await card(15).getByRole('button', { name: 'go' }).count(), 1);
-    assert.equal(await card(19).getByText('sent, waiting for Rook').count(), 1);
+    assert.equal(await card(19).getByText(/· sending$/).count(), 1);
 
     // A tab he taps stays put.
     await tab('usage').click();
@@ -218,6 +218,161 @@ test('TODO upage-a: Questions tab answers by button or text box, marks sent, fol
       assert.equal(await other.page.locator('[data-tab=usage]').getAttribute('aria-pressed'), 'true');
       assert.deepEqual(other.errors, []);
     } finally { await other.context.close(); }
+  }
+});
+
+const istHM = (ms) => new Date(ms + 19800e3).toISOString().slice(11, 16);
+const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+
+test('TODO upage-d2: a sent answer keeps his words and IST time, "sending" then "PC got it", also after a reload', async (t) => {
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const q = { n: 15, text: 'Ship the build now?', replies: ['go'] }, forhim = { open: [q], closed: [] };
+  const { context, page, errors } = await openPage(browser, { forhim }, { savedTab: 'questions' });
+  try {
+    const card = page.locator('.ud-question'), said = card.locator('.ud-words'), state = card.locator('p.ud-muted');
+    const typed = 'go, but Pip <img src=x onerror=alert(1)>';
+    await page.evaluate(() => { window.__addFails = 'no network'; });
+    await page.getByLabel('Answer to question 15').fill(typed);
+    await card.getByRole('button', { name: 'Send' }).click();
+    await card.getByText('Not sent: no network').waitFor();
+    assert.equal(await said.count(), 0);
+    assert.equal((await stored(page, 'usage-answers'))?.[15], undefined, 'a failed send keeps nothing');
+    await page.evaluate(() => { window.__addFails = ''; });
+    await card.getByRole('button', { name: 'Send' }).click();
+    await said.waitFor();
+    const { at } = (await stored(page, 'usage-answers'))[15];
+    assert.equal(await said.textContent(), typed);
+    assert.equal(await state.textContent(), istHM(at) + ' · sending');
+    await page.reload(); await said.waitFor();
+    assert.equal(await said.textContent(), typed);
+    assert.equal(await state.textContent(), istHM(at) + ' · sending');
+    assert.equal(await card.locator('button, input').count(), 0);
+    await page.evaluate((v) => window.__emit('forhim', v), { open: [{ ...q, sent: true }], closed: [] });
+    assert.equal(await state.textContent(), istHM(at) + ' · PC got it');
+    assert.equal(await said.textContent(), typed);
+    assert.equal(await page.locator('#questions img').count(), 0);
+    await fits(page);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('TODO upage-d3: the newest closed line shows open with his words and Rook\'s reply; older stay folded; words dropped 7 days after closing', async (t) => {
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const older = { n: 3, text: 'CLOSED 2026-11-27 18:15 IST: older reply' };
+  const newest = { n: 15, text: 'CLOSED 2026-11-29 11:20 IST, his "go": merged <img src=x onerror=alert(1)>' };
+  const { context, page, errors } = await openPage(browser, { forhim: { open: [], closed: [older, newest] } }, { savedTab: 'questions' });
+  try {
+    const emit = (value) => page.evaluate((v) => window.__emit('forhim', v), value);
+    const top = page.locator('.ud-reply'), fold = page.locator('#question-list details');
+    const parts = () => top.locator(':scope > *').allTextContents();
+    assert.deepEqual(await parts(), ['Closed: 15.', 'merged <img src=x onerror=alert(1)>'], 'no words from this browser: the reply alone; 11:20 is not the split');
+    // He answers 15 and 3 here, then Rook closes both.
+    await emit({ open: [{ n: 3, text: 'Q3', replies: ['skip'] }, { n: 15, text: 'Q15', replies: ['go'] }], closed: [] });
+    for (const name of ['skip', 'go']) await page.getByRole('button', { name, exact: true }).click();
+    await page.locator('.ud-question .ud-words').nth(1).waitFor();
+    await emit({ open: [], closed: [older, newest] });
+    assert.deepEqual(await parts(), ['Closed: 15.', 'go', 'merged <img src=x onerror=alert(1)>']);
+    assert.equal(await top.isVisible(), true);
+    assert.equal(await fold.evaluate((node) => node.open), false);
+    assert.equal(await fold.locator('summary').textContent(), 'Older closed (1)');
+    assert.equal(await fold.locator('.ud-words').textContent(), 'skip');
+    assert.ok((await top.boundingBox()).y < (await fold.boundingBox()).y);
+    assert.equal(await page.locator('#questions img').count(), 0);
+    await emit({ open: [], closed: [older, newest, { n: 16, text: 'CLOSED 16:11 IST he ran it' }] });
+    assert.deepEqual(await parts(), ['Closed: 16.', 'CLOSED 16:11 IST he ran it'], 'no ": " -> the whole line');
+    // for-him.md's own shapes: the old question (`Was:`, `Was OPEN`) and later colons are not the reply.
+    for (const [line, reply] of [
+      ['CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed). Was: `303` (Out of Memory): fixed on a stand-in.', 'CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed).'],
+      ['CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80). Was OPEN 2026-11-28, needed by 2026-11-29: R PR', 'CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80).'],
+      ['CLOSED 2026-11-27 his "yes cards"; was OPEN 2026-11-27 16:2x IST, needed by 2026-11-28: TODO `vmerge-c`', 'CLOSED 2026-11-27 his "yes cards"'],
+      ['CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`', 'CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`'],
+      ['CLOSED 2026-11-15 21:53 IST, his "coreldraw is installed": job re-exports. Was: 2026-11-15: old', 'job re-exports.'],
+    ]) {
+      await emit({ open: [], closed: [{ n: 17, text: line }] });
+      assert.deepEqual(await parts(), ['Closed: 17.', reply]);
+    }
+    await emit({ open: [], closed: [older, newest, { n: 16, text: 'CLOSED 16:11 IST he ran it' }] });
+    // 8 days after closing the words are dropped; at 6 days they stay.
+    await page.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('usage-answers')), day = 24 * 3600e3;
+      kept[3].gone = Date.now() - 8 * day; kept[15].gone = Date.now() - 6 * day;
+      localStorage.setItem('usage-answers', JSON.stringify(kept));
+    });
+    await page.reload(); await top.waitFor();
+    assert.deepEqual(Object.keys(await stored(page, 'usage-answers')), ['15']);
+    assert.deepEqual(await parts(), ['Closed: 15.', 'go', 'merged <img src=x onerror=alert(1)>']);
+    assert.equal(await fold.locator('.ud-words').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('TODO upage-d4: Message Rook box always shown, many sends as answer 0, 2,000 cap, last 5 kept; screenshots', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const { context, page, errors } = await openPage(browser, {}, { savedTab: 'questions' });
+  try {
+    const input = page.getByRole('textbox', { name: 'Message Rook' }), box = page.locator('.ud-message');
+    const send = box.getByRole('button', { name: 'Send' }), counter = box.locator('.ud-mrow > span');
+    const added = () => page.evaluate(() => window.__added || []);
+    const sent = () => box.locator('li .ud-words').allTextContents();
+    assert.equal(await input.isVisible(), true, 'shown with no for-him doc at all');
+    assert.equal(await counter.textContent(), '0 / 2,000');
+    await send.click();
+    await input.fill('   ');
+    await send.click();
+    assert.deepEqual(await added(), [], 'empty is not sent');
+    await input.fill('x'.repeat(2100));
+    assert.equal((await input.inputValue()).length, 2000);
+    assert.equal(await counter.textContent(), '2,000 / 2,000');
+    await input.fill('draft');
+    await page.evaluate(() => window.__emit('forhim', { open: [{ n: 9, text: 'Q', replies: [] }], closed: [] }));
+    assert.equal(await input.inputValue(), 'draft', 'a redraw keeps the draft');
+    assert.equal(await input.evaluate((node) => node === document.activeElement), true);
+    await page.evaluate(() => { window.__addFails = 'no network'; });
+    await send.click();
+    await box.getByText('Not sent: no network').waitFor();
+    assert.equal(await input.inputValue(), 'draft');
+    assert.deepEqual(await sent(), []);
+    await page.evaluate(() => { window.__addFails = ''; });
+    const texts = ['one', 'two', 'three', 'four', 'five', 'six <img src=x onerror=alert(1)> Pip'];
+    for (const text of texts) {
+      await input.fill('  ' + text + ' ');
+      await send.click();
+      await box.locator('li .ud-words', { hasText: text }).waitFor();
+      assert.equal(await input.inputValue(), '');
+    }
+    assert.equal(await box.getByText('Not sent: no network').count(), 0);
+    assert.equal(await counter.textContent(), '0 / 2,000');
+    assert.deepEqual(await added(), texts.map((text) => ({ collection: 'answers', n: 0, text, at: 0 })));
+    const last5 = [...texts].reverse().slice(0, 5);
+    assert.deepEqual(await sent(), last5);
+    await page.reload(); await input.waitFor();
+    assert.deepEqual(await sent(), last5);
+    const kept = await stored(page, 'usage-messages');
+    assert.deepEqual(await box.locator('li .ud-muted').allTextContents(), kept.map((m) => istHM(m.at) + ' · sent'));
+    assert.equal(await page.locator('#questions img').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+  // The whole tab with all three states, to look at.
+  const forhim = { open: [{ n: 61, text: 'Run the installer test on the laptop?', replies: ['go', 'skip'], sent: true }, { n: 62, text: 'Merge tonight?', replies: ['merge', 'wait'] }],
+    closed: [{ n: 59, text: 'CLOSED 2026-11-29 15:3x IST (his "go": merged 9f1d4db)' }, { n: 60, text: 'CLOSED 2026-11-29 16:11 IST, his "60 done": the installer ran clean; nothing more needed from you.' }] };
+  for (const colorScheme of ['light', 'dark']) for (const width of [390, 1024]) {
+    const shot = await openPage(browser, { forhim }, { savedTab: 'questions', width, colorScheme });
+    try {
+      await shot.page.evaluate(() => {
+        const at = Date.now();
+        localStorage.setItem('usage-answers', JSON.stringify({ 60: { text: '60 done', at, gone: at }, 61: { text: 'go, after lunch', at } }));
+        localStorage.setItem('usage-messages', JSON.stringify([{ text: 'Do the 3D cube icon next', at }, { text: 'averylongunbrokenword'.repeat(8), at }]));
+      });
+      await shot.page.reload(); await shot.page.locator('.ud-message li').first().waitFor();
+      await fits(shot.page);
+      await shot.page.screenshot({ path: `${shotDir}/upage-d-${width}-${colorScheme}.png`, fullPage: true });
+      assert.deepEqual(shot.errors, []);
+    } finally { await shot.context.close(); }
   }
 });
 
@@ -278,7 +433,7 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
   t.after(() => browser.close());
   const sha = '855b4951d56364408799500f0997906b99300edc';
   // Rows as the agent's parseQueue makes them, in file order.
-  const queue = { updated: '2026-11-05T18:45:00.000Z', next: ['264', 'U1d', 999], nextFrom: 'todo', rows: [
+  const queue = { updated: '2026-11-05T18:45:00.000Z', next: ['264', 'U1d', 999, 'upage-c1b'], nextWords: ['words a TODO id ignores', '', '', 'Next words <img src=x>'], nextFrom: 'todo', rows: [
     { kind: 'review', id: sha, out: 'review-277.jsonl', state: 'ended', extra: '' }, // chained review: out is review-<id>, not rv-<id>
     { kind: 'build', id: 'king/273a', out: 'b-273a.jsonl', state: 'ended', extra: '' }, // sub-id: title of TODO 273
     { kind: 'build', id: 'king/280bfix1', out: 'b-280bfix1.jsonl', state: 'ended', extra: '' },
@@ -309,7 +464,8 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
         'King|building 275 Rotate objects about a chosen pivot point', // running first
         'next|264 Rotate objects about a chosen pivot point with…', // Next: title cut at 8 words, letter id, none
         'next|U1d simpler Queue tab with Next and short titles',
-        'next|999',
+        'next|999', // no TODO row and no words
+        'next|upage-c1b Next words <img src=x>', // no TODO row: the queue's own words, as text
         'King|built 999', // no TODO 999: no title
         'review|checked 855b495', // sha only: short sha
         'review|checked 277 Copy objects with undo',
@@ -324,9 +480,14 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now', 'Next · from TODO order', 'Done today · 10 jobs']);
       assert.doesNotMatch((await jobs()).join('\n'), /[0-9a-f]{8,}/i);
       await fits(page);
+      assert.equal(await page.locator('#work-list img').count(), 0);
       await page.screenshot({ path: `${shotDir}/work-rows-${colorScheme}.png`, fullPage: true });
-      await page.evaluate((queue) => window.__emit('queue', { ...queue, nextFrom: 'queue' }), queue);
+      await page.setViewportSize({ width: 1024, height: 844 });
+      await fits(page);
+      await page.screenshot({ path: `${shotDir}/work-rows-1024-${colorScheme}.png`, fullPage: true });
+      await page.evaluate((queue) => window.__emit('queue', { ...queue, nextFrom: 'queue', nextWords: 'not a list' }), queue);
       assert.equal(await page.locator('#work-list h2').nth(1).textContent(), 'Next');
+      assert.equal((await jobs())[4], 'next|upage-c1b'); // nextWords that is no array is ignored
       await page.evaluate(() => window.__emit('todo', { sections: [] }));
       assert.equal(await page.locator('#work-list .job > span:last-child').first().textContent(), 'building 275'); // title left out when the TODO has none
       assert.deepEqual(errors, []);
@@ -402,12 +563,18 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       assert.deepEqual(await page.locator('#agents h3').allTextContents(), ['Rook', 'Bishop', 'King']);
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
       const rook = page.locator('#agents .ud-card').filter({has: page.getByRole('heading', {name: 'Rook', exact: true})});
-      for (const [used, hours, hits] of [['3', 4, false], ['20', 14, true], ['0', 14, false], ['', 14, false]]) {      // a Claude account gets no forecast until its week has 12 h of data and some use
-        await page.evaluate(([used_pct, hours]) => {
+      for (const [used, hours, hits] of [['3', 4, false], ['20', 14, true], ['120', 14, 'past'], ['0', 14, false], ['', 14, false]]) {      // a Claude account gets no forecast until its week has 12 h of data and some use
+        const now = await page.evaluate(([used_pct, hours]) => {
           const now = Date.now();
           window.__emit('limits', {rows: window.__docs.limits.rows.map((r) => r.agent === 'Rook' ? {...r, used_pct, starts: new Date(now - hours * 3600e3).toISOString(), resets: new Date(now + (168 - hours) * 3600e3).toISOString(), as_of: new Date(now).toISOString()} : r)});
+          return now;
         }, [used, hours]);
-        if (hits) assert.equal(await rook.locator('[data-field=hit_at]').textContent(), 'hits 100% before reset');
+        if (hits === true) { // 20% in 14 h -> 100% at 70 h, 56 h from now; the IST clock is UTC + 5:30
+          const ist = new Date(now + 56 * 3600e3 + 5.5 * 3600e3);
+          const when = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ist.getUTCDay()] + ' ' + ist.toISOString().slice(11, 16);
+          assert.equal(await rook.locator('[data-field=hit_at]').textContent(), 'hits 100% ' + when);
+          assert.ok((await rook.locator('[data-field=hit_at]').getAttribute('title')).endsWith(when.slice(4)), 'the title keeps the full time');
+        } else if (hits) assert.equal(await rook.locator('[data-field=hit_at]').textContent(), 'hits 100% before reset'); // already past 100%
         else assert.match(await rook.textContent(), /too early to tell/);
       }
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
@@ -528,6 +695,13 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       await tagSelect.selectOption('bug');
       assert.deepEqual(await ticketIds(), ['T21']);
       await tagSelect.selectOption('');
+      // A "shipped (R ...)" row is closed and green, like merged.
+      await page.evaluate(() => window.__emit('tickets', { rows: [...window.__docs.tickets.rows, { id: 'T71', status: 'shipped (R 1.2)', title: 'Deployed', tags: [] }] }));
+      assert.deepEqual(await ticketIds(), ['T14', 'T21']);
+      await page.getByRole('button', { name: 'Closed', exact: true }).click();
+      assert.deepEqual(await ticketIds(), ['T17', 'T20', 'T71']);
+      assert.equal(await page.locator('.ticket[data-id=T71] .ud-chip').getAttribute('class'), 'ud-chip ok');
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
       await page.evaluate(() => window.__emit('tickets', window.__docs.tickets));
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
       assert.deepEqual(await page.locator('.ticket[data-id=T14] > *').allTextContents(), ['T14', '<img src=x onerror=alert(1)>', 'building']); // no note, size, tags or date
@@ -709,7 +883,9 @@ test('TODO 353a: status strip, account cards, Now / Next / Done today', async (t
       const foot = page.locator('#agents .ud-card').nth(1).locator('.ud-mrow.ud-muted'); // card footer: two columns, the cap left and the forecast right
       assert.deepEqual(await foot.locator('> span').allTextContents(), ['red tick = today’s cap 50%', '~96% at reset']);
       assert.ok((await foot.locator('> span').nth(1).boundingBox()).x > (await foot.locator('> span').nth(0).boundingBox()).x + 100);
-      assert.deepEqual(await page.locator('#agents .ud-card').nth(2).locator('.ud-mrow.ud-muted > span').allTextContents(), ['no cap today', 'hits 100% before reset']);
+      const kingFoot = await page.locator('#agents .ud-card').nth(2).locator('.ud-mrow.ud-muted > span').allTextContents();
+      assert.equal(kingFoot[0], 'no cap today');
+      assert.match(kingFoot[1], /^hits 100% (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d\d:\d\d$/);
       assert.equal(await page.locator('#agents .ud-card').nth(2).locator('[data-field=hit_at]').getAttribute('class'), 'ud-hit');
       assert.deepEqual(await page.locator('#agents .ud-fill').evaluateAll((all) => all.map((n) => n.style.background)).then((c) => c.map((x) => x.includes('critical'))), [false, false, false], 'a week bar at 96% keeps its account colour');
       assert.match(await page.locator('#agents .ud-card').nth(0).locator('[data-field=resets]').first().textContent(), /^5 h: resets in 1 h 4[78] m \(\d\d:\d\d\)$/);

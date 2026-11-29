@@ -49,7 +49,7 @@ export function marginsOf(o) {
 }
 export const DEFAULT_OPTIONS = {
   page: 'sheet', tilePaper: 'A3', checkPaper: 'A4', customPaper: 'A3', scale: 0.5,
-  mirror: true, negative: false, black: true, separate: true, crop: false, reg: false, strip: true,
+  mirror: true, negative: false, black: true, separate: false, crop: false, reg: false, strip: true,
   sheetSizeGripper: false, labelGap: false,
   titleBlock: { enabled: true },
 };
@@ -64,25 +64,71 @@ export function cleanTitleBlock(value) {
   return out;
 }
 
+// ---------------------------------------------------------------- the Print data box (TODO 364c2)
+
+export const PRINT_BLOCK = 'PD_PDF_DATA';
+/** Every line of the box, in its order; PRINT_TYPED are the ones he types, the rest are read from the layout. */
+export const PRINT_FIELDS = [['customer', 'Customer'], ['project', 'Project'], ['jumbo', 'Jumbo size'], ['part', 'Part L x W'], ['sheet', 'Print sheet L x W'],
+  ['volume', 'Volume'], ['machine', 'Machine'], ['thickness', 'Thickness'], ['ups', 'Ups'], ['grippers', 'Grippers T / R / B / L'], ['gap', 'Gap X / Y']];
+export const PRINT_TYPED = ['customer', 'project', 'volume', 'machine', 'thickness'];
+
+/** { layout, jumbo (which PDF pages get the box, both off unless ticked), hide: [unticked fields], typed strings }. */
+export function cleanPrintData(value) {
+  const hide = Array.isArray(value?.hide) ? value.hide : [];
+  const out = { layout: value?.layout === true, jumbo: value?.jumbo === true, hide: PRINT_FIELDS.map(([k]) => k).filter((k) => hide.includes(k)) };
+  for (const key of PRINT_TYPED) if (typeof value?.[key] === 'string') out[key] = value[key];
+  return out;
+}
+
+/**
+ * Every field's text, '' where there is none. info: the layout as it is now { jumboL, jumboW, rollW (cm), kind ('sheet' | 'roll': which
+ * jumbo when both are set), partW, partH, sheetW, sheetH, grips: [t, r, b, l], gapX, gapY (mm), ups }.
+ */
+export function printDataTexts(info, value) {
+  const n = (v) => trimNum(v), roll = info.rollW > 0, sheet = info.jumboL > 0 && info.jumboW > 0;
+  return {
+    ...Object.fromEntries(PRINT_TYPED.map((k) => [k, value?.[k] || ''])),
+    jumbo: roll && (!sheet || info.kind === 'roll') ? `${n(info.rollW)} cm roll` : sheet ? `${n(info.jumboL)} x ${n(info.jumboW)} cm` : '',
+    part: info.partW > 0 ? `${n(info.partW)} x ${n(info.partH)} mm` : '',
+    sheet: `${n(info.sheetW)} x ${n(info.sheetH)} mm`,
+    ups: info.ups > 0 ? String(info.ups) : '',
+    grippers: `${info.grips.map(n).join(' / ')} mm`,
+    gap: `${n(info.gapX)} / ${n(info.gapY)} mm`,
+  };
+}
+
+/** The box's printed lines: the ticked fields that have a text. */
+export function printDataLines(info, value) {
+  const texts = printDataTexts(info, value);
+  return PRINT_FIELDS.filter(([k]) => texts[k] && !value?.hide?.includes(k)).map(([k, label]) => `${label}: ${texts[k]}`);
+}
+
+/** The layout page's box lines, or null (a selection cut to its box is a part's page: none). */
+const layoutData = (src) => (!src.part && src.printData?.layout && src.printData.lines.length ? src.printData.lines : null);
+
 /** Per-document PDF settings travel in an unused block, like the layout's metadata. */
-export function withTitleBlock(raw, value) {
-  if (!value) return raw;
+function withSettings(raw, name, value) {
   const doc = { ...raw, blocks: { ...raw.blocks } };
-  const encoded = btoa(JSON.stringify(cleanTitleBlock(value)).replace(/[^\u0000-\u007f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+  const encoded = btoa(JSON.stringify(value).replace(/[^\u0000-\u007f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
   const entities = [];
   for (let i = 0; i < encoded.length; i += 200) entities.push(dxfText(0, 0, 1, encoded.slice(i, i + 200)));
-  addBlock(doc, TITLE_BLOCK, entities);
+  addBlock(doc, name, entities);
   return doc;
 }
 
-export function readTitleBlock(raw) {
-  const block = raw.blocks?.[TITLE_BLOCK];
+function readSettings(raw, name, clean) {
+  const block = raw.blocks?.[name];
   if (!block) return undefined;
   try {
     const encoded = block.entities.filter((e) => e.type === 'TEXT' && e.r).map((e) => e.r.v[e.r.c.indexOf(1)] ?? '').join('');
-    return cleanTitleBlock(JSON.parse(atob(encoded)));
+    return clean(JSON.parse(atob(encoded)));
   } catch { return undefined; }
 }
+
+export const withTitleBlock = (raw, value) => (value ? withSettings(raw, TITLE_BLOCK, cleanTitleBlock(value)) : raw);
+export const readTitleBlock = (raw) => readSettings(raw, TITLE_BLOCK, cleanTitleBlock);
+export const withPrintData = (raw, value) => (value ? withSettings(raw, PRINT_BLOCK, cleanPrintData(value)) : raw);
+export const readPrintData = (raw) => readSettings(raw, PRINT_BLOCK, cleanPrintData);
 
 const CAPH = 0.718;                                                  // Helvetica's capitals, in ems
 const BLACK = [0, 0, 0], WHITE = [1, 1, 1];
@@ -217,7 +263,7 @@ export function planPdf(src, opts) {
   } else if (o.page === 'custom') {
     const s = o.scale, [lw, lh] = PAPERS[o.customPaper] || PAPERS.A3;
     if (!(s >= SCALE_RANGE[0] && s <= SCALE_RANGE[1])) throw new RangeError('Scale must be between 1 : 1000 and 1000 : 1');
-    const cm = marginsOf({ ...o, page: 'check' }), block = o.titleBlock.enabled ? CHECK.block : 0;
+    const cm = marginsOf({ ...o, page: 'check' }), block = o.titleBlock.enabled || layoutData(src) ? CHECK.block : 0;
     const place = (pw, ph, notes) => {                                // keep the typed scale; centre the sheet and its labels above the title block
       const m = labelMargins(cm, notes, s, W, H), aw = pw - m.left - m.right, ah = ph - m.top - m.bottom - block;
       return { w: pw, h: ph, mg: cm, scale: { s, ox: m.left + (aw - W * s) / 2, oy: m.bottom + block + (ah - H * s) / 2 }, ok: W * s <= aw + 1e-9 && H * s <= ah + 1e-9 };
@@ -230,13 +276,23 @@ export function planPdf(src, opts) {
     } else geos = tiled(W * s, H * s, [lw, lh], mg, { scale: { s }, mg }, groups.length);     // mg: marginsOf's tile side for a custom page
   } else if (o.page === 'check') {
     const [lw, lh] = PAPERS[o.checkPaper] || PAPERS.A4;
-    const a = checkFit(W, H, lw, lh, o.titleBlock.enabled, mg, labels), b = checkFit(W, H, lh, lw, o.titleBlock.enabled, mg, labels);
+    const block = o.titleBlock.enabled || !!layoutData(src);
+    const a = checkFit(W, H, lw, lh, block, mg, labels), b = checkFit(W, H, lh, lw, block, mg, labels);
     const land = b.s > a.s * 1.0001 ? [lh, lw, b] : [lw, lh, a];
     if (!(land[2].s > 0)) throw new RangeError('Margins leave no printable area. Reduce the margins.');
     geos = [{ w: land[0], h: land[1], scale: land[2] }];
   } else geos = [{ w: W, h: H }];
   const pages = [];
   for (const g of groups) for (const geo of geos) pages.push({ n: pages.length + 1, w: geo.w, h: geo.h, layer: g.index == null ? null : g.name, tile: geo.tile || null, scale: geo.scale ? geo.scale.s : null, _g: g, _geo: geo });
+  if (src.jumbo) {                                                   // the Jumbo view page, after the print sheet's: on that option's paper (A4 for a sheet-size print), turned for the bigger picture
+    const paper = { tile: o.tilePaper, check: o.checkPaper, custom: o.customPaper }[o.page];
+    const [a, b] = PAPERS[paper] || PAPERS.A4;
+    const m = o.page === 'sheet' ? STANDARD_MARGINS.check : marginsOf({ ...o, page: o.page === 'tile' ? 'tile' : 'check' });
+    const data = src.printData?.jumbo && src.printData.lines.length ? src.printData.lines : null, block = data ? CHECK.block : 0;
+    const x = jumboFit(src.jumbo, a, b, m, block), y = jumboFit(src.jumbo, b, a, m, block), best = y.s > x.s * 1.0001 ? y : x;
+    if (!(best.s > 0)) throw new RangeError('Margins leave no printable area. Reduce the margins.');
+    pages.push({ n: pages.length + 1, w: best.w, h: best.h, layer: null, tile: null, scale: null, jumbo: best, data });
+  }
   pages.forEach((p) => { p.of = pages.length; });
 
   // the box of everything shown, in sheet mm: the marks go round it
@@ -247,7 +303,7 @@ export function planPdf(src, opts) {
   }
   const plan = {
     options: o, pages, count: pages.length, box,
-    build: (i) => drawPage(src, o, plan, pages[i], box),
+    build: (i) => (pages[i].jumbo ? drawJumbo(src.jumbo, pages[i]) : drawPage(src, o, plan, pages[i], box)),
     bytes: () => writePdf(pages.map((_, i) => plan.build(i)), { title: src.name || 'Project D', subject: o.page === 'check' || o.page === 'custom' ? 'Scale ' + scaleText(pages[0].scale) : 'Scale 1 : 1' }),
   };
   return plan;
@@ -514,6 +570,58 @@ export function planPagesPdf(src) {
   return { pages, outside, build, bytes: () => writePdf(pages.map((_, i) => build(i)), { title: src.name || 'Project D', subject: 'Scale 1 : 1' }) };
 }
 
+/** Where the jumbo (printsize.js jumboView, cm) goes on a page pw × ph: s = page mm per cm, ox / oy its bottom-left. The text lines sit above, the cm labels above and left. */
+function jumboFit(v, pw, ph, mg, block = 0) {                          // block: the room kept at the bottom for the Print data box
+  const top = v.text.length * 6 + 6, left = 6;
+  const aw = pw - mg.left - mg.right - left, ah = ph - mg.top - mg.bottom - top - block;
+  const s = Math.min(aw / v.L, ah / v.W);
+  return { w: pw, h: ph, mg, s, ox: mg.left + left + (aw - v.L * s) / 2, oy: mg.bottom + block + (ah - v.W * s) / 2 };
+}
+
+const PRINT_W = 130;                                                 // the Print data box's width, mm, where the page has it
+
+/** The Print data box, CHECK.block high from (x, y): the lines in two columns of six; a long line gets smaller, then is cut. */
+function drawPrintData(page, lines, x, y, w) {
+  const col = w / 2;
+  page.lineWidth(0.25); page.dash([]); page.strokeColor(BLACK); page.fillColor(BLACK);
+  page.rect(x, y, w, CHECK.block); page.stroke();
+  lines.forEach((line, i) => {
+    const size = Math.max(1.6, Math.min(2.5, (col - 3) / textWidthEm(winAnsi(line))));
+    codedAt(page, [1, 0, 0, 1, 0, 0], fitText(line, size, col - 3), x + 1.5 + Math.floor(i / 6) * col, y + CHECK.block - 3.4 - (i % 6) * 3.4, size);
+  });
+}
+
+/** The Jumbo view page: wastage grey, the cut pieces white, each print sheet outlined with its parts. */
+function drawJumbo(v, p) {
+  const { mg, s, ox, oy } = p.jumbo, page = new Page(p.w, p.h), I = [1, 0, 0, 1, 0, 0];
+  const M = [s, 0, 0, -s, ox, oy + v.W * s];                         // jumbo cm, y down → page mm
+  const rect = (x, y, w, h) => page.rect(ox + x * s, oy + (v.W - y - h) * s, w * s, h * s);
+  page.dash([]); page.lineWidth(0.2); page.strokeColor(BLACK);
+  page.fillColor([0.85, 0.85, 0.85]); rect(0, 0, v.L, v.W); page.fill();
+  if (v.count) { page.fillColor(WHITE); rect(0, 0, v.nL * v.step[0], v.nW * v.step[1]); page.fill(); }
+  v.at.forEach(([x, y], i) => {
+    rect(x, y, ...v.step); page.strokeColor([0.65, 0.65, 0.65]); page.stroke();
+    page.strokeColor(BLACK); rect(x, y, ...v.size); page.stroke();
+    if (i >= v.partSheets) return;
+    for (const poly of v.parts) {
+      poly.forEach(([u, w], k) => { const q = mapply(M, x + u, y + w); if (k) page.lineTo(q[0], q[1]); else page.moveTo(q[0], q[1]); });
+      page.close();
+    }
+    if (v.parts.length) page.stroke();
+  });
+  rect(0, 0, v.L, v.W); page.stroke();
+  page.fillColor(BLACK);
+  v.text.forEach((line, i) => textAt(page, I, line, mg.left, p.h - mg.top - 4 - i * 6, 4));
+  const cm = (n) => `${Number(n.toFixed(2))} cm`, high = textWidthEm(winAnsi(cm(v.W))) * 3.5;
+  textAt(page, I, cm(v.L), ox + v.L * s / 2, oy + v.W * s + 1.5, 3.5, 1);
+  page.text([0, 3.5, -3.5, 0, ox - 1.5, oy + (v.W * s - high) / 2], winAnsi(cm(v.W)));
+  if (p.data) {
+    const w = Math.min(PRINT_W, p.w - mg.left - mg.right);
+    drawPrintData(page, p.data, p.w - mg.right - w, mg.bottom, w);
+  }
+  return page;
+}
+
 function drawPage(src, o, plan, p, artBox) {
   const { fl, factor: F, sheetW: W, sheetH: H } = src, org = src.origin || [0, 0];
   const g = p._g, geo = p._geo, custom = o.page === 'custom', tile = geo.tile, mg = geo.mg || marginsOf(o);
@@ -570,15 +678,23 @@ function drawPage(src, o, plan, p, artBox) {
     page.fillColor(markInk);
     // Preserve Standard's bytes; custom labels follow the available bottom margin.
     page.text([2.8, 0, 0, 2.8, mg.left, o.margins ? Math.max(1.5, mg.bottom / 2) : 2.6], fitText(label, 2.8, p.w - mg.left - mg.right));
-  } else if (check && o.titleBlock.enabled) {
-    const x0 = mg.left, x1 = p.w - mg.right, y0 = mg.bottom, y1 = mg.bottom + CHECK.block, half = (x1 - x0) / 2;
-    page.lineWidth(0.25); page.rect(x0, y0, x1 - x0, CHECK.block); page.stroke();
-    const texts = titleBlockTexts(src, p, o.titleBlock);
-    page.text([5, 0, 0, 5, x0 + 3, y1 - 8], fitText(texts.file, 5, half - 6));
-    page.text([3.2, 0, 0, 3.2, x0 + 3, y1 - 14], fitText(texts.size, 3.2, half - 6));
-    page.text([3, 0, 0, 3, x0 + 3, y0 + 3.5], fitText(texts.footnote, 3, half - 6));
-    codedAt(page, [1, 0, 0, 1, 0, 0], fitText(texts.scale, 5, half - 6), x1 - 3, y1 - 8, 5, 2);
-    codedAt(page, [1, 0, 0, 1, 0, 0], fitText(texts.date, 3.2, half - 6), x1 - 3, y1 - 14, 3.2, 2);
+  } else if (check && (o.titleBlock.enabled || layoutData(src))) {
+    // bottom band: the Print data box sits bottom right, or left of the title block, which then takes the rest
+    const data = layoutData(src), x1 = p.w - mg.right, y0 = mg.bottom, y1 = mg.bottom + CHECK.block;
+    const dw = data ? Math.min(PRINT_W, o.titleBlock.enabled ? (x1 - mg.left) / 2 : x1 - mg.left) : 0;
+    if (data) drawPrintData(page, data, o.titleBlock.enabled ? mg.left : x1 - dw, y0, dw);
+    if (o.titleBlock.enabled) {
+      const x0 = mg.left + dw, half = (x1 - x0) / 2;
+      page.lineWidth(0.25); page.rect(x0, y0, x1 - x0, CHECK.block); page.stroke();
+      const texts = titleBlockTexts(src, p, o.titleBlock);
+      // a narrowed title block: a left line takes what its right-hand neighbour leaves, not just half
+      const room = (right, size) => (data ? x1 - x0 - textWidthEm(winAnsi(right)) * size - 9 : half - 6);
+      page.text([5, 0, 0, 5, x0 + 3, y1 - 8], fitText(texts.file, 5, room(texts.scale, 5)));
+      page.text([3.2, 0, 0, 3.2, x0 + 3, y1 - 14], fitText(texts.size, 3.2, room(texts.date, 3.2)));
+      page.text([3, 0, 0, 3, x0 + 3, y0 + 3.5], fitText(texts.footnote, 3, room('', 3)));
+      codedAt(page, [1, 0, 0, 1, 0, 0], fitText(texts.scale, 5, half - 6), x1 - 3, y1 - 8, 5, 2);
+      codedAt(page, [1, 0, 0, 1, 0, 0], fitText(texts.date, 3.2, half - 6), x1 - 3, y1 - 14, 3.2, 2);
+    }
   } else if (!check && o.strip) {
     const size = Math.min(6, Math.max(2.5, Math.min(W, H) / 150));
     textAt(page, B, job, W - Math.min(10, W / 20), Math.min(6, H / 20), size, 2);

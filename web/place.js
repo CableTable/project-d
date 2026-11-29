@@ -153,7 +153,7 @@ export function turnBetween(a, b) {
 }
 
 /** The points of the part's real outline (apply.js partFromDrawing's hull) on the sheet, mm, y up; a part with none (an object, a bare { w, h }) gives its box corners. */
-function outlinePoints(part, pl, H) {
+export function outlinePoints(part, pl, H) {
   if (!part.hull?.length) return corners(part, pl);
   const M = placedMat(part, pl, H);
   return part.hull.map(([x, y]) => { const q = mapply(M, x, y); return [q[0], H - q[1]]; });

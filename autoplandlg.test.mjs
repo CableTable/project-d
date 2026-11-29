@@ -1,0 +1,87 @@
+// web/autoplandlg.js (TODO 364e1, 364e2): the typed fields → the engine's input and count, a plan → its table cells and the
+// layout settings it sets, and the saved fields read back.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer } from './web/autoplandlg.js';
+import { autoPlan } from './web/autoplan.js';
+import { stepRepeat } from './web/layout.js';
+
+const BASE = { partL: 215, partW: 24.76, partArea: 53.2, jumboL: 123, jumboW: 42, rollW: 74 };
+const typed = (over = {}) => ({ ...autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), ...over });
+const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
+
+test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no machine max, split off, strip step 5', () => {
+  const t = typed();
+  assert.deepEqual([t.upsAcross, t.upsAlong, t.gapX, t.grip, t.extraY], [r(1, 10), r(1, 10), r(8), r(15), r(0)]);
+  assert.deepEqual([t.machineL, t.machineW, t.split, t.strips, t.stripStep], ['', '', false, '2', '5']);
+  const { input, total } = autoPlanInput(BASE, t);
+  assert.equal(total, 200);                                      // 100 combinations on the sheet and on the roll
+  assert.deepEqual([input.machineL, input.machineW, input.gapX], [0, 0, { min: 8, max: 8, step: 1 }]);
+});
+
+test('an empty or refused field gives the reason', () => {
+  const bad = (over, message) => assert.throws(() => autoPlanInput(BASE, typed(over)), { name: 'RangeError', message });
+  bad({ gapX: { min: '', max: '8', step: '1' } }, 'Gap X: give min, max and step');
+  bad({ upsAcross: r(3, 2) }, 'Ups across: min is more than max');
+  bad({ machineL: 'abc', machineW: '40' }, 'Machine max: a size in cm, or leave both empty');
+  bad({ machineL: '50' }, 'Machine max needs both a length and a width');
+  bad({ split: true, strips: '5' }, 'Strips per side: 2, 3 or 4');
+  bad({ split: true, stripStep: '0.5' }, 'Strip step: 1 cm or more');
+});
+
+test('split: more combinations; a cut list too long to count is refused before it is built', () => {
+  const on = typed({ split: true });
+  assert.ok(autoPlanInput(BASE, on).total > autoPlanInput(BASE, typed()).total);
+  assert.throws(() => autoPlanInput({ ...BASE, jumboL: 10000 }, { ...on, strips: '4', stripStep: '1' }), { message: /Too many cuts/ });
+});
+
+test("planCells: the engine's own sheet and roll plans, split strips a line each", () => {
+  const { input } = autoPlanInput(BASE, typed({ upsAcross: r(2), upsAlong: r(8), extraY: r(7) }));
+  const { sheet, roll } = autoPlan(input);
+  const s = planCells('sheet', sheet[0]), ro = planCells('roll', roll[0]);
+  assert.equal(s.length, 7);
+  assert.deepEqual([s[0], s[2], s[3], s[4]], [['Sheet'], ['2 × 8'], ['8 × 8 + 7'], ['15']]);
+  assert.deepEqual(s[5], [`${sheet[0].parts} per jumbo`]);
+  assert.match(s[6][0], /^\d+ cm²$/);
+  assert.deepEqual(ro[0], ['Roll']);
+  assert.match(ro[5][0], /^\d+\.\d per m$/);
+  assert.match(ro[6][0], /^\d+\.\d %$/);
+
+  const cut = autoPlan({ ...input, split: true, strips: 2, stripStep: 5 }).sheet.find((p) => p.strips.length === 2);
+  const c = planCells('sheet', cut);
+  assert.equal(c[1].length, 2);
+  assert.match(c[1][0], /^[LW] strip [\d.]+ cm: \d+\.\d × \d+\.\d$/);
+});
+
+test('planSettings: a row sets sheet, grippers, gaps, ups, extra gaps and Rotate 0, and its grid fits that sheet', () => {
+  const { input } = autoPlanInput(BASE, typed({ upsAcross: r(2), upsAlong: r(8), extraY: r(7) }));
+  const s = planSettings(autoPlan(input).sheet[0]);
+  assert.deepEqual([s.gapX, s.gapY, s.gripTop, s.gripRight, s.gripBottom, s.gripLeft, s.cols, s.rows], [8, 8, 15, 15, 15, 15, 2, 8]);
+  assert.deepEqual([s.fit, s.rotate, s.extraCols, s.extraRows], [false, '0', [], [{ after: 4, mm: 7 }]]);
+  assert.equal(stepRepeat({ ...s, partW: BASE.partL, partH: BASE.partW }).fits, true);
+});
+
+test('planSettings: a need with decimals is rounded up, never under; a step-built gap is tidied', () => {
+  const strip = { w: 31.00039, h: 6, grip: 0, gapX: 8.299999999999999, gapY: 5, cols: 3, rows: 1, extraCols: [], extraRows: [] };
+  const s = planSettings({ strips: [strip] });
+  assert.deepEqual([s.sheetW, s.sheetH, s.gapX], [310.01, 60, 8.3]);
+});
+
+test('planSettings: strips alike give one set; strips that differ give each its own; too many ups says why not', () => {
+  const one = r(1);
+  const { input } = autoPlanInput({ partL: 100, partW: 60, jumboL: 400, jumboW: 42, rollW: 0 }, typed({ upsAcross: one, upsAlong: one, gapX: r(5), gapY: r(5), grip: r(0), split: true }));
+  const { sheet } = autoPlan(input);
+  const alike = sheet.find((p) => p.strips.length === 2 && p.sizes === 1), uneven = sheet.find((p) => p.sizes === 2);
+  assert.deepEqual([planSettings(alike).sheetW, planSettings(alike).sheetH], [125, 60]);
+  assert.deepEqual([stripsDiffer(alike), stripsDiffer(uneven)], [false, true]);
+  assert.notDeepEqual(planSettings(uneven, 0), planSettings(uneven, 1));
+  assert.equal(planSettings(uneven, 1).sheetW, Math.ceil(uneven.strips[1].w * 1000 - 1e-6) / 100);
+  assert.throws(() => planSettings({ strips: [{ ...alike.strips[0], cols: 200, rows: 200 }] }), { name: 'RangeError', message: /Too many ups/ });
+});
+
+test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {
+  const d = autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 });
+  assert.deepEqual(autoPlanTyped(d, undefined), d);
+  const got = autoPlanTyped(d, { split: true, strips: 3, machineL: '90', upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
+  assert.deepEqual(got, { ...d, split: true, machineL: '90', upsAcross: { ...d.upsAcross, min: '2' } });
+});

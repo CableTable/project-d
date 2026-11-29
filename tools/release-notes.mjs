@@ -16,17 +16,20 @@ export function releaseTag(tags, now = new Date()) {
 }
 
 // subjects: `git log --format=%s <previous>..<sha>`, newest first; todoText: TODO.md.
-// A subject `TODO <id>...` credits the exe that holds the code; Rook's "ticked" commits come later and are skipped.
+// A subject `TODO <id>...`, `<id>: ...`, `<id> fix2: ...` or `... (TODO <id>)` credits the exe that holds the code;
+// Rook's `TODO: ...` and "ticked" commits come later and are skipped.
 export function addedLines(subjects, todoText) {
   const titles = new Map();
   for (const m of todoText.matchAll(/^- \[.\] (\S+?)\. \*\*(.+?)\*\*/gm)) titles.set(m[1], m[2]);
   const seen = new Set();
   const lines = [];
   for (const s of [...subjects].reverse()) {
-    const m = /^TODO (\d+[a-z0-9]*)\b(?: fix\d*)?:?\s*(.*)/.exec(s);
-    if (!m || /^TODO [\w ,+]+ ticked\b/.test(s) || seen.has(m[1])) continue;
-    seen.add(m[1]);
-    lines.push(`${m[1]} ${titles.get(m[1]) ?? m[2]}`.trim());
+    const m = /^(?:TODO (\d+[a-z0-9]*)\b(?: fix\d*)?:?|(\d+[a-z0-9]*)(?: fix\d*)?:)\s*(.*)/.exec(s);
+    const tail = /^(.*?)\s*\(TODO (\d+[a-z0-9]*)\)$/.exec(s);
+    const id = m ? m[1] ?? m[2] : tail?.[2];
+    if (!id || s.startsWith('TODO: ') || /^TODO [\w ,+]+ ticked\b/.test(s) || seen.has(id)) continue;
+    seen.add(id);
+    lines.push(`${id} ${titles.get(id) ?? (m ? m[3] : tail[1])}`.trim());
   }
   return lines;
 }

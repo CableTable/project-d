@@ -35,7 +35,7 @@ export function usableArea(o) {
 }
 
 /** Extra gaps ([{ after, mm }], after = 1-based row / column the gap follows) as { after → mm }, last one wins, bad ones left out. */
-function extraMap(list) {
+export function extraMap(list) {
   const m = new Map();
   for (const e of list || []) if (e && e.after >= 1 && e.mm > 0) m.set(Math.floor(e.after), +e.mm);
   return m;
@@ -96,7 +96,7 @@ export function gridCellNote(L) {
  * rowGaps / colGaps: [{ after, at, size }] the strip between two rows / columns (sheet mm, with its extra).
  */
 export const MAX_LINE = 500;
-const MAX_COUNT = 20000;
+export const MAX_COUNT = 20000;
 export function stepRepeat(o) {
   const { partW, partH, rotate = 'best', align = 'centre' } = o;
   const gapX = Math.max(0, o.gapX || 0), gapY = Math.max(0, o.gapY || 0);

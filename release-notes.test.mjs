@@ -37,6 +37,26 @@ test('addedLines: ids like 219e2c and 219d1 are listed; only Rook\'s tick form i
   assert.deepEqual(addedLines(log, TODO), ['219e2c move file', '219d1 parts ticked and unticked stay in sync']);
 });
 
+test('addedLines: "id:", "id fix5:" and "(TODO id)" subjects are credited; "TODO: " ticks are not (v2026.11.27..v2026.11.28)', () => {
+  const log = [ // git log --format=%s v2026.11.27..v2026.11.28
+    'Merge pull request #59 from CableTable/claude/session59',
+    'TODO: 362 done',
+    '362: sheet resize snaps to placed parts on every drag path',
+    'usage page: Questions tab, simple Todo / Tickets, no usage-over-time chart or Analysis',
+    'TODO: 361-366 rows, 361 done',
+    "361 fix5: a deleted copy's slot stays empty through re-lays under a part",
+    'Layouts: anchored re-lay keeps empty slots (TODO 361)',
+    'Layouts: applied grid re-lays from its anchor (TODO 361)',
+    'Layouts: applied grid re-lays from its anchor (TODO 361)',
+    '361 fix round 1: review findings',
+    'Layouts: extra gap editable after Apply (TODO 361)',
+    'Session 59 start',
+  ];
+  assert.deepEqual(addedLines(log, ''), ['361 Layouts: extra gap editable after Apply', '362 sheet resize snaps to placed parts on every drag path']);
+  assert.deepEqual(addedLines(log, '- [x] 361. **Gap grid**\n- [x] 362. **Sheet snap**'), ['361 Gap grid', '362 Sheet snap']);
+  assert.deepEqual(addedLines(["361 fix5: a deleted copy's slot", '362: snap', 'TODO: 363 rows (TODO 363)'], ''), ['362 snap', "361 a deleted copy's slot"]);
+});
+
 test('releaseTag: the IST date, .2 and .3 when that day has a tag', () => {
   const now = new Date('2026-11-15T20:00:00Z'); // 01:30 IST on the 16th
   assert.equal(releaseTag(['v0.1.360'], now), 'v2026.11.16');

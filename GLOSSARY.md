@@ -99,9 +99,21 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Division**: A side of a Jumbo sheet, or the width of a Jumbo roll, divided by a whole number, in cm. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
 
+**Ups**: The number of parts along one side of the print sheet (the grid's columns or rows). Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
+
+**Holding**: His Excel's word for the Gripper at each end of a print sheet side. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
+
 **Jumbo sheet**: The large stock sheet, given by its length and width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Sheet (the print sheet on a Layout tab).
 
 **Jumbo roll**: The stock roll, given by its width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
+
+**Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
+
+**Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.
+
+**Strip step**: The distance in cm (5 unless changed) between the places Auto plan's split may cut a jumbo side or the roll width; the equal cut is tried too. Where: `web/autoplan.js` (`stripStep`); `rook-hq/runs61/grill-364e.md` Part A.
+
+**Jumbo view**: The read-only picture of the current print sheet cut from the Jumbo sheet or Jumbo roll, on screen (Print layout switch) or as a PDF page. Where: `rook-hq/runs61/grill-364c.md` (TODO 364c1). Avoid: sheet view.
 
 **Print layout**: The panel tab on a Layout tab for planning how parts are printed on sheets cut from the jumbo. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Layout tab (the whole tab).
 
@@ -466,6 +478,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 **Tokens used, running total**: The usage page's cumulative lines across 14 IST days for Rook, Bishop and Knight. Each day adds input + output + cache-creation tokens, excluding cache reads; Codex cached input is subtracted from input. Where: usage page, Usage. Avoid: Lifetime totals, usage-limit percentages or the per-session runs table.
 
 **Title block**: The optional 22 mm box at the bottom of a fitted/check PDF print. Its file name, scale, part / size / page, date and footnote can be edited in PDF / Print; Reset restores automatic text. Turning it off gives its space to the drawing. Settings belong to the file. Avoid: Job strip (the separate label on a 1:1 sheet or tile).
+
+**Print data**: The 22 mm box of job facts at the bottom right of a layout's check print and Jumbo view PDF pages: typed (customer, project, volume, machine, thickness) and read from the layout (jumbo, part, print sheet, ups, grippers, gaps), each with its own tick. Saved in the layout file. Where: `rook-hq/runs61/grill-364c.md` (TODO 364c2). Avoid: title box, Title block (the separate box beside it).
 
 **Title block (sheet)**: The block object a Layouts sheet carries (Home > Parts > Title block): one per sheet, bottom-right inside the grippers, with attributes for title, drawing no., revision, scale, sheet size, date, drawn by, material and file name. Scale, size, date and file name are automatic until typed; double-click edits them in the Attribute editor, where Reset puts one back to automatic. Typed values belong to the file, with the PDF Title block settings; the switch there hides it. Where: TODO 9a, `web/titleblock.js`. Avoid: Title block (the PDF strip), Block object (any block on a layout).
 

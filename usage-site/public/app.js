@@ -20,7 +20,7 @@ const compact = (n) => Intl.NumberFormat('en', { notation: 'compact', maximumFra
 const num = (x) => (x === '' || x == null ? null : Number(x));
 
 let data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] };
-let queueNext = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
+let queueNext = [], queueNextWords = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
 let workFoldOpen = false; // the Work card's "N earlier today" fold, kept across redraws
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = label(text); return e; };
 const mark = (e, src, field, where) => { e.dataset.source = src; e.dataset.field = field; if (where) e.dataset.where = where; return e; };
@@ -93,7 +93,7 @@ function drawAgents(limits) {
       m.append(row, tr);
       const foot = el('div', 'ud-mrow ud-muted'), forecast = 'agent=' + encodeURIComponent(a); // two columns: the cap, then the forecast
       let pace;
-      if (fc?.hit_at) { pace = mark(el('span', 'ud-hit', 'hits 100% before reset'), 'forecast', 'hit_at', forecast); pace.title = noComma(IST.format(new Date(fc.hit_at))); }
+      if (fc?.hit_at) { const hit = new Date(fc.hit_at); pace = mark(el('span', 'ud-hit', 'hits 100% ' + (hit > Date.now() ? noComma(WEEKDAY_HM.format(hit)) : 'before reset')), 'forecast', 'hit_at', forecast); pace.title = noComma(IST.format(hit)); }
       else if (fc?.at_reset_pct != null) pace = mark(el('span', fc.at_reset_pct >= 95 ? 'ud-hit' : '', '~' + fc.at_reset_pct + '% at reset'), 'forecast', 'at_reset_pct', forecast);
       else pace = el('span', null, 'too early to tell');
       foot.append(el('span', null, cap == null ? 'no cap today' : 'red tick = today’s cap ' + cap + '%'), pace);
@@ -217,7 +217,7 @@ function drawTokenChart() {
 }
 
 let ticketClosed = false;
-const isClosed = (row) => /^(?:merged|done|checked in exe)/i.test(row.status);
+const isClosed = (row) => /^(?:merged|done|checked in exe|shipped)/i.test(row.status);
 for (const [id, closed] of [['ticket-open', false], ['ticket-closed', true]]) document.getElementById(id).addEventListener('click', () => { ticketClosed = closed; drawTickets(); });
 document.getElementById('ticket-tag').addEventListener('change', drawTickets);
 function drawTickets() {
@@ -239,14 +239,22 @@ function drawTickets() {
   }
 }
 
-// Questions tab: the `forhim` doc's open lines, answered on the page. A send is remembered per n until the line leaves `open`.
+// Questions tab: the `forhim` doc's open lines, answered on the page. His words stay in this browser until 7 days after the line closes.
 const answers = new Map(), drafts = new Map(), failed = new Map(); // by n: 'sending' | 'sent', typed text, last send error
 let closedFoldOpen = false, addAnswer;
+const KEEP_CLOSED = 7 * 24 * 3600e3, MAX_MESSAGE = 2000;
+const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) || empty; } catch { return empty; } };
+const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private browsing can deny storage. */ } };
+const kept = stored('usage-answers', {}), messages = stored('usage-messages', []); // by n: { text, at, gone? }; the last 5 messages to Rook
+const words = (text) => { const e = el('span', 'ud-words'); e.textContent = text; return e; }; // his own words as typed: no el() renaming
+// Rook's reply is what follows `CLOSED <date time> IST, his "…":`. A colon anywhere later is not it, and `Was:` / `was OPEN` starts the old question.
+const REPLY = /^CLOSED(?: \(marker[^)]*\))?(?: \d{4}-\d\d-\d\d)?(?: [\dx]+:[\dx]+)?(?: IST)?(?:,? his "[^"]*")?:\s+(\S.*)$/;
+const rookReply = (text) => { const line = text.split(/;?\s(?:Was:|[Ww]as OPEN\b)/)[0]; return line.match(REPLY)?.[1] || line; };
 const openCount = (forhim) => (Array.isArray(forhim?.open) ? forhim.open.length : Number(forhim?.open) || 0); // an older doc has a count only
 async function sendAnswer(n, text) {
   if (!text || answers.has(n)) return;
   answers.set(n, 'sending'); failed.delete(n); drawQuestions();
-  try { await addAnswer(n, text); answers.set(n, 'sent'); drafts.delete(n); }
+  try { await addAnswer(n, text); answers.set(n, 'sent'); kept[n] = { text, at: Date.now() }; store('usage-answers', kept); drafts.delete(n); }
   catch (error) { answers.delete(n); failed.set(n, 'Not sent: ' + error.message); }
   drawQuestions();
 }
@@ -256,6 +264,14 @@ function drawQuestions() {
   const typing = box.contains(document.activeElement) ? document.activeElement.dataset.n : null; // a redraw must not drop the phone keyboard
   const old = box.querySelector('details.ud-fold'); if (old) closedFoldOpen = old.open;
   for (const map of [answers, drafts, failed]) for (const n of map.keys()) if (!open.some((q) => q.n === n)) map.delete(n);
+  if (Array.isArray(forhim?.open)) { // not on sign-out or a count-only doc: those say nothing about what closed
+    for (const [n, entry] of Object.entries(kept)) {
+      const isOpen = open.some((q) => String(q.n) === n);
+      if (isOpen ? entry.gone : Date.now() - entry.gone > KEEP_CLOSED) delete kept[n]; // a number that is back is a new question
+      else if (!isOpen) entry.gone ||= Date.now();
+    }
+    store('usage-answers', kept);
+  }
   box.replaceChildren();
   const count = openCount(forhim);
   if (!open.length) box.append(el('p', 'ud-muted', count ? `${count} open question${count === 1 ? '' : 's'}` : 'No open questions'));
@@ -263,8 +279,11 @@ function drawQuestions() {
     const card = el('div', 'ud-card ud-question'), line = el('p');
     line.append(el('strong', null, n + '. '), el('span', null, text)); card.append(line);
     if (needed) card.append(el('p', 'ud-muted', 'needed by ' + needed));
-    if (sent || answers.get(n) === 'sent') card.append(el('p', 'ud-muted', 'sent, waiting for Rook'));
-    else {
+    const mine = kept[n];
+    if (sent || mine) {
+      if (mine) card.append(words(mine.text));
+      card.append(el('p', 'ud-muted', (mine ? HM.format(mine.at) + ' · ' : '') + (sent ? 'PC got it' : 'sending')));
+    } else {
       const busy = answers.has(n), choices = el('div', 'tag-filters'), form = el('form', 'ud-answer'), input = el('input'), send = el('button', null, 'Send');
       for (const reply of replies || []) {
         const button = el('button', null, reply); button.type = 'button'; button.disabled = busy;
@@ -280,12 +299,47 @@ function drawQuestions() {
     }
     box.append(card);
   }
-  if (closed.length) {
+  const hisWords = (n) => (kept[n]?.gone ? [words(kept[n].text)] : []); // `gone`: the entry belongs to a closed line, not an open one
+  const newest = closed.at(-1), older = closed.slice(0, -1); // last in file = newest
+  if (newest) {
+    const card = el('div', 'ud-card ud-reply');
+    card.append(el('p', 'ud-muted', 'Closed: ' + newest.n + '.'), ...hisWords(newest.n), el('p', null, rookReply(newest.text)));
+    box.append(card);
+  }
+  if (older.length) {
     const fold = el('details', 'ud-fold'), list = el('ul', 'ud-rows');
-    for (const q of closed) { const row = el('li', 'ud-row'); row.append(el('span', 'ud-muted', q.n + '.'), el('span', null, q.text)); list.append(row); }
-    fold.append(el('summary', null, `Closed (${closed.length})`), list); fold.open = closedFoldOpen; box.append(fold);
+    for (const q of older) {
+      const row = el('li', 'ud-row'), text = el('span', null, q.text);
+      text.prepend(...hisWords(q.n)); row.append(el('span', 'ud-muted', q.n + '.'), text); list.append(row);
+    }
+    fold.append(el('summary', null, `Older closed (${older.length})`), list); fold.open = closedFoldOpen; box.append(fold);
   }
   if (typing != null) box.querySelector(`input[data-n="${CSS.escape(typing)}"]`)?.focus();
+}
+
+// "Message Rook": always on the Questions tab, sent as answer 0. Built once, outside the redrawn list, so a redraw keeps the draft and the keyboard.
+{
+  const card = el('div', 'ud-card ud-message'), form = el('form'), input = el('textarea'), foot = el('div', 'ud-mrow');
+  const count = el('span', 'ud-muted'), send = el('button', null, 'Send'), error = el('p', 'ud-hit'), list = el('ul', 'ud-rows');
+  input.rows = 3; input.maxLength = MAX_MESSAGE; input.placeholder = 'Your message'; input.setAttribute('aria-label', 'Message Rook');
+  const drawCount = () => { count.textContent = input.value.length.toLocaleString('en') + ' / ' + MAX_MESSAGE.toLocaleString('en'); };
+  const drawMessages = () => list.replaceChildren(...messages.map(({ text, at }) => { const row = el('li'); row.append(words(text), el('span', 'ud-muted', HM.format(at) + ' · sent')); return row; }));
+  input.addEventListener('input', drawCount);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text || send.disabled) return;
+    send.disabled = input.readOnly = true; error.textContent = '';
+    try {
+      await addAnswer(0, text);
+      messages.unshift({ text, at: Date.now() }); messages.splice(5); store('usage-messages', messages);
+      input.value = ''; drawCount(); drawMessages();
+    } catch (e) { error.textContent = 'Not sent: ' + e.message; }
+    send.disabled = input.readOnly = false;
+  });
+  foot.append(count, send); form.append(input, foot); card.append(el('h3', null, 'Message Rook'), form, error, list);
+  drawCount(); drawMessages();
+  document.getElementById('questions').append(card);
 }
 
 // One Work card on the Usage page: Now / Next / Done today, each row an account chip, the bold item and its TODO title; it always shows all three parts and says why one is empty.
@@ -308,7 +362,7 @@ function renderWork(box) {
   };
   const now = rows.filter(running), next = queueNext.map(String), done = rows.filter((row) => !running(row) && isTodayIst(row.ended));
   part('Now', 'nothing running', now.map(rowJob));
-  part('Next', 'nothing planned (no next: line in the queue)', next.map((id) => job(el('span', 'ud-chip muted', 'next'), '', id,todoTitle(id).slice(3))), queueNextFrom === 'todo' ? ' · from TODO order' : '');
+  part('Next', 'nothing planned (no next: line in the queue)', next.map((id, i) => job(el('span', 'ud-chip muted', 'next'), '', id, todoTitle(id).slice(3) || queueNextWords[i])), queueNextFrom === 'todo' ? ' · from TODO order' : '');
   part('Done today', 'nothing yet', done.slice(0, 5).map(rowJob), ` · ${done.length} ${done.length === 1 ? 'job' : 'jobs'}`);
   if (done.length > 5) {
     const fold = el('details', 'ud-fold'), more = el('div', 'ud-jobs');
@@ -434,7 +488,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   getRedirectResult(auth).catch(report);
   onAuthStateChanged(auth, (user) => {
     stopListening(); allowed = false; currentStatus = {};
-    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextFrom = ''; docs = {};
+    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; docs = {};
     drawTodo([]); drawTickets(); renderWork(document.getElementById('work-list')); drawQuestions(); drawRookStuck(); drawRelease();
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
@@ -453,7 +507,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         else if (['breaks', 'forhim', 'ci'].includes(name)) docs[name] = value;
         else data[name] = (value.rows || []).map((r) => (r.agent === 'Pip' ? { ...r, agent: 'Bishop' } : r)); // rows uploaded before the rename
         if (name === 'tickets') drawTickets();
-        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextFrom = value.nextFrom; }
+        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; }
         if (name === 'queue' || name === 'todo') renderWork(document.getElementById('work-list')); // a TODO upload can fill in titles
         if (name === 'forhim') {
           drawQuestions();

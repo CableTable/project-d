@@ -13,6 +13,8 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf } from './layout.js';
+import { needCm, sheetPlans, rollPlans, jumboView } from './printsize.js';
+import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
 import * as Ed from './edit.js';
@@ -30,11 +32,12 @@ import * as DM from './dims.js';
 import * as LR from './leader.js';
 import * as BAL from './balloons.js';
 import * as PS from './pdf-sheets.js';
+import { makeSidecars } from './sidecars.js';
 import { paintDrawing, paintDrawingSteps, paintMarks, drawMarks, drawContour, drawDimPreview, ink, FONT_FAMILY } from './render.js';
 import { overlayBox } from './preview.js';
 import { snapPlace, snapUsable, heavy, sameBase, runChunks, blitCovers, panStrips, QUICK_PX, slice as timeSlice, drain as finishSteps } from './perf.js';
 import { flatten, flattenEdit, patchWidths, primeSplines, unionBox, CAP, ACI, UNITS, mapply, mmul, snapIndex, arcSweep, DrawingError, flId, penBox } from './drawing.js';
-import { writeDxf, writeDxfSteps, writeDxfWithReport, withoutLayers, saveReportNote, unwritable, addLayer, newDoc, lwpoly, point, entity } from './dxf-write.js';
+import { writeDxf, writeDxfWithReport, withoutLayers, saveReportNote, unwritable, addLayer, newDoc, lwpoly, point, entity } from './dxf-write.js';
 import * as SH from './shaping.js';
 import { explodeSelection } from './explode.js';
 import { breakApart } from './breakapart.js';
@@ -91,19 +94,21 @@ import { compareSource } from './compare-export.js';
 import * as TK from './track.js';
 import { loadParts, savePart, removePart } from './partstore.js';
 import { baseName, saveDefault, withExt } from './savepath.js';
-import * as RC from './recovery.js';
+import * as RC from './recovery.js';                  // also read by the probes browser.test.mjs appends to this file
+import { initAutosave, dropCopy, dropCopiesNow, autosaveNow, askRecover, recoverOne, ownsRecovery, offerRecovery } from './autosave.js';
 import { openExport, paintPage, today } from './export.js';
 import * as TB from './titleblock.js';
 import { batchFolder, batchOutDir, newBatch, outPath } from './batch-folder.js';
 import { pngSize } from './png-size.js';
 import { openNest } from './nestdlg.js';
+import { openAutoPlan } from './autoplandlg.js';
 import { openTrace } from './tracedlg.js';
 import * as TR from './trace.js';
 import * as TO from './textoutline.js';
 import { loadFont } from './fontload.js';
 import { fontForStyle, fontSubstitutions } from './fontsub.js';
 import { outlineOf } from './nestshape.js';
-import { partSource, readTitleBlock, withTitleBlock, planPagesPdf, hasPagePictures, planPdf } from './pdf-export.js';
+import { partSource, readTitleBlock, withTitleBlock, readPrintData, withPrintData, planPagesPdf, hasPagePictures, planPdf } from './pdf-export.js';
 import { pageToSvg } from './svg-write.js';
 import { readPdf, renderPdfPage, renderPdfPages, renderPdfPictures, isPdf, pageLayout } from './pdf-read.js';
 import { readTiff } from './tiff.js';
@@ -118,7 +123,7 @@ let ownBindings = SC.bindings(), ownCommands = SC.commandsFor(ownBindings);
 let clipboard = null;
 let selectionCycle = null;
 const ribbon = { mode: 'full', last: 'full', tab: 'Home', flyout: false, panel: null, rail: true, guideSnap: true };
-const docker = { width: 290, folded: false, folds: {} };
+const docker = { width: 290, layWidth: null, folded: false, folds: {} };       // layWidth: the Layout tabs' own remembered width (null = 30% of the window)
 const strip = { on: true, saved: [], recent: [] };
 let currentColour = 'bylayer';
 let currentFill = 'aci:7';
@@ -429,7 +434,7 @@ function flagInvalid(input, bad) {
 }
 const clearInvalid = (input) => { input.addEventListener('focus', () => flagInvalid(input, false)); };
 const SIZE_KEYS = ['sheetW', 'sheetH', ...Object.values(GRIP_KEYS)];     // sheet sizes (the strip on the right panel) and grippers (Print layout tab)
-const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW'];
+const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW', 'rollLen'];
 const MAX_SHEET = 100000;              // mm: a sheet side above this is refused (1e308 made invalid SVG)
 const MAX_JUMBO = MAX_SHEET / 10;      // the same length in cm, for the jumbo sizes
 /** The limits of the sheet and gripper fields (grippers never add up past the sheet). */
@@ -474,12 +479,24 @@ function numField(label, key, opts = {}) {
     flagInvalid(input, why && input.value.trim() !== '');
     if (why) { if (input.value.trim() !== '') note(why); return; }       // an empty field is only half typed: said when it is left
     const sized = key === 'sheetW' || key === 'sheetH';
+    // an applied grid's Rows / Columns wait for Enter or leaving the field: the "1" on the way to "12" would take rows off and refill emptied slots
+    const gid = opts.int && gridEdit() && curLay().placed[placedNow[state.sel].i].gid;
+    if (gid) { typed = { gid, key, v: Math.floor(v) }; return; }
     pushLay(curDoc(), null, sized ? 'sheetsize' : 'set:' + key, sized ? 'Sheet size' : opts.undo || label);
     state[key] = opts.int ? Math.floor(v) : v;
-    touch(); update();
+    settingChanged(key);
     if (JUMBO_KEYS.includes(key)) renderJumbo();
   });
+  let typed = null;
   input.addEventListener('change', () => {
+    const lay = curLay(), t = typed;
+    typed = null;
+    if (t && !refusal() && lay?.grids?.[t.gid] && lay.grids[t.gid][t.key] !== t.v) {
+      const sel = gridEdit() ? lay.placed[placedNow[state.sel].i] : null;
+      pushLay(curDoc(), null, '', label);
+      lay.grids[t.gid][t.key] = t.v;
+      relayShown(lay, t.gid, sel?.gid === t.gid ? sel : null);
+    }
     const why = curLay() ? refusal() : '';
     if ((key === 'sheetW' || key === 'sheetH') && curLay() && !Number.isInteger(state[key])) { const was = state[key]; state[key] = Math.round(was) < opts.floor() ? Math.ceil(was) : Math.round(was); touch(); update(); note(`Sheet ${key === 'sheetW' ? 'width' : 'height'} ${was} rounded to whole mm: ${state[key]}`); }
     input.value = String(state[key]); flagInvalid(input, why); if (why) note(why);
@@ -1097,7 +1114,7 @@ function applyKind() {
   const d = curDoc(), lay = !!(d && d.lay), lib = state.panel === 'library';
   ui.canvas.classList.toggle('part', !lay);
   renderWorkArea();
-  for (const sec of [ui.partsSec, ui.jumboSec, ui.stepSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
+  for (const sec of [ui.partsSec, ui.jumboRow, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
   ui.sizeStrip.hidden = !lay;
   ui.libSec.hidden = !lib;
   if (state.ptab === 'library' && !lib) state.ptab = 'drawing';
@@ -1147,7 +1164,7 @@ async function duplicateTab(d) {
   if (i < 0) return;
   try {
     const name = dupName(d.name, state.docs.map((x) => x.name));
-    const copy = { ...structuredClone({ titleBlock: d.titleBlock, drawingUnit: d.drawingUnit, guideState: d.guideState,
+    const copy = { ...structuredClone({ titleBlock: d.titleBlock, printData: d.printData, drawingUnit: d.drawingUnit, guideState: d.guideState,
       balloons: d.balloons, bg: d.bg, curLayer: d.curLayer, scaleTarget: d.scaleTarget, viewHist: d.viewHist }),
       name, path: null, dirty: !d.cmp, tabId: uid(), hist: Ed.createHistory(),
       view: { ...(d === shownDoc ? { ...view, ...canvasSize() } : d.view) } };
@@ -1510,7 +1527,7 @@ async function openBytes(name, buf, path = null, batch = {}) {
   const subs = fontSubstitutions(r.doc.styles, fl.items);
   const fontNote = subs.length ? 'Fonts: ' + subs.map(({ asked, shown }) => `${asked} → ${shown}`).join(', ') : '';
   const lay = LD.layoutFromRaw(r.doc, name);
-  if (lay) { openLayoutFile(lay, name, path, fontNote, readTitleBlock(r.doc), dwg); await balLoad(curDoc(), path, name); if (dwg && path) rememberRecent(path); return; } // one of our saved layouts: it opens as a layout tab
+  if (lay) { openLayoutFile(lay, name, path, fontNote, readTitleBlock(r.doc), dwg, readPrintData(r.doc)); await balLoad(curDoc(), path, name); if (dwg && path) rememberRecent(path); return; } // one of our saved layouts: it opens as a layout tab
   // openPath: the source file. Save backs up an opened DXF before overwriting it; a DWG has no writable path until Save As.
   const doc = { name, path: dwg ? null : path, openPath: path, guideFile: G.fileKey(path, name), dirty: false, ...(dwg && { fromDwg: true }), ...tabFields(r.doc, fl) };
   addTab(doc);
@@ -2154,7 +2171,7 @@ function buildCanvas() {
   });
   ui.textArea.addEventListener('blur', () => { if (state.text.ed) textCommit(); });
   ui.canvas = h('div', { class: 'canvas', 'data-testid': 'canvas' }, ui.svg, ui.gridDisplay, ui.dcanvas, ui.ovlWrap, ui.tip, ui.measTag,ui.textHint, ui.textEd, ui.rubber, ui.dropHint, ui.picker, ui.bgPicker, ui.rulerTop, ui.rulerLeft, ui.rulerCorner, ui.guideTip, ui.contourPanel = buildContourPanel(), ui.balPic, ui.balSheets,
-    h('div', { class: 'canvas-notices' }, ui.cmdUI.fade, ui.gripHint, ui.matchHint, ui.hintPill), ui.cmdUI.drawer, ui.cmdUI.bar,
+    h('div', { class: 'canvas-notices' }, ui.cmdUI.fade, ui.gripHint, ui.matchHint, ui.hintPill), ui.cmdUI.drawer, ui.cmdUI.bar, buildJumboView(),
     h('div', { class: 'zoombox', onmousedown: (e) => { if (state.text.ed) e.preventDefault(); } },       // zoom buttons keep the focus in an open edit box
       h('button', { class: 'tog', type: 'button', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, domIcon('minus', 12)),
       zoomLevel,
@@ -2191,6 +2208,171 @@ function buildJumboSection() {
     ui.divBox = h('div', { class: 'divbox' }, ui.divTable, ui.divMore));
 }
 
+// ---- the "Sheet size" box at the bottom of Print layout (printsize.js is the maths) ----
+const partAreas = new WeakMap();          // part.raw → its outline area, mm² (outlineOf walks every segment, so once per part)
+function partAreaCm2(part) {
+  if (!partAreas.has(part.raw)) partAreas.set(part.raw, polyArea(outlineOf(part).poly));
+  return partAreas.get(part.raw) / 100;
+}
+
+function buildSizeSection() {
+  return ui.sizeSec = h('section', { class: 'sizebox', 'data-testid': 'size-panel' },
+    h('h2', { class: 'sec' }, 'Sheet size'),
+    ui.autoPlanBtn = h('button', { class: 'btn', type: 'button', title: 'Search ups, gaps and grippers for the best print sizes', 'data-testid': 'autoplan', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
+    ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
+    ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
+    ui.sizeSheet = h('div', { class: 'sizeplans', 'data-testid': 'size-sheet' }),
+    ui.sizeRoll = h('div', { class: 'sizeplans', 'data-testid': 'size-roll' },
+      ui.rollPlans = h('div', { class: 'sizeplans' }),
+      h('span', { class: 'lbl' }, 'Roll length for the wastage, cm (0 = none)'),
+      numField('Roll length', 'rollLen', { unit: 'cm', undo: 'Roll length', cap: () => MAX_SHEET })));
+}
+
+/** A grid part and a jumbo (sheet, roll or both) on the open Layout tab: what the Sheet size box and the Jumbo view need, or null. */
+function jumboCheck() {
+  const lay = curLay(), s = lay?.s;
+  const part = s?.gridPart && lay.parts[s.gridPart];
+  const sheet = !!(s && s.jumboL > 0 && s.jumboW > 0), roll = !!(s && s.rollW > 0);
+  return part && layout && (sheet || roll) ? { s, part, sheet, roll } : null;
+}
+
+/** The Jumbo view of the open Layout tab (printsize.js jumboView), or null. Sheet and roll both set: the tab's Sheet | Roll pick. */
+function jumboData() {
+  const c = jumboCheck();
+  if (!c) return null;
+  const { s: st, part } = c, poly = outlineOf(part).poly;
+  const parts = placedNow.filter((p) => p.src === 'grid').map((p) => {
+    const th = p.rot * Math.PI / 180, co = Math.cos(th), si = Math.sin(th);
+    return poly.map(([u, v]) => [p.x + co * u - si * v, p.y + si * u + co * v]);
+  });
+  return jumboView({ kind: c.sheet && c.roll ? curDoc().jumboKind || 'sheet' : c.sheet ? 'sheet' : 'roll', jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW, rollLen: st.rollLen,
+    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts });
+}
+
+/** What the PDF dialog's Print data box reads live from the open Layout tab (pdf-export.js printDataTexts), or null (not a layout). */
+function printInfo() {
+  const lay = curLay(), s = lay?.s;
+  if (!s) return null;
+  const part = s.gridPart && lay.parts[s.gridPart];
+  return { value: curDoc().printData, kind: curDoc().jumboKind, jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, partW: part?.w, partH: part?.h, sheetW: s.sheetW, sheetH: s.sheetH,
+    grips: [s.gripTop, s.gripRight, s.gripBottom, s.gripLeft], gapX: s.gapX, gapY: s.gapY, ups: part && layout ? layout.count : 0 };
+}
+
+const jumboShown = () => !!ui.jumboBox && !ui.jumboBox.hidden;
+
+/** The panel switch and the drawing over the canvas, read only. View state on the tab: never saved, off on open. */
+function renderJumboView() {
+  const d = curDoc(), c = jumboCheck();
+  if (d && !c) d.jumboOn = false;
+  const on = !!(c && d.jumboOn);
+  ui.jumboSwitch.checked = on;
+  ui.jumboSwitch.disabled = !c;
+  ui.jumboSwitch.parentElement.title = c ? '' : 'Set a jumbo and add a part';
+  ui.jumboPick.hidden = !(c && c.sheet && c.roll);
+  for (const b of ui.jumboPick.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === (d?.jumboKind || 'sheet')));
+  ui.jumboBox.hidden = !on;
+  if (!on) return;
+  const v = jumboData(), { width, height } = ui.jumboDraw.getBoundingClientRect();
+  ui.jumboText.replaceChildren(...v.text.map((t) => h('span', null, t)));
+  const pad = 40, k = Math.min((width - 2 * pad) / v.L, (height - 2 * pad) / v.W);
+  if (!(k > 0)) { ui.jumboDraw.replaceChildren(); return; }
+  const x0 = (width - v.L * k) / 2, y0 = (height - v.W * k) / 2, cm = (n) => `${Number(n.toFixed(2))} cm`;
+  const rect = (cls, [x, y], [w, ht]) => s('rect', { class: cls, x: x0 + x * k, y: y0 + y * k, width: w * k, height: ht * k });
+  const sheets = v.at.map(([x, y], i) => s('g', { class: 'jv-one' }, rect('jv-piece', [x, y], v.step), rect('jv-sheet', [x, y], v.size),
+    i < v.partSheets && v.parts.map((poly) => s('polygon', { class: 'jv-part', points: poly.map(([u, w]) => `${x0 + (x + u) * k},${y0 + (y + w) * k}`).join(' ') }))));
+  const side = x0 - 12, mid = y0 + v.W * k / 2;
+  ui.jumboDraw.replaceChildren(s('svg', { role: 'img', 'aria-label': `Jumbo ${cm(v.L)} by ${cm(v.W)}. ${v.text.join('. ')}` },
+    rect('jv-waste', [0, 0], [v.L, v.W]), v.count > 0 && rect('jv-cut', [0, 0], [v.nL * v.step[0], v.nW * v.step[1]]), sheets, rect('jv-edge', [0, 0], [v.L, v.W]),
+    s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-l', x: x0 + v.L * k / 2, y: y0 - 8, 'text-anchor': 'middle' }, cm(v.L)),
+    s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-w', x: side, y: mid, 'text-anchor': 'middle', transform: `rotate(-90 ${side} ${mid})` }, cm(v.W))));
+}
+
+function buildJumboView() {
+  ui.jumboText = h('div', { class: 'jv-text', 'data-testid': 'jumbo-view-text' });
+  ui.jumboDraw = h('div', { class: 'jv-draw' });
+  ui.jumboBox = h('div', { class: 'jumboview', 'data-testid': 'jumbo-view', hidden: true }, ui.jumboText, ui.jumboDraw);
+  // read only: the canvas under it must not see the mouse
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'click', 'dblclick', 'wheel', 'contextmenu']) ui.jumboBox.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'wheel' || type === 'contextmenu') e.preventDefault(); }, { passive: false });
+  new ResizeObserver(() => { if (jumboShown()) renderJumboView(); }).observe(ui.jumboDraw);
+  return ui.jumboBox;
+}
+
+function buildJumboSwitch() {
+  ui.jumboSwitch = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'jumbo-view-switch', 'aria-label': 'Jumbo view' });
+  ui.jumboSwitch.addEventListener('change', () => { const d = curDoc(); if (!d?.lay) return; d.jumboOn = ui.jumboSwitch.checked; renderJumboView(); });
+  ui.jumboPick = h('div', { class: 'btnrow', role: 'group', 'aria-label': 'Jumbo to show', 'data-testid': 'jumbo-view-pick' },
+    ...[['sheet', 'Sheet'], ['roll', 'Roll']].map(([kind, text]) => h('button', { class: 'btn sm', type: 'button', 'data-kind': kind, 'data-testid': 'jumbo-view-' + kind, onclick: () => { curDoc().jumboKind = kind; renderJumboView(); } }, text)));
+  return ui.jumboRow = h('div', { class: 'jv-row' }, h('label', { class: 'row swrow' }, h('span', null, 'Jumbo view'), ui.jumboSwitch), ui.jumboPick);
+}
+
+function renderSizes() {
+  const c = jumboCheck(), on = !!c;
+  ui.sizeMsg.hidden = on;
+  ui.autoPlanBtn.disabled = !on;
+  ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
+  ui.sizeNeed.hidden = !on;
+  ui.sizeSheet.hidden = !on || !c.sheet;
+  ui.sizeRoll.hidden = !on || !c.roll;
+  if (!on) return;
+  const { s, part, sheet, roll } = c;
+  const L = layout, needW = needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols), needH = needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: L.cols && L.rows ? L.count : 1, partArea: partAreaCm2(part) };
+  const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
+  ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
+  const card = (kind, p, i, ...lines) => h('div', { class: 'sizeplan', 'data-testid': 'size-plan' },
+    h('button', { class: p.best ? 'btn sm primary' : 'btn sm', type: 'button', title: 'Set the print sheet to this size', 'data-testid': `use-${kind}-${i}`, onclick: () => useSheetSize(kind, i, p) }, `${cm(p.w)} × ${cm(p.h)} cm` + (p.best ? ' · best' : '')),
+    h('span', { class: 'big' }, `Part use ${pct(p.partPct)}`),
+    ...lines.filter(Boolean).map((t) => h('span', { class: 'lbl' }, t)));
+  const none = (text) => h('span', { class: 'lbl warn' }, text);
+  if (sheet) {
+    const plans = sheetPlans(o);
+    ui.sizeSheet.replaceChildren(h('strong', null, `Jumbo sheet ${s.jumboL} × ${s.jumboW} cm`),
+      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none('Too big for the jumbo')]));
+  }
+  if (roll) {
+    const plans = rollPlans(o);
+    ui.rollPlans.replaceChildren(h('strong', null, `Jumbo roll ${s.rollW} cm`),
+      ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
+        s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none('Too wide for the roll')]));
+  }
+}
+
+/** Auto plan (autoplandlg.js) on the open layout's part and jumbo. Layouts only: the button sits in Print layout. */
+function openAutoPlanDialog() {
+  const c = jumboCheck();
+  if (!c) return;
+  const { s: st, part } = c, d = curDoc();
+  openAutoPlan({ layName: d.name, partName: part.name, partL: part.w, partW: part.h, partArea: partAreaCm2(part), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: d.lay.autoPlan,
+    onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
+    onApply: (set) => applyAutoPlan(d, set) });
+}
+
+/** An Auto plan row clicked: its sheet, grippers, gaps, ups and Rotate 0° go on the layout's live grid; one undo step. */
+function applyAutoPlan(d, set) {
+  if (curDoc() !== d) return;
+  pushLay(d, null, '', 'Auto plan');
+  Object.assign(d.lay.s, set);
+  state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
+  touch(); syncFields(); update();
+  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${set.cols} × ${set.rows} ups. Ctrl+Z takes it back`);
+}
+
+/** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */
+function useSheetSize(kind, i, p) {
+  const lay = curLay();
+  if (!lay || !layout) return;
+  const s = lay.s;                       // the live grid's own settings, whatever copy is selected
+  pushLay(curDoc(), null, '', 'Sheet size');
+  if (s.fit) { s.rows = layout.rows || 1; s.cols = layout.cols || 1; }
+  if (layout.rotated && s.rotate === 'best') s.rotate = '90';       // typed rows with Best fit mean 0°: a turned grid stays turned
+  s.fit = false;
+  s.sheetW = r2(p.w * 10); s.sheetH = r2(p.h * 10);
+  touch(); syncFields(); update();
+  ui.sizeSec.querySelector(`[data-testid=use-${kind}-${i}]`)?.focus();
+  note(`Sheet size set to ${s.sheetW} × ${s.sheetH} mm. Ctrl+Z takes it back`);
+}
+
 function buildPanel() {
   const check = (key, text) => {
     const c = h('input', { type: 'checkbox', checked: state[key], 'data-key': key });
@@ -2200,30 +2382,30 @@ function buildPanel() {
   };
 
   ui.sheetSec = h('div', { class: 'ribbon-page', 'data-testid': 'sheet-panel' },
-    ribbonGroup('Sheet', ui.sheetSelBtn = ribbonButton('Select sheet', '<rect x="3" y="4" width="18" height="16"/>', () => selectSheet(!sheetSelOn()), { small: true, description: 'Or click the sheet edge. Drag a side handle to resize.', pressed: sheetSelOn })),
+    ribbonGroup('Sheet', ui.sheetSelBtn = ribbonButton('Select sheet', '<rect x="3" y="4" width="18" height="16"/>', () => selectSheet(!sheetSelOn()), { small: true, description: 'Or click the sheet edge. Drag a side handle to resize.', pressed: sheetSelOn }),
+      ribbonButton('Auto fit', '<rect x="3" y="4" width="18" height="16" stroke-dasharray="3 2"/><rect x="7" y="8" width="10" height="8"/>', autoFitSheet, { small: true, description: 'Fits the sheet to the selected parts, or to every part, plus the grippers.' })),
     ribbonGroup('Marks', check('crop', 'Crop marks'), check('reg', 'Reg marks')),
       ribbonGroup('Guides', ...[['y', '+ Horizontal'], ['x', '+ Vertical']].map(([axis, label]) => ribbonButton(label, axis === 'y' ? '<path d="M3 12h18" stroke-dasharray="3 2"/><path d="M12 5v4M10 7h4"/>' : '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M17 10h4M19 8v4"/>', () => addTypedGuide(axis, ui.ribbonGuide))), ribbonStack(ribbonField('x or y', ui.ribbonGuide = h('input', { class: 'fld', 'aria-label': 'Guide position in mm', oninput: (e) => flagInvalid(e.target, false) })))),
-    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest'),
-      ribbonButton('Apply', '<path d="M4 12l5 5L20 6"/>', apply, { enabled: () => !ui.applyBtn.disabled })));
+    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest')));
   ui.sheetSelBtn.dataset.testid = 'sheet-select';
   ui.ribbonCache.append(ui.sheetSec);
 
   ui.count = h('span', { class: 'big mono', 'data-testid': 'count' }, '0');
   ui.grid = h('span', { 'data-testid': 'grid' }, '');
   ui.pctSheet = h('span', { class: 'lbl of', 'data-testid': 'pct' }, '');
-  ui.rotate = select([['best', 'Best fit'], ['0', '0°'], ['90', '90°']], state.rotate, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:rotate', 'Rotate'); state.rotate = v; touch(); update(); }, { 'data-testid': 'rotate' });
-  ui.align = select([['centre', 'Centre'], ['topleft', 'Top-left']], state.align, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:align', 'Align'); state.align = v; touch(); update(); }, { 'data-testid': 'align' });
+  ui.rotate = select([['best', 'Best fit'], ['0', '0°'], ['90', '90°']], state.rotate, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:rotate', 'Rotate'); state.rotate = v; settingChanged('rotate'); }, { 'data-testid': 'rotate' });
+  ui.align = select([['centre', 'Centre'], ['topleft', 'Top-left']], state.align, (v) => { if (!curLay()) return; pushLay(curDoc(), null, 'set:align', 'Align'); state.align = v; settingChanged('align'); }, { 'data-testid': 'align' });
 
   // Fit to sheet: on = rows and columns are worked out; off = typed by hand (the grid may not fit)
   ui.fit = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'fit-switch', 'aria-label': 'Fit to sheet' });
   ui.fit.addEventListener('change', () => {
     if (!curLay()) return;
-    if (!ui.fit.checked) { const L = sectionLayout(); state.rows = Math.max(1, L.rows || 1); state.cols = Math.max(1, L.cols || 1); }     // typing starts from what was worked out
-    pushLay(curDoc(), null, 'set:fit', 'Fit to sheet'); state.fit = ui.fit.checked; touch(); update();
+    const L = !ui.fit.checked && sectionLayout();
+    pushLay(curDoc(), null, 'set:fit', 'Fit to sheet');       // before rows / columns change, so one Undo brings all three back
+    if (L) { state.rows = Math.max(1, L.rows || 1); state.cols = Math.max(1, L.cols || 1); }     // typing starts from what was worked out
+    state.fit = ui.fit.checked; settingChanged('fit');
   });
   ui.fitText = h('span', { class: 'lbl', 'data-testid': 'fit-state' }, 'On');
-  ui.partSel = h('select', { class: 'fld', 'data-testid': 'part', 'aria-label': 'Part for step and repeat' });
-  ui.partSel.addEventListener('change', () => pickGridPart(ui.partSel.value));
   const rowsF = numField('Rows', 'rows', { min: 1, int: true, max: 200 }), colsF = numField('Columns', 'cols', { min: 1, int: true, max: 200 });
   ui.fitNote = h('div', { class: 'lbl warn', 'data-testid': 'fit-note', hidden: true });
   ui.stepHint = h('div', { class: 'lbl', 'data-testid': 'step-hint' });
@@ -2255,18 +2437,16 @@ function buildPanel() {
     ui.stepSec = h('section', { class: 'stepbox', 'data-testid': 'step-panel' },
       h('h2', { class: 'sec' }, 'Step and repeat'),
       h('label', { class: 'row swrow' }, h('span', null, 'Fit to sheet'), h('span', { class: 'row' }, ui.fitText, ui.fit)),
-      h('label', { class: 'field' }, 'Part', ui.partSel),
       h('div', { class: 'grid2' }, rowsF, colsF),
       h('div', { class: 'grid2' }, numField('Gap X', 'gapX', { cap: () => MAX_SHEET }), numField('Gap Y', 'gapY', { cap: () => MAX_SHEET })),
       h('span', { class: 'lbl' }, 'Grippers, mm'),
       h('div', { class: 'grid2', role: 'group', 'aria-label': 'Grippers, mm', 'data-testid': 'grippers' }, ...Object.values(GRIP_KEYS).map(sheetField)),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Rotate', ui.rotate), h('label', { class: 'field' }, 'Align', ui.align))),
-    // the count line and Apply stay in view at the bottom of the panel (sticky), however far the panel is scrolled
+    // the count line and Auto-nest stay in view at the bottom of the panel (sticky), however far the panel is scrolled
     ui.stepFoot = h('div', { class: 'stepfoot', 'data-testid': 'step-foot' },
       h('div', { class: 'readout' }, ui.count, h('span', null, ui.grid), ui.pctSheet),
       ui.fitNote, ui.stepHint,
       h('div', { class: 'btnrow' },
-        ui.applyBtn = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'apply', onclick: apply }, 'Apply'),
         h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openNestDialog() }, 'Auto-nest…'))),
     ui.gapSec = h('section', { 'data-testid': 'gap-panel' },
       h('h2', { class: 'sec' }, 'Extra gaps'),
@@ -2281,7 +2461,7 @@ function buildPanel() {
   ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.gapSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
-  ui.dockerPanes.step.append(buildJumboSection(), ui.stepSec, ui.stepFoot);
+  ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, buildSizeSection(), ui.stepFoot);
   ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
@@ -2309,7 +2489,7 @@ function buildPanel() {
 }
 
 function rememberDocker() {
-  viewStore.put({ id: 'docker', width: docker.width, on: state.propsOn, folded: docker.folded, folds: docker.folds })
+  viewStore.put({ id: 'docker', width: docker.width, layWidth: docker.layWidth, on: state.propsOn, folded: docker.folded, folds: docker.folds })
     .catch(() => note('Could not remember the panel settings; they still apply until the app closes'));
 }
 
@@ -2338,14 +2518,22 @@ function applySectionFold(section) {
   section.querySelector('.section-body').inert = folded;
 }
 
+// Layout tabs and the others keep a panel width each (TODO 364b1)
+const panelNow = () => (curLay() ? panelWidth(docker.layWidth, window.innerWidth) : docker.width);
+function setPanelWidth(value) {
+  if (curLay()) docker.layWidth = panelWidth(value, window.innerWidth); else docker.width = panelWidth(value);
+  renderDocker();
+}
+
 function buildPanelResize() {
   const handle = h('div', { class: 'panel-resize', role: 'separator', tabindex: '0', 'aria-label': 'Resize panel', 'aria-orientation': 'vertical', 'aria-valuemin': '220', 'aria-valuemax': '520', 'data-testid': 'panel-resize' });
+  window.addEventListener('resize', renderDocker);
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const start = e.clientX, width = docker.width;
+    const start = e.clientX, width = panelNow();
     handle.setPointerCapture(e.pointerId);
-    const move = (event) => { docker.width = panelWidth(width + start - event.clientX); renderDocker(); };
+    const move = (event) => setPanelWidth(width + start - event.clientX);
     const end = () => {
       handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', end); handle.removeEventListener('pointercancel', end);
       rememberDocker();
@@ -2355,8 +2543,8 @@ function buildPanelResize() {
   handle.addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault(); e.stopPropagation();
-    docker.width = panelWidth(e.key === 'Home' ? 220 : e.key === 'End' ? 520 : docker.width + (e.key === 'ArrowLeft' ? 10 : -10));
-    renderDocker(); rememberDocker();
+    setPanelWidth(e.key === 'Home' ? 220 : e.key === 'End' ? 1e6 : panelNow() + (e.key === 'ArrowLeft' ? 10 : -10));       // 1e6: clamped to the tab kind's maximum
+    rememberDocker();
   });
   return ui.panelResize = handle;
 }
@@ -2365,10 +2553,11 @@ function renderDocker() {
   if (!ui.panelEl) return;
   ui.panelEl.hidden = !state.propsOn; ui.panelShow.hidden = state.propsOn;
   ui.panelEl.classList.toggle('panel-folded', docker.folded);
-  ui.panelEl.style.width = (docker.folded ? 25 : docker.width) + 'px';
+  ui.panelEl.style.width = (docker.folded ? 25 : panelNow()) + 'px';
   ui.panelTitle.textContent = ui.dockerTabs.find((button) => button.dataset.tab === state.ptab).textContent;
   ui.panelFold.setAttribute('aria-expanded', String(!docker.folded));
-  ui.panelResize.setAttribute('aria-valuenow', String(docker.width));
+  ui.panelResize.setAttribute('aria-valuenow', String(panelNow()));
+  ui.panelResize.setAttribute('aria-valuemax', String(curLay() ? panelWidth(1e6, window.innerWidth) : 520));
   for (const button of ui.dockerTabs) {
     const on = button.dataset.tab === state.ptab;
     button.classList.toggle('on', on); button.setAttribute('aria-selected', String(on)); button.tabIndex = on ? 0 : -1;
@@ -2507,13 +2696,13 @@ async function newLayoutTab() {
   const t = freshLayout('Layout ' + n);
   Object.assign(t.lay.s, jumbo);
   addTab(t, false);
-  note('New layout: set the sheet, then add parts from the Parts library, or pick a part for step and repeat');
+  note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
 }
-function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false) {
+function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false, printData = undefined) {
   lay.name = name;
   const tp = TB.titlePartOf(lay);
   if (tp) titleBlock = TB.typedFromEnt(tp.raw.entities[0], TB.titleAuto(lay, name, today()), titleBlock, TB.FROM_FILE);       // a field changed in another CAD app is typed here (the date and file name stay auto unless the settings hold them)
-  const doc = { name, path: dwg ? null : path, openPath: path, dirty: false, lay, titleBlock, fromFile: true, ...(dwg && { fromDwg: true }) };
+  const doc = { name, path: dwg ? null : path, openPath: path, dirty: false, lay, titleBlock, printData, fromFile: true, ...(dwg && { fromDwg: true }) };
   state.panel = 'main';
   addTab(doc);
   const used = LD.placedAll(lay, LD.gridOf(lay)).filter((p) => !lay.parts[p.partId]?.obj).length, np = Object.values(lay.parts).filter((p) => !p.obj).length;
@@ -2564,7 +2753,7 @@ function addToLayout() {
   if (!part) { note('Add to layout: this drawing has nothing with a size to lay out'); return; }
   state.panel = 'main';
   const existing = targetLayout(), t = existing || freshLayout(baseName(d.name) + ' layout'), lay = t.lay;
-  const grid = !lay.s.gridPart && !lay.placed.some((p) => !lay.parts[p.partId]?.obj);
+  const grid = takesGrid(lay);
   if (!grid) pushLay(t, null, '', `Add ${part.name}`);          // the first part of a layout (its grid) is not an undo step
   lay.parts[part.id] = part;
   if (grid) lay.s.gridPart = part.id; else addPlaced(lay, part);
@@ -2599,43 +2788,12 @@ function titleBlockCommand() {
   note('Title block added at the bottom right. Double-click it to edit its fields. Ctrl+Z takes it back');
 }
 
-/** Pick the part of the step-and-repeat grid: one of the layout's parts, or one from the library (it is added to the layout). */
-function pickGridPart(v) {
-  const lay = curLay();
-  if (!lay) return;
-  const G = gridEdit(), own = G || lay.s;           // an applied grid has a part always: "No grid" does nothing there
-  if (G && !v) { update(); return; }
-  state.gapSel = null;                              // a new grid: its gaps, not a picked applied one's
-  if (v.startsWith('lib:')) {
-    const rec = lib.items.find((r) => r.id === v.slice(4)), part = rec && libPart(rec);
-    if (!part) { note('This part could not be read'); update(); return; }
-    pushLay(curDoc(), null, '', 'Pick the grid part');
-    lay.parts[part.id] = { ...part }; own.gridPart = part.id;
-  } else { pushLay(curDoc(), null, '', 'Pick the grid part'); own.gridPart = v || null; }
-  touch(); update();
-}
-
-/** Apply: the grid's copies become separate placed parts (to place one by one); the grid is cleared, so another can be made. */
-function apply() {
-  if (gridEdit()) { updateGrid(); return; }
-  const d = curDoc(), lay = d && d.lay;
-  if (!lay) { note('Apply is on a layout tab: Add to layout, or New layout'); return; }
-  if (!lay.s.gridPart) { note('Pick a part for step and repeat first'); return; }
-  if (!layout.count) { note('Nothing fits on the sheet, so there is nothing to apply'); return; }
-  const grid = placedNow.filter((p) => p.src === 'grid'), id = lay.s.gridPart, cellNote = gridCellNote(layout);
-  pushLay(d, null, '', 'Apply the grid');
-  bakeGrid(lay, 'g' + uid(), grid.map((p) => placement1(p.partId, p.x, p.y, p.rot)), layout);
-  lay.s.gridPart = null; state.sel = -1;         // nothing selected, so the section is the live grid again (another grid can be made); select a copy to change this one
-  touch(); update();
-  note(`${grid.length} copies of ${lay.parts[id].name} are now placed parts of their own. ${cellNote ? cellNote + '. ' : ''}Select one to change the grid (Update grid), or pick a part in Step and repeat to make another grid`);
-}
-/** Update grid: the selected copy's applied grid is laid again from the section's values, as one undo step. */
-function updateGrid() {
-  const d = curDoc(), lay = d && d.lay, G = gridEdit(), cur = G && lay.placed[placedNow[state.sel].i];
-  if (!G) return;
-  if (!gridLayout(lay, G).count) { note('Nothing fits on the sheet, so there is nothing to lay out'); return; }
-  pushLay(d, null, '', 'Update the grid');
-  relayShown(lay, cur.gid, cur);
+/** The first part put on a layout is its grid's part (TODO 364b1): no grid yet and no part placed. */
+const takesGrid = (lay) => !lay.s.gridPart && !lay.placed.some((p) => !lay.parts[p.partId]?.obj);
+/** After a step-and-repeat setting changed (its undo step already pushed): a selected copy's applied grid is laid again at once. */
+function settingChanged(key) {
+  if (GRID_KEYS.includes(key) && gridEdit()) { const lay = curLay(), cur = lay.placed[placedNow[state.sel].i]; relayShown(lay, cur.gid, cur); }
+  else { touch(); update(); }
 }
 /** Lays an applied grid again, keeps the selected copy `cur` (if any) selected and says what happened. */
 function relayShown(lay, gid, cur) {
@@ -2660,7 +2818,7 @@ function openNestDialog(counts = null, autoRun = false) {
     if (!thumb) { if (!nestThumbs.has(part.id)) nestThumbs.set(part.id, thumbFor(part)); thumb = nestThumbs.get(part.id); }
     return { id: part.id, name: part.name, w: part.w, h: part.h, thumb, count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) };
   });
-  const fixed = LD.placedAll(lay, null).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
+  const fixed = LD.placedAll(lay).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
   const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
   const area = { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip };
   if (!(area.w > 0 && area.h > 0)) { note('Auto-nest: the grippers leave no room on the sheet'); return; }
@@ -2676,8 +2834,10 @@ function applyNest(d, res) {
   const lay = d.lay, r6 = (v) => Math.round(v * 1e6) / 1e6;
   if (!res || !res.placed) return 0;
   pushLay(d, null, '', 'Auto-nest');
-  const first = lay.placed.length, hadGrid = !!lay.s.gridPart;
+  const L = lay.s.gridPart && LD.gridOf(lay);       // the live grid is on the sheet (the nest packed round it): it becomes placed parts
+  if (L && L.count) bakeGrid(lay, 'g' + uid(), LD.placedAll(lay, L).filter((p) => p.src === 'grid').map(placementOf), L);
   lay.s.gridPart = null;
+  const first = lay.placed.length;
   for (const pl of res.placements) {
     if (!lay.parts[pl.partId]) { const rec = lib.items.find((r) => r.id === pl.partId), part = rec && libPart(rec); if (!part) continue; lay.parts[pl.partId] = { ...part }; }
     lay.placed.push(placement1(pl.partId, r6(pl.x), r6(pl.y), pl.rot));
@@ -2685,7 +2845,7 @@ function applyNest(d, res) {
   const n = lay.placed.length - first;
   selLooseMany = Array.from({ length: n }, (_, k) => first + k);
   touch(); update();
-  note(`Auto-nest: ${n} part${n === 1 ? '' : 's'} placed, ${Math.round(res.usedPct)} % of the usable sheet used. Ctrl+Z takes them off again${hadGrid ? '. Step and repeat preview cleared' : ''}`);
+  note(`Auto-nest: ${n} part${n === 1 ? '' : 's'} placed, ${Math.round(res.usedPct)} % of the usable sheet used. Ctrl+Z takes them off again`);
   return n;
 }
 /** Applies the nest, then a new layout tab (same sheet, grippers and gap) opens the dialog with the left-overs ready to run. */
@@ -2720,7 +2880,7 @@ function removeFromLayout(id) {
 // ---- editing placed parts: move, turn, mirror, copy, nudge, delete (place.js is the maths) ----
 // A layout keeps an undo history of its own (d.lhist): the loose placed parts, the grid's part and the parts, as they were before each
 // change. A part of the step-and-repeat grid is not a placed part of its own, so the first change to one turns the whole grid into
-// placed parts (as Apply does) and then changes that one.
+// placed parts (they keep the grid's id and settings) and then changes that one.
 let pdrag = null;                    // a drag on the sheet: { kind: 'move' | 'rotate' | 'pivot', … }
 let selLooseMany = null;             // after the next update(): select the loose placed parts with these indexes in lay.placed (the last is the main one)
 let lastPush = { key: '', t: 0, d: null };
@@ -2949,13 +3109,13 @@ const say = (...bits) => note(bits.filter(Boolean).join('. '));
 function startGesture(d, label = 'Edit') { return { d, lay: d.lay, dirty: d.dirty, snap: null, loosened: false, key: '', label }; }
 function gMark(g) { if (!g.snap) g.snap = laySnap(g.lay); }
 function gCommit(g) { if (g.snap) pushLay(g.d, g.snap, g.key, g.label); touch(); }
-/** The indexes in lay.placed of placedNow[sels]; a grid copy first turns the whole grid into placed parts (as Apply does), once. */
+/** The indexes in lay.placed of placedNow[sels]; a grid copy first turns the whole grid into placed parts, once. */
 function gLooseMany(g, sels) {
   const ps = sels.map((i) => placedNow[i]);
   if (ps.some((p) => p.src !== 'loose')) {
     gMark(g);
     const grid = placedNow.filter((q) => q.src === 'grid'), base = g.lay.placed.length;
-    bakeGrid(g.lay, 'g' + uid(), grid.map(placementOf), layout);       // an applied grid too: Update grid can lay it again
+    bakeGrid(g.lay, 'g' + uid(), grid.map(placementOf), layout);       // an applied grid too: a selected copy changes it
     g.lay.s.gridPart = null; g.loosened = true;
     return ps.map((p) => (p.src === 'loose' ? p.i : base + p.i));
   }
@@ -3826,13 +3986,6 @@ function cancelPlacedDrag() {
 
 function renderStep() {
   const lay = curLay(), s = state, on = s.fit, applied = !!gridEdit(), layout = sectionLayout();       // an applied grid's own grid while one of its copies is selected (TODO 283)
-  const label = (p) => `${p.name} · ${fmtSize(p.w)} × ${fmtSize(p.h)}`;
-  const own = lay ? LD.partsForPlacement(lay) : [], rest = lay ? lib.items.filter((r) => !lay.parts[r.id]) : [];
-  ui.partSel.replaceChildren(h('option', { value: '' }, lay && own.length + rest.length ? 'No grid' : 'No parts yet'),
-    ...own.map((p) => h('option', { value: p.id }, label(p))),
-    ...rest.map((r) => h('option', { value: 'lib:' + r.id }, `${r.name} · ${fmtSize(r.w)} × ${fmtSize(r.h)} (library)`)));
-  ui.partSel.value = lay && s.gridPart && lay.parts[s.gridPart] ? s.gridPart : '';
-  ui.partSel.disabled = !lay;
   ui.fit.checked = on; ui.fit.disabled = !lay;
   ui.fitText.textContent = on ? 'On' : 'Off';
   ui.rows.readOnly = ui.cols.readOnly = on;
@@ -3844,12 +3997,11 @@ function renderStep() {
   const bad = layout.count > 0 && !layout.fits;
   ui.fitNote.hidden = !bad;
   ui.fitNote.textContent = bad ? `Does not fit: the grid is ${fmtSize(layout.gridW)} × ${fmtSize(layout.gridH)} mm, the usable area ${fmtSize(layout.area.w)} × ${fmtSize(layout.area.h)} mm.` : '';
-  ui.stepHint.textContent = !lay ? '' : !s.gridPart ? 'Pick a part to repeat over the sheet, or add parts from the Parts library.' : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
-  ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0" and a greyed Apply
-  ui.applyBtn.textContent = applied ? 'Update grid' : 'Apply';
-  ui.applyBtn.disabled = !lay || !layout.count;
-  ui.applyBtn.title = !lay ? 'Apply is on a layout tab' : applied ? 'Lay the copies of this grid again with these values' : !s.gridPart ? 'Pick a part for step and repeat first' : '';
+  ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
+  ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
+  renderSizes();
+  renderJumboView();
 }
 
 function renderPartsList() {
@@ -3947,13 +4099,17 @@ function addLibToSheet(rec, at, keepPosition = false) {
   if (!part) { note(`${rec.name}: this part could not be read`); return; }
   const existing = targetLayout(), t = existing || freshLayout('Layout 1'), lay = t.lay;
   pushLay(t, null, '', `Add ${part.name}`);
-  const i = addPlaced(lay, { ...part }, at);
+  const grid = takesGrid(lay);
+  let i = -1;
+  if (grid) { lay.parts[part.id] = { ...part }; lay.s.gridPart = part.id; }
+  else i = addPlaced(lay, { ...part }, at);
   // Paste keeps fractional source coordinates; library drops snap to whole mm.
-  if (keepPosition) { lay.placed[i].x = part.box[0] * part.factor; lay.placed[i].y = part.box[1] * part.factor; }
+  if (keepPosition && !grid) { lay.placed[i].x = part.box[0] * part.factor; lay.placed[i].y = part.box[1] * part.factor; }
   t.dirty = true; renderTabs();
   showLayoutTab(t, !existing);
-  update(); selectLoose(i);
-  note(`${rec.name} (${fmt(rec.w)} × ${fmt(rec.h)} mm) added to ${t.name}, ${keepPosition ? 'at the same coordinates' : 'on whole mm'}. ${SHIFT_HINT}`);
+  update();
+  if (!grid) selectLoose(i);
+  note(`${rec.name} (${fmt(rec.w)} × ${fmt(rec.h)} mm) added to ${t.name}` + (grid ? `: ${layout.count} fit on the sheet` : `, ${keepPosition ? 'at the same coordinates' : 'on whole mm'}. ${SHIFT_HINT}`));
 }
 
 /** A library part dropped on a drawing tab: loose entities at the drop point, 1:1, selected; one Undo takes them away (dropin.js is the maths). */
@@ -4165,177 +4321,15 @@ async function savePdfPages() {
 }
 async function exportPdf() {
   const d = curDoc(), s = exportSource(), pics = s?.fl.items.some((it) => it.k === 'i') ? await pdfPictures(s) : new Map();         // no await without pictures
-  openExport({ source: (selectionOnly, cut) => { const src = exportSource(selectionOnly, cut); return src && { ...src, titleBlock: d.titleBlock, pics }; }, sheet: () => ({ w: state.sheetW, h: state.sheetH }), readDrawing, note,
+  openExport({ source: (selectionOnly, cut) => { const src = exportSource(selectionOnly, cut); return src && { ...src, titleBlock: d.titleBlock, pics }; }, sheet: () => ({ w: state.sheetW, h: state.sheetH }), readDrawing, note, jumbo: jumboData, printData: printInfo,
+    setPrintData: (value) => { d.printData = value; d.dirty = true; renderTabs(); },        // like the title block's typing: no undo step
     setTitleBlock: (value) => { d.titleBlock = value; d.dirty = true; renderTabs(); if (d.lay && curDoc() === d) update(); } });       // a layout's title block follows the typed fields and the switch
 }
 
-const rawForSave = (d) => withTitleBlock(d.lay ? LD.layoutRaw(d.lay) : nativeDimensionOverrides(d.raw), d.titleBlock);
+const rawForSave = (d) => withPrintData(withTitleBlock(d.lay ? LD.layoutRaw(d.lay) : nativeDimensionOverrides(d.raw), d.titleBlock), d.printData);
 
 // ---- save ----
 const dxfName = (n) => (/\.dxf$/i.test(n) ? n : n.replace(/\.dwg$/i, '') + '.dxf');
-
-// ---- autosave and recovery (TODO 32) ----
-// Every 2 minutes a copy of each tab or PDF sheet with unsaved changes is kept inside the app (recovery.js, IndexedDB): the text Save would write,
-// with the tab's name, path and kind. A copy goes when the tab is saved or closed. At start-up, copies left over (a crash, a power cut)
-// are offered back. Nothing here ever blocks: if storage fails the app simply goes on without recovery.
-// ?autosave=<ms> in the page address sets another interval (the browser test uses it); 120000 (2 minutes) otherwise.
-let autosaving = false;
-function dropCopy(d) {
-  const r = d.recovery;
-  if (!r) return;
-  r.autoEnts = r.autoBlocks = r.autoLayers = r.autoDxf = null;
-  if (!r.hasCopy) return;
-  r.hasCopy = false;
-  return RC.removeCopy(r.rid).catch(() => {});
-}
-/** The window is closing: no new autosave round, and a copy still being written finishes first, so it is deleted too (up to 2 s). */
-let dropping = false;
-const dropCopiesNow = async (docs) => {
-  dropping = true;
-  for (let i = 0; autosaving && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
-  return Promise.all(docs.flatMap(PS.pageStates).map(dropCopy));
-};
-/** The steps of writeDxfSteps in idle slices of at most 8 ms (150k entities: 0.5 s in one task, TODO 237b); resolves with what they return, rejects with what they throw. */
-const writeIdle = (doc, opts) => new Promise((resolve, reject) => {
-  const steps = writeDxfSteps(doc, opts), slice = (deadline) => {
-    const start = performance.now();
-    try {
-      let r;
-      while (!(r = steps.next()).done) if ((!deadline.didTimeout && deadline.timeRemaining() < 1) || performance.now() - start > 8) return requestIdleCallback(slice, { timeout: 200 });
-      resolve(r.value.text);
-    } catch (e) { reject(e); }
-  };
-  requestIdleCallback(slice, { timeout: 200 });
-});
-/** One round: copy changed tabs and PDF sheets; drop copies that have been saved. */
-async function autosaveNow() {
-  if (autosaving || dropping) return;
-  autosaving = true;
-  try {
-    for (const d of state.docs.slice()) {
-      if (d.pdf?.busy) continue;
-      if (!PS.hasChanges(d)) { await Promise.all(PS.pageStates(d).map(dropCopy)); continue; }
-      for (const n of d.pdf ? PS.sheetNumbers(d.pdf) : [null]) {
-        const page = PS.pageState(d, n);
-        if (!page || (!page.raw && !page.lay && !balOf(d).items.some((it) => it.sheet === (n ?? 1)))) continue;
-        if (!page.dirty) { await dropCopy(page); continue; }
-        // Shared with the kept page so an in-flight copy still belongs to it after switching sheets.
-        const r = page.recovery || (page.recovery = { rid: uid() + (n == null ? '' : `-sheet${n}`) });
-        const raw = page.raw, titleBlock = d.titleBlock, tab = state.docs.indexOf(d);
-        const balloons = d.balloons ? BAL.encode(balOf(d), { source: d.balName || d.name, pages: d.pdf ? d.pdf.pages : 1 }) : null, unit = d.drawingUnit || null;
-        if (!page.lay && r.autoTab === tab && r.autoEnts === raw?.entities && r.autoBlocks === raw?.blocks && r.autoLayers === raw?.layers && r.autoGroups === raw?.groups && r.autoLtypes === raw?.ltypes && r.autoHeader === raw?.header && r.autoTitle === titleBlock && r.autoBalloons === balloons && r.autoUnit === unit) continue;        // a drawing's state is replaced at every change: same one, same tab index, same copy
-        let dxf, saved;
-        try { saved = rawForSave({ ...page, raw: raw || newDoc(), titleBlock }); dxf = await writeIdle(saved, { escapeUnicode: true, extents: page.lay || !page.fl ? null : page.fl.boxes.model }); } catch (e) { console.warn('Autosave: could not write', page.name, e); continue; }
-        if (dropping) return;                                                                          // the window closed while the slices ran: its copies are already dropped
-        if (page.lay && r.hasCopy && r.autoTab === tab && r.autoDxf === dxf && r.autoBalloons === balloons && r.autoUnit === unit) continue;                    // a layout: the same text, balloons, unit and tab index as the last copy
-        const name = n == null ? page.name : `${d.pdf.name} sheet ${n}`;
-        await RC.saveCopy({ id: r.rid, name, path: page.path || null, openPath: d.openPath || null, pdfPages: d.pdf?.pages || null, pdfHash: d.pdf?.hash || null, kind: page.lay ? 'layout' : 'drawing', dxf, t: Date.now(),
-          tab, sheet: n, balloons, unit, saved: !!page.saved, fromFile: !!d.fromFile, fromPdf: d.fromPdf || null, acceptedLoss: !!page.acceptedLoss, pics: docImages(saved).filter((e) => e.r?.px) });
-        r.hasCopy = true; r.autoTab = tab; r.autoBalloons = balloons; r.autoUnit = unit; if (page.lay) r.autoDxf = dxf;
-        if (!page.lay) { r.autoEnts = raw?.entities; r.autoBlocks = raw?.blocks; r.autoLayers = raw?.layers; r.autoGroups = raw?.groups; r.autoLtypes = raw?.ltypes; r.autoHeader = raw?.header; r.autoTitle = titleBlock; }
-        if (!state.docs.includes(d) || !PS.pageState(d, n)?.dirty || (d.pdf && !PS.sheetNumbers(d.pdf).includes(n))) await dropCopy({ recovery: r }); // closed, saved or deleted while writing
-      }
-    }
-  } catch (err) { console.warn('Autosave failed:', err); } finally { autosaving = false; }
-}
-/** The Recover / Discard question. → 'recover', 'discard' or null (Esc: ask again next time). */
-function askRecover(text, copies) {
-  return new Promise((resolve) => {
-    const rec = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'recover-ok' }, 'Recover');
-    const dis = h('button', { class: 'btn', type: 'button', 'data-testid': 'recover-discard' }, 'Discard');
-    const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Recover unsaved work', 'data-testid': 'recover-dialog' },
-      h('strong', { 'data-testid': 'recover-text' }, text),
-      h('span', { class: 'lbl' }, 'Copies the app kept itself, from before it was closed without saving. Your files are not touched.'),
-      h('ul', { class: 'reclist' }, copies.map((c) => h('li', null, c.name + ' (' + c.kind + ', ' + RC.timeText(c.t) + ')'))),
-      h('div', { class: 'row end' }, dis, rec));
-    const back = h('div', { class: 'pop-back', 'data-testid': 'recover-back' }, dlg);
-    const finish = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } };
-    rec.addEventListener('click', () => finish('recover')); dis.addEventListener('click', () => finish('discard'));
-    document.addEventListener('keydown', onKey, true);
-    document.body.append(back);
-    rec.focus();
-  });
-}
-/** One copy back as a tab marked unsaved, with its old name and path (so Save works as before). */
-async function recoverOne(c, target = null) {
-  try {
-    const r = await readDrawing(new TextEncoder().encode(c.dxf).buffer);
-    if (!r.ok) return false;
-    if (c.pics?.length) {
-      const images = docImages(r.doc).filter((e) => /^drawing-(img|page)\d+\.png$/.test(e.r.file));
-      if (images.length === c.pics.length) images.forEach((e, i) => { e.r.px = c.pics[i].r.px; });
-      else r.doc.entities.push(...c.pics); // 305a recovery copies predate IMAGE output.
-      r.result = flatten(r.doc); await preloadPictures(r.result.items);
-    }
-    const lay = c.kind === 'layout' ? LD.layoutFromRaw(r.doc, c.name) : null;
-    const openPath = (target ? c.openPath : null) || (c.saved ? null : c.path); // a fallback drawing tab must not claim the PDF (openBytes would call it "already open")
-    const doc = lay ? { name: c.name, path: c.path, openPath, dirty: true, lay, titleBlock: readTitleBlock(r.doc), fromFile: c.fromFile, saved: c.saved }
-      : { name: c.name, path: c.path, openPath, dirty: true, saved: c.saved, fromPdf: c.fromPdf || undefined, acceptedLoss: c.acceptedLoss, ...tabFields(r.doc, r.result) };
-    if (lay) lay.name = c.name;
-    if (c.balloons) {
-      const b = BAL.decode(c.balloons);
-      if (!b.error) doc.balloons = { ...b.set, items: b.set.items.filter((it) => it.sheet === (c.sheet ?? 1)).map((it) => ({ ...it, sheet: target ? (c.sheet ?? 1) : 1 })) };
-    }
-    if (DU.UNITS.includes(c.unit)) { doc.drawingUnit = c.unit; doc.unitsDirty = true; }
-    doc.recovery = { rid: c.id, hasCopy: true };                              // the copy stays until the tab is saved or closed
-    if (target) {
-      doc.name = c.path ? c.path.split(/[\\/]/).pop() : baseName(target.pdf.name) + '.dxf';
-      doc.hist = Ed.createHistory();
-      if ((c.sheet ?? 1) === target.pdf.page) { Object.assign(target, PS.pageFields(doc), { titleBlock: doc.titleBlock }); dropPageCaches(target); }
-      else { const states = target.pdf.states || (target.pdf.states = new Map()); states.set(c.sheet ?? 1, PS.pageFields(doc)); }
-      if (doc.balloons) target.balloons = PS.restoreBalloons(balOf(target), doc.balloons, c.sheet ?? 1, true);
-      if (DU.UNITS.includes(c.unit)) { target.drawingUnit = c.unit; target.unitsDirty = true; }
-      return true;
-    }
-    state.panel = 'main';
-    addTab(doc);
-    return true;
-  } catch (err) { console.warn('Recover failed for', c.name, err); return false; }
-}
-/** Is this the only window? Two windows share one recovery store, so a second one must not offer (or discard) the first one's live copies.
- *  The lock is held for as long as the window lives. */
-function ownsRecovery() {
-  if (!navigator.locks) return Promise.resolve(true);
-  return new Promise((resolve) => navigator.locks.request('pd-app', { ifAvailable: true }, (lock) => { resolve(!!lock); return lock ? new Promise(() => {}) : undefined; }));
-}
-async function offerRecovery() {
-  let copies;
-  try { copies = RC.cleanCopies(await RC.loadCopies()); } catch { return; }
-  if (!copies.length) return;
-  const choice = await askRecover(RC.recoverPrompt(copies), copies);
-  if (choice === 'discard') { try { await RC.clearCopies(); } catch { /* ignore */ } note('Discarded the recovery copies'); return; }
-  if (choice !== 'recover') return;
-  let n = 0, picture = false;
-  const pdfs = new Map(), reasons = new Set();
-  for (const c of copies) {
-    if (c.fromPdf && c.openPath) {
-      const key = pathKey(c.openPath);
-      if (!pdfs.has(key)) {
-        const group = copies.filter((it) => it.fromPdf && it.openPath && pathKey(it.openPath) === key);
-        let doc = null;
-        try {
-          const t = window.__TAURI__;
-          doc = await openPdf(c.fromPdf, await t.fs.readFile(c.openPath), c.openPath, group);
-        } catch (err) {
-          let missing = false;
-          try { missing = await window.__TAURI__?.fs?.exists?.(c.openPath) === false; } catch { /* an existence check can also be denied */ }
-          reasons.add(`source PDF ${missing ? 'not found' : err.message === 'source PDF changed' ? 'changed' : 'could not be read'}: recovered as a drawing`);
-        }
-        pdfs.set(key, doc);
-      }
-      const doc = pdfs.get(key);
-      if (doc) { if (await recoverOne(c, doc)) n++; continue; }
-    }
-    if (await recoverOne(c)) {
-      n++;
-      const d = curDoc();
-      if (!d.lay && balOf(d).items.length && !d.raw.entities.length) picture = true;
-    }
-  }
-  showDoc();
-  note((n === copies.length ? `Recovered ${n} unsaved ${n === 1 ? 'drawing' : 'drawings'}. Save them to keep the changes` : `Recovered ${n} of ${copies.length}: the rest could not be read`) + (picture ? '. Balloons kept; open the PDF or picture again for the background picture' : '') + [...reasons].map((reason) => '. ' + reason).join(''));
-}
 
 /** Browser fallback: the file goes to the Downloads folder. */
 function download(name, text, type = 'application/dxf') {
@@ -5488,7 +5482,7 @@ const DO = {
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
-  extract: () => extractPart(), apply: () => apply(), nest: () => openNestDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
+  extract: () => extractPart(), nest: () => openNestDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
   weld: () => shapeSelection('weld'), shapetrim: () => shapeSelection('trim'), intersect: () => shapeSelection('intersect'),
   explode: () => explodeSelected(),
   burst: () => burstSelected(),
@@ -5616,6 +5610,7 @@ function buildStatus() {
   ui.wireframe = h('button', { class: 'tog' + (state.wireframe ? ' on' : ''), type: 'button', 'data-testid': 'wireframe', 'aria-pressed': String(state.wireframe), 'aria-label': 'Wireframe', title: 'Wireframe: outline-only view; PDF / Print and export keep fills (F9)', onclick: toggleWireframe }, 'Wire');
   ui.workArea = h('button', { class: 'tog work-area', type: 'button', 'data-testid': 'work-area', onclick: () => setWorkArea(WORK_AREAS[(WORK_AREAS.indexOf(state.workArea) + 1) % WORK_AREAS.length]) });
   return h('div', { class: 'status' }, ui.fontNote = h('span', { class: 'font-note', hidden: true, 'data-testid': 'font-note' }), ui.cmdUI.echo, ui.cmdUI.hint, ui.coords, toggles, ui.wireframe, ui.workArea, ui.toolChip, ui.sheetChip, h('span', { class: 'gap' }),
+    ui.partCount = h('span', { class: 'lbl part-count', hidden: true, 'data-testid': 'part-count' }),
     ui.entities = h('span', { class: 'lbl', 'data-testid': 'entities' }),
     ui.units = h('span', { class: 'lbl', 'data-testid': 'units' }),
     ui.layerInfo = h('span', { class: 'lbl layer-info', 'data-testid': 'layer-info' }), ui.drawingUnit = h('button', { class: 'tog', type: 'button', 'data-testid': 'drawing-unit', 'aria-label': 'Drawing unit', title: 'Choose the drawing unit (UNITS)', onclick: chooseUnits }, 'mm'),
@@ -5663,6 +5658,9 @@ function renderStatus() {
   renderCoords();
   const d = editable() || curDoc();
   ui.drawingUnit.textContent = drawingUnit();
+  const lay = curLay();
+  ui.partCount.hidden = !lay;
+  if (lay && placedLay === lay) ui.partCount.textContent = LD.partCountText(lay, placedNow);       // a tab switch draws before update() has remade placedNow
   ui.entities.textContent = d && d.fl ? 'Entities ' + d.entities : '';
   ui.units.textContent = d && d.fl ? d.conv : '';
   if (!d || d !== selectionEditDoc) renderStatusLayer(d);
@@ -6428,7 +6426,7 @@ function attachCanvasEvents() {
     if (state.snapPreview || (ownMark && e.button === 0)) paintOverlay();
     altPick = false;
     if (!e.altKey && selectionCycle) { selectionCycle = null; renderCommand(); }
-    if (e.button !== 0 || !e.altKey || !['select', 'step'].includes(state.tool) || state.setlen || state.match || state.colourTool || state.zwin || state.grip || state.mod || state.entityDrag || e.target.closest('.zoombox, .contourpanel, .preflightpanel, input, textarea, button')) return;
+    if (e.button !== 0 || !e.altKey || !['select', 'step'].includes(state.tool) || state.setlen || state.match || state.colourTool || state.zwin || state.grip || state.mod || state.entityDrag || e.target.closest('.zoombox, .jumboview, .contourpanel, .preflightpanel, input, textarea, button')) return;
     altPick = true;
     suppressAltUp = true;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -6755,9 +6753,9 @@ function renderCommand() {
     : nSel > 1 ? (wholeGroup() ? 'Command [Group / Ungroup / Lock / Unlock]:' : ARRANGE_PROMPT)
     : state.tool === 'balloon' && lay ? balPrompt()
     : lay ? (gp
-      ? (layout.count ? `${layout.count} ${word}${gridCellNote(layout) ? ' copies' : ` (${layout.cols} × ${layout.rows})`}, ${Math.round(layout.usedPct)}% of sheet${layout.fits ? '' : '. Does not fit the usable area'}. ${gridCellNote(layout) ? gridCellNote(layout) + '. ' : ''}[Apply / Rotate / Nest]:`
-        : `${gridCellNote(layout) || (layout.taken ? 'All grid cells are already placed' : '0 fit: the part is larger than the usable area')}. [Apply / Rotate / Nest]:`)
-      : `${placedNow.length} placed part${placedNow.length === 1 ? '' : 's'}. Pick a part for step and repeat, or add one from the Parts library:`)
+      ? (layout.count ? `${layout.count} ${word}${gridCellNote(layout) ? ' copies' : ` (${layout.cols} × ${layout.rows})`}, ${Math.round(layout.usedPct)}% of sheet${layout.fits ? '' : '. Does not fit the usable area'}. ${gridCellNote(layout) ? gridCellNote(layout) + '. ' : ''}[Rotate / Nest]:`
+        : `${gridCellNote(layout) || (layout.taken ? 'All grid cells are already placed' : '0 fit: the part is larger than the usable area')}. [Rotate / Nest]:`)
+      : `${placedNow.length} placed part${placedNow.length === 1 ? '' : 's'}. Add a part from the Parts library:`)
     : state.tool === 'balloon' && ed ? balPrompt()
     : ed && ed.sel.size ? `${ed.sel.size} selected. [Extract / Keep only / Measure]:`
     : ed ? 'Click an object; right-click → Select connected for its outline. [Extract / Keep only / Measure]:' : '';
@@ -7454,7 +7452,9 @@ async function pasteClipboard(inPlace, snap = clipboard) {
         placed = [placement1(part.id, part.box[0] * part.factor, part.box[1] * part.factor)];
       }
       const g = { d, parts, placed, part, dx: 0, dy: 0 };
-      if (inPlace) { await finishLayoutPaste(g, true); return; }
+      // one part pasted on an empty layout is its grid: there is no spot to click. In place keeps coordinates, so it stays a placed part
+      g.grid = !inPlace && placed.length === 1 && !parts[placed[0].partId].obj && takesGrid(d.lay);
+      if (inPlace || g.grid) { await finishLayoutPaste(g, inPlace); return; }
       const box = A.unionBox(placed.map((p) => placedBox(parts[p.partId], p)));
       state.paste = { ...g, box, anchor: [box[0], box[3]], from: null, kind: 'move', moved: true,
         alignmentLines: [...sheetAlignmentLines(d.lay.s), ...partAlignmentLines(d.lay.parts, placedNow, partSelectable)] };
@@ -7490,11 +7490,12 @@ async function finishLayoutPaste(g, inPlace = false) {
   for (const part of Object.values(parts)) if (part.obj) for (const [n, def] of Object.entries(part.raw.layers)) if (!(n in own) && !(n in more)) more[n] = def;
   if (Object.keys(more).length) lay.layers = { ...own, ...more };
   const from = lay.placed.length;
-  lay.placed.push(...placed.map((p) => fresh(inPlace ? p : PL.translate(p, g.dx, g.dy), groups)));
+  if (g.grid) lay.s.gridPart = placed[0].partId;
+  else lay.placed.push(...placed.map((p) => fresh(inPlace ? p : PL.translate(p, g.dx, g.dy), groups)));
   if (sheetSelOn()) selectSheet(false);
-  selLooseMany = placed.map((_, i) => from + i);
+  if (!g.grid) selLooseMany = placed.map((_, i) => from + i);
   touch(); update();
-  const where = inPlace ? 'at the same coordinates' : 'at the cursor';
+  const where = g.grid ? 'as the grid, over the sheet' : inPlace ? 'at the same coordinates' : 'at the cursor';
   if (part) {
     libCache.set(part.id, part);
     const ok = await libAdd(rec);
@@ -8973,107 +8974,8 @@ async function deleteSheet(d) {
   note(`Deleted sheet ${n} from this tab. The PDF on disk is not changed`);
 }
 
-// Drawing units use the same picked-file and disk-sidecar paths as balloons.
-function unitsAttach(d, text, path) {
-  const unit = DU.decode(text);
-  if (!unit) { d.unitsBlocked = path; note(path + ': could not read the drawing unit'); return; }
-  d.drawingUnit = unit; d.unitsBlocked = null; renderStatus();
-}
-async function unitsLoad(d, path, name) {
-  d.unitsName = name;
-  const side = DU.sidecarPath(name), t = window.__TAURI__;
-  if (path && t?.fs?.readTextFile) {
-    const file = DU.sidecarPath(path);
-    try {
-      if (t.core) await t.core.invoke('grant_balloon_sidecar', { path });
-      if (await t.fs.exists(file)) unitsAttach(d, await t.fs.readTextFile(file), file);
-    } catch (err) { d.unitsBlocked = file; note(`${side}: could not be read (${err.message || err})`); }
-  } else {
-    const text = state.sidecars.get(side.toLowerCase());
-    state.sidecars.delete(side.toLowerCase());
-    if (text != null) unitsAttach(d, text, side);
-  }
-}
-function unitsPicked(name, text) {
-  const d = state.docs.find((x) => x.unitsName && DU.sidecarPath(x.unitsName).toLowerCase() === name.toLowerCase());
-  if (d) unitsAttach(d, text, name);
-  else { state.sidecars.set(name.toLowerCase(), text); note(`${name} read: open the drawing of the same name too`); }
-}
-async function unitsSave(d, path = d.path, name = d.name) {
-  if (d.pdf) { path = d.openPath; name = d.pdf.name; }
-  const unit = d.drawingUnit || DU.defaultUnit(d.raw?.header?.$INSUNITS), base = DU.defaultUnit(d.raw?.header?.$INSUNITS);
-  const side = DU.sidecarPath(path || name), t = window.__TAURI__;
-  if (d.unitsBlocked && pathKey(d.unitsBlocked) === pathKey(side)) throw new Error(side + ': unreadable drawing unit file; pick another name');
-  if (path && t?.fs?.writeTextFile) {
-    if (t.core) await t.core.invoke('grant_balloon_sidecar', { path });
-    const exists = await t.fs.exists(side);
-    if (exists && !DU.decode(await t.fs.readTextFile(side))) throw new Error(side + ': unreadable drawing unit file; pick another name');
-    if (unit !== base) await t.fs.writeTextFile(side, DU.encode(unit));
-    else if (exists) await t.fs.remove(side);
-  } else if (unit !== base) download(side, DU.encode(unit));
-  d.unitsDirty = false;
-}
-
-// -- the sidecar: <name>.pdballoons.json next to the file; read when the file opens, written by Save --
-/** The balloons that belong to a file just opened: in the app from the file next to it, in a browser from the .pdballoons.json picked or dropped with it. */
-async function balLoad(d, path, name) {
-  await unitsLoad(d, path, name);
-  d.balName = name;
-  const side = BAL.sidecarName(name), t = window.__TAURI__;
-  let text = null;
-  if (path) d.balloonPath = BAL.sidecarPath(path);
-  if (path && t && t.fs && t.fs.readTextFile) {
-    try {
-      if (t.core) {
-        try { await t.core.invoke('grant_balloon_sidecar', { path }); }
-        catch (err) { console.warn('Balloon file scope:', err); } // Recent files may already be readable through the static scope.
-      }
-      if (await t.fs.exists(d.balloonPath)) text = await t.fs.readTextFile(d.balloonPath);
-    } catch (err) { d.balBlocked = true; note(side + ': could not be read (' + (err && err.message ? err.message : err) + ')'); return; }
-  }
-  else { text = state.sidecars.get(side.toLowerCase()) ?? null; state.sidecars.delete(side.toLowerCase()); }
-  if (text != null) balAttach(d, text, side);
-}
-function balAttach(d, text, side) {
-  const r = BAL.decode(text);
-  if (r.error) { d.balBlocked = true; note(`${side}: ${r.error}`); return; }       // balSave must not write over a file that could not be read
-  d.balBlocked = false; d.balloons = r.set; d.balSaved = r.set;
-  renderEdit(); paintOverlay();
-  note(`${side}: ${r.set.items.length} ${r.set.items.length === 1 ? 'balloon' : 'balloons'}` + (r.dropped ? `, ${r.dropped} unreadable ones left out` : ''));
-}
-/** Where the sidecar goes: next to the file it was opened from; a picture opened without a path asks once (in the app). */
-const balPath = (d) => d.balloonPath || (d.path ? BAL.sidecarPath(d.path) : null);
-/** Writes the sidecar if the balloons changed since it was read or written. ask: the app may ask where (for a file with no path yet). */
-async function balSave(d, ask = true) {
-  const set = balOf(d), t = window.__TAURI__;
-  if (set === d.balSaved || (!set.items.length && set.size == null && !d.balSaved)) return;
-  const text = BAL.encode(set, { source: d.balName || d.name, pages: d.pdf ? d.pdf.pages : 1 });
-  try {
-    if (t && t.fs && t.fs.writeTextFile) {
-      let path = d.balBlocked ? null : balPath(d);
-      if (!path) {
-        if (!ask || !t.dialog || !t.dialog.save) return;
-        path = await t.dialog.save({ defaultPath: saveDefault(BAL.sidecarName(d.balName || d.name), d.path || d.openPath), filters: [{ name: 'Balloons', extensions: ['json'] }] });
-        path = path && await withExt(t, path, 'json');
-        if (!path) { note('The balloons are still unsaved'); return false; }
-        d.balloonPath = String(path); d.balBlocked = false;
-      }
-      await t.fs.writeTextFile(path, text);
-      note('Saved the balloons to ' + path);
-    } else download(BAL.sidecarName(d.balName || d.name), text);
-    d.balSaved = set;
-  } catch (err) { note('Saving the balloons failed: ' + (err && err.message ? err.message : err)); return false; }
-}
-
-/** Balloon files first, so a drawing picked together with its balloons finds them waiting. */
-const balFirst = (files) => [...files].sort((a, b) => Number(BAL.isSidecar(b.name) || DU.isSidecar(b.name)) - Number(BAL.isSidecar(a.name) || DU.isSidecar(a.name)));
-/** A .pdballoons.json picked or dropped (a browser cannot look next to the file): kept for its drawing, or given to the open tab it belongs to. */
-function balPicked(name, text) {
-  state.sidecars.set(name.toLowerCase(), text);
-  const d = state.docs.find((x) => x.balName && BAL.sidecarName(x.balName).toLowerCase() === name.toLowerCase() && !balOf(x).items.length);
-  if (d) { balAttach(d, text, name); state.sidecars.delete(name.toLowerCase()); return; }
-  note(`${name} read: it goes with the drawing of the same name. Open that too`);
-}
+// the drawing-unit and balloon sidecar files (sidecars.js); every caller runs after this line (init() is last)
+const { unitsPicked, unitsSave, balLoad, balSave, balFirst, balPicked } = makeSidecars({ state, note, renderStatus, renderEdit, paintOverlay, pathKey, download, balOf });
 /** Double-click a balloon (Select): its number is typed in the panel. */
 function balDbl(e) {
   const d = balDoc();
@@ -12971,6 +12873,8 @@ const FIELD_EDIT = { delete: 'forwardDelete', undo: 'undo', redo: 'redo', copy: 
 function editKey(e) {
   if (document.querySelector('[data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;       // a dialog's own handlers take every key, wherever focus is
   const inField = e.target?.closest?.('input, textarea, select');
+  // the Jumbo view is read only: no key reaches the layout under it (Ctrl+Z / Y / S and the like still do: panel edits redraw the view)
+  if (jumboShown() && e.key !== 'Escape' && !e.target?.closest?.('input:not([role=switch]), textarea, select') && !((e.ctrlKey || e.metaKey) && !['a', 'd', 'v', 'x'].includes(e.key.toLowerCase()))) return;
   if (['F3', 'F7', 'F8', 'F9', 'F12'].includes(e.key) && ((inField && e.target !== ui.cmd && e.target !== ui.dynamicPromptInput) || e.target?.isContentEditable)) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     const chipName = { F3: 'SNAP', F7: 'GRID', F8: 'ORTHO' }[e.key];
@@ -12997,7 +12901,7 @@ function editKey(e) {
     if (state.eatteditAsk) { e.preventDefault(); state.eatteditAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.attdispAsk) { e.preventDefault(); state.attdispAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.orthoAsk) { e.preventDefault(); state.orthoAsk = false; ui.cmdUI.escape(); renderCommand(); return; }
-    if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
+    if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && e.target !== ui.jumboSwitch && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
     if (ui.preflight && !ui.preflight.hidden && !activeCmd() && !ui.cmdUI.isOpen()) { closePreflight(); e.preventDefault(); return; }
     const wasOn = !!activeCmd(), shut = ui.cmdUI.escape();                 // Esc shuts the bar (and the history); a command that is on is cancelled too
     if (shut === 'drawer' || (shut === 'bar' && !wasOn)) return;
@@ -13263,6 +13167,29 @@ function resizeSheet(side, newW, newH) {
   update();
   const off = placedNow.filter((p) => p.off).length;
   note(`Sheet ${size} mm. The parts stayed where they were` + (off ? `; ${off} now ${off === 1 ? 'is' : 'are'} off the sheet (drawn in orange)` : '') + '. Ctrl+Z takes it back');
+}
+/** Auto fit (TODO 363): the sheet fits the selected parts / layout objects, else every part; what is on the screen stays where it is. One undo step. */
+function autoFitSheet() {
+  const d = curDoc(), lay = d && d.lay;
+  if (!lay) return;
+  const picked = sheetSelOn() ? [] : selIdxs().map((i) => placedNow[i]);       // the sheet selected: its parts' own selection is not shown
+  const f = LD.autoFit(lay, picked, SHEET_MAX);
+  if (f.error) { note(f.error); return; }
+  const { w, h: hh, dx, dy } = f, grow = hh - lay.s.sheetH;
+  if (w === lay.s.sheetW && !grow && !dx && !dy) { note('Auto fit: the sheet already fits'); return; }
+  pushLay(d, laySnap(lay), '', 'Auto fit sheet');
+  LD.shiftLayout(lay, dx, dy, grow);
+  lay.s.sheetW = w; lay.s.sheetH = hh;
+  const move = ([x, y]) => [PL.r6(x + dx), PL.r6(y + dy)];
+  if (d.balloons) d.balloons = { ...d.balloons, items: d.balloons.items.map((it) => ({ ...it, tip: move(it.tip), c: move(it.c) })) };       // in sheet mm too
+  touch();
+  view.ox += dx; view.oy += grow - dy;
+  view.fitted = false;
+  syncFields();
+  applyView();
+  update();
+  const off = placedNow.filter((p) => p.off).length;
+  note(`Sheet ${w} × ${hh} mm, fitted to ${picked.length ? 'the selection' : 'the parts'}` + (off ? `; ${off} now ${off === 1 ? 'is' : 'are'} off the sheet (drawn in orange)` : '') + '. Ctrl+Z takes it back');
 }
 /** The sheet's own marks when it is selected: the outline, four handles, where 0,0 is, and (while one is dragged) the new outline, the added strip and the size. */
 function drawSheetSel() {
@@ -14902,7 +14829,7 @@ async function init() {
     if (['full', 'titles'].includes(rb?.last)) ribbon.last = rb.last;
     ribbon.rail = rb?.rail !== false; ribbon.guideSnap = rb?.guideSnap !== false;
     const panel = saved.find((r) => r.id === 'docker');
-    docker.width = panelWidth(panel?.width); state.propsOn = panel?.on !== false; docker.folded = panel?.folded === true;
+    docker.width = panelWidth(panel?.width); docker.layWidth = Number.isFinite(panel?.layWidth) ? panel.layWidth : null; state.propsOn = panel?.on !== false; docker.folded = panel?.folded === true;
     if (panel?.folds && typeof panel.folds === 'object') docker.folds = Object.fromEntries(Object.entries(panel.folds).filter(([, value]) => typeof value === 'boolean'));
   } catch { /* storage may be blocked */ }
   try { state.shapingKeepOriginals = (await shapingStore.all()).some((r) => r.id === 'keepOriginals' && r.on === true); } catch { /* storage may be blocked */ }
@@ -14952,7 +14879,7 @@ async function init() {
     editKey(e);
   });
   document.addEventListener('paste', (e) => {                       // Ctrl+V (TODO 111c): the system clipboard's picture, else the in-app objects; text fields, dialogs and the 3D / PDF dialogs keep their own paste
-    if (!ui.startScreen.hidden || e.target?.closest?.('input, textarea, select') || e.target?.isContentEditable || document.querySelector('.pop-back, .pdlg-back, dialog[open], [data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;
+    if (!ui.startScreen.hidden || jumboShown() || e.target?.closest?.('input, textarea, select') || e.target?.isContentEditable || document.querySelector('.pop-back, .pdlg-back, dialog[open], [data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;
     e.preventDefault();
     pasteFrom(imageOfPaste(e.clipboardData), e.clipboardData?.getData('text/plain') || '', false);
   });
@@ -14981,6 +14908,7 @@ async function init() {
   attachLaunchFiles().then((noFiles) => { if (noFiles && startMode() === 'start' && state.docs.length === 1 && curDoc().empty) { curDoc().parked = true; showDoc(); } });
   libInit();
   const every = Number(new URLSearchParams(location.search).get('autosave'));
+  initAutosave({ state, uid, note, balOf, rawForSave, curDoc, showDoc, readDrawing, tabFields, addTab, pathKey, openPdf, dropPageCaches });
   setInterval(autosaveNow, every >= 100 ? every : 120000);
   ownsRecovery().then((own) => { if (own) offerRecovery(); });
 }

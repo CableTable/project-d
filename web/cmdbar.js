@@ -56,7 +56,6 @@ const TABLE = [
   ['backminus', 'Edit', 'Shaping: backmost outline minus all the others', [], 'draw'],
   ['boundary', 'Edit', 'Shaping: add the union on the current layer; originals stay', [], 'draw'],
   ['extract', 'Layout', 'Save the selected outline as a part', ['e'], ''],
-  ['apply', 'Layout', 'Turn the step and repeat into placed parts', ['a', 'ap'], 'layout'],
   ['scale', 'Edit', 'Scale drawing objects uniformly about a base point', ['sc'], 'draw'],
   ['fillet', 'Edit', 'Round the corner between two lines with a radius', ['f'], 'draw'],
   ['chamfer', 'Edit', 'Bevel two lines by distances or a length and angle', ['cha'], 'draw'],

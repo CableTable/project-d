@@ -16,16 +16,17 @@ import { readDxf, flatten, ownBlock, mapply } from './drawing.js';
 import { writeDxf, text as dxfText, addBlock, addEntities, newDoc, insert } from './dxf-write.js';
 import { explodeInsert, explodeDimension, explodeSelection } from './explode.js';
 import { unitFactor, startHidden } from './doc.js';
-import { stepRepeat, markGeometry, MAX_LINE } from './layout.js';
-import { buildLayoutDoc, gridPlacements, placedBox, partFromDrawing, placement1, placedMat, GRID_KEYS, gridSig, gridArea } from './apply.js';
+import { stepRepeat, markGeometry, MAX_LINE, gripOf } from './layout.js';
+import { buildLayoutDoc, gridPlacements, placedBox, partFromDrawing, placement1, placedMat, GRID_KEYS, gridSig, gridArea, hullOf } from './apply.js';
 import { keepOnly, newLayerName, DIM_LAYER, DIM_BLOCK, LDR_BLOCK, dimTag, freeNameWithPrefix } from './edit.js';
 import { followDimensions } from './linked-dimensions.js';
 import { isDimPart, dimName, isSettled, bakeBlock, turnedTag, freeBlockName } from './layoutdim.js';
 import { cleanGuides } from './guides.js';
-import { TITLE_BLOCK } from './pdf-export.js';
+import { TITLE_BLOCK, PRINT_BLOCK } from './pdf-export.js';
 import { titlePartOf, titleAuto, titleValues, withTitleValues } from './titleblock.js';
 import { colourKey, withColour, widthKey, withWidth } from './props.js';
 import { renameLayer, layerUseMap } from './objects.js';
+import { offSheet, outlinePoints, translate, r6 } from './place.js';
 
 export const LAYOUT_BLOCK = 'PD_LAYOUT';
 const CHUNK = 200;
@@ -37,6 +38,7 @@ export const DEFAULTS = Object.freeze({
   guides: [], guidesShow: true, guidesLock: false,       // guidelines (guides.js): per layout, saved with it
   attmode: 1,
   jumboL: 0, jumboW: 0, rollW: 0,                        // the jumbo sheet (L x W) and jumbo roll (width) the print sheets are cut from, cm (0 = none)
+  rollLen: 0,                                            // a typed roll length, cm: what its unused width wastes (0 = none)
 });
 export const SETTING_KEYS = Object.keys(DEFAULTS);
 
@@ -434,8 +436,8 @@ export function partsForPlacement(lay) {
   return Object.values(lay.parts).filter((p) => !ctParts.has(p.id) && !p.obj);
 }
 
-/** A part keeps drawing blocks, never the source file's PDF title settings. */
-export const partBlocks = (blocks) => Object.fromEntries(Object.entries(blocks).filter(([name]) => name !== TITLE_BLOCK));
+/** A part keeps drawing blocks, never the source file's PDF title or Print data settings. */
+export const partBlocks = (blocks) => Object.fromEntries(Object.entries(blocks).filter(([name]) => name !== TITLE_BLOCK && name !== PRINT_BLOCK));
 
 /** A part from a drawing's document: { id, name, raw, space, factor, box, w, h, fl, off (the layers its file has switched off) }, or null when it has no extents. */
 export function makePart(id, name, raw, factor, src = '') {
@@ -511,6 +513,13 @@ export function usesOf(list) {
   return n;
 }
 
+/** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet. */
+export function partCountText(lay, placed) {
+  const mine = placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj);
+  const off = mine.filter((p) => offSheet(lay.parts[p.partId], p, lay.s.sheetW, lay.s.sheetH)).length;
+  return `Parts: ${mine.length}` + (off ? ` · ${off} off sheet` : '');
+}
+
 /** The ids of the parts the layout uses (placed, or the grid's): the others are not written to the file. Layout objects are plain entities, not parts. */
 export const usedIds = (lay) => [...new Set([...(lay.s.gridPart ? [lay.s.gridPart] : []), ...lay.placed.map((p) => p.partId)])].filter((id) => lay.parts[id] && !lay.parts[id].obj);
 
@@ -524,6 +533,62 @@ export function marksOf(lay, list) {
   const b = list.map((p) => boxOfPlaced(lay, p));
   const x0 = Math.min(...b.map((v) => v[0])), x1 = Math.max(...b.map((v) => v[2])), yUp0 = Math.min(...b.map((v) => v[1])), yUp1 = Math.max(...b.map((v) => v[3]));
   return markGeometry({ count: list.length, x0, y0: sheetH - yUp1, gridW: x1 - x0, gridH: yUp1 - yUp0 }, { crop, reg });
+}
+
+// ---------------------------------------------------------------- Auto fit sheet (TODO 363)
+
+/** [x0, y0, x1, y1] (mm, y up) of the real, turned outlines of the placements; a layout object's outline is worked out here (it keeps none). */
+function outlineBox(lay, list) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of list) {
+    const part = lay.parts[p.partId];
+    for (const [x, y] of outlinePoints(part.obj && part.fl ? { ...part, hull: hullOf(part.fl, 0, 1) } : part, p, 0)) {
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+  }
+  return [x0, y0, x1, y1];
+}
+
+/** Moves loose parts (applied grid copies with their slots), layout objects and guides by (dx, dy) mm; `grow`: how much the sheet's height changes (a grid's anchor counts from the top). */
+export function shiftLayout(lay, dx, dy, grow = 0) {
+  lay.placed = lay.placed.map((p) => translate(p, dx, dy));
+  lay.s.guides = (lay.s.guides || []).map((g) => ({ ...g, mm: r6(g.mm + (g.axis === 'x' ? dx : dy)) }));
+  for (const [gid, G] of Object.entries(lay.grids || {})) {
+    lay.grids[gid] = { ...G, slots: G.slots.map((q) => (q.x == null ? q : { ...q, x: r6(q.x + dx), y: r6(q.y + dy) })), ...(G.at ? { at: [r6(G.at[0] + dx), r6(G.at[1] + grow - dy), G.at[2]] } : {}) };
+  }
+}
+
+/**
+ * The sheet that holds `picked` (placedAll entries: the selection), or every placed part when none: their outlines plus the
+ * grippers, rounded up to whole mm, ending at the left and bottom gripper lines (a live grid sits where its Align puts it, under 1 mm off).
+ * → { w, h, dx, dy } (everything moves by dx, dy) or { error }.
+ */
+export function autoFit(lay, picked = [], max = Infinity) {
+  const L = gridOf(lay), all = placedAll(lay, L), list = picked.length ? picked : all.filter((p) => !lay.parts[p.partId].obj);
+  if (!list.length) return { error: 'Auto fit: no parts on the sheet' };
+  const live = !!(lay.s.gridPart && lay.parts[lay.s.gridPart]);
+  if (live && lay.s.fit !== false) return { error: 'Auto fit: turn Fit to sheet off first' };
+  const left = gripOf(lay.s, 'left'), bottom = gripOf(lay.s, 'bottom'), [x0, y0, x1, y1] = outlineBox(lay, list);
+  const side = (v) => Math.max(1, Math.ceil(r6(v)));
+  const w = side(x1 - x0 + left + gripOf(lay.s, 'right')), h = side(y1 - y0 + bottom + gripOf(lay.s, 'top'));
+  const dx = r6(left - x0), dy = r6(bottom - y0), copies = all.filter((p) => p.src === 'grid');
+  if (copies.length) {
+    const [gx, gy] = outlineBox(lay, copies), t = 1e-6;
+    const outside = all.some((p) => { if (p.src !== 'loose') return false; const [x, y] = outlineBox(lay, [p]); return x < gx - t || y < gy - t; });
+    if (outside) return { error: 'Auto fit: a part lies left of or below the grid' };
+  }
+  if (w > max || h > max) return { error: `Auto fit: ${w} × ${h} mm is past the ${max} mm limit` };
+  if (copies.length) {
+    // the live grid is placed by its own settings (Align, an anchoring part), not moved: try it on the new sheet
+    const next = { ...lay, s: { ...lay.s, sheetW: w, sheetH: h }, placed: lay.placed, grids: { ...lay.grids } };
+    shiftLayout(next, dx, dy, h - lay.s.sheetH);
+    const after = placedAll(next).filter((p) => p.src === 'grid');
+    // under 1 mm: the room rounding up to whole mm adds
+    if (after.length !== copies.length || after.some((p, i) => Math.abs(p.x - copies[i].x - dx) >= 1 || Math.abs(p.y - copies[i].y - dy) >= 1)) return { error: 'Auto fit: the grid would move; Apply it first' };
+    // everything else takes the grid's leftover too, so it keeps its place against the grid
+    return { w, h, dx: r6(after[0].x - copies[0].x), dy: r6(after[0].y - copies[0].y) };
+  }
+  return { w, h, dx, dy };
 }
 
 // ---------------------------------------------------------------- into a file
@@ -540,6 +605,7 @@ function metaEntities(lay, blockOf, ids, ob = []) {
     placed: lay.placed.filter((p) => ids.includes(p.partId)),
     ...(lay.grids && Object.keys(lay.grids).length ? { grids: lay.grids } : {}),       // applied grids (apply.js bakeGrid): the settings and slots of each placement's gid
     ...(ob.some((o) => o) ? { ob, obCount: ob.length } : {}),       // the group / lock of each baked object, in entity order (a plain entity carries neither)
+    ...(lay.autoPlan ? { autoPlan: lay.autoPlan } : {}),           // the Auto plan dialog's fields (not in s: Undo leaves them)
   };
   const b = enc(meta), out = [];
   for (let i = 0; i < b.length; i += CHUNK) out.push(dxfText(0, 0, 1, b.slice(i, i + CHUNK), { layer: '0' }));
@@ -595,7 +661,7 @@ export function cleanSettings(s) {
     extraRows: gaps(s.extraRows), extraCols: gaps(s.extraCols), gridPart: typeof s.gridPart === 'string' ? s.gridPart : null,
     guides: cleanGuides(s.guides), guidesShow: s.guidesShow !== false, guidesLock: s.guidesLock === true,
     attmode: [0, 1, 2].includes(s.attmode) ? s.attmode : 1,
-    jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0),
+    jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0), rollLen: num(s.rollLen, 0, 0),
   };
 }
 
@@ -667,6 +733,7 @@ function layoutFromMeta(raw, name) {
       ...(typeof p.cid === 'string' && p.cid ? { cid: p.cid } : {}), ...(typeof p.ct === 'string' && p.ct ? { ct: p.ct } : {}),   // cid: a part that has a contour; ct: the contour of the part with that cid (layoutcontour.js)
       ...(typeof p.gid === 'string' && p.gid ? { gid: p.gid } : {}) }));        // gid: the applied grid the copy belongs to
   lay.grids = cleanGrids(m.grids, lay);
+  if (m.autoPlan && typeof m.autoPlan === 'object') lay.autoPlan = m.autoPlan;     // cleaned where it is read (autoplandlg.js autoPlanTyped)
   if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) lay.s.gridPart = null;
   for (const pm of parts) if (pm.obj === true && lay.parts[pm.id]) {
     const part = lay.parts[pm.id]; part.obj = true;       // an object kept as a block brings its layer colour back too

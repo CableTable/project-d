@@ -56,7 +56,7 @@ test('TODO 276: pdfHash survives only as 64 lowercase hex characters', () => {
 });
 
 // Exercise the private restore path without loading the UI or adding app exports.
-const source = readFileSync(new URL('./web/app.js', import.meta.url), 'utf8').match(/^async function recoverOne\(c[^)]*\) \{\r?\n[\s\S]*?^\}/m)?.[0];
+const source = readFileSync(new URL('./web/autosave.js', import.meta.url), 'utf8').match(/^(?:export )?(async function recoverOne\(c[^)]*\) \{\r?\n[\s\S]*?^\})/m)?.[1];
 assert.ok(source, 'recoverOne exists');
 let restored;
 const recoverOne = runInNewContext(`${source}\nrecoverOne`, {

@@ -369,6 +369,22 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .divtable th, .divtable td { padding: 1px 4px; border-bottom: 1px solid var(--line); }
 .divtable th { font-weight: 600; }
 .divtable th:first-child { text-align: left; }
+.sizeplans, .sizeplan { display: flex; flex-direction: column; gap: 6px; }
+.sizeplans[hidden] { display: none; }
+.sizeplan { gap: 2px; align-items: flex-start; }
+.sizeplan .big { font-size: 18px; font-weight: 500; }
+.jv-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.jv-row button[aria-pressed=true] { background: var(--accent); color: var(--accentink); border-color: var(--accent); }
+.jumboview { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--canvas); color: var(--text); }
+.jv-text { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px; text-align: center; }
+.jv-draw { flex: 1; min-height: 0; position: relative; }
+.canvas .jv-draw svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.jv-draw :is(rect, polygon) { fill: none; stroke: var(--partline); stroke-width: 1; }
+.jv-draw .jv-waste { fill: var(--muted); fill-opacity: .35; }
+.jv-draw .jv-cut { fill: var(--sheet); stroke: none; }
+.jv-draw .jv-piece { stroke: var(--sheetline); stroke-dasharray: 4 3; }
+.jv-draw .jv-part { stroke-width: .7; }
+.jv-label { fill: var(--text); font: 13px var(--mono); }
 .size-strip { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .size-strip[hidden] { display: none; }
 .size-strip .field { flex: 1 1 40px; min-width: 0; gap: 1px; font-size: 10.5px; }
@@ -467,6 +483,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .status .font-note { position: absolute; bottom: 100%; left: 0; max-width: 100%; box-sizing: border-box; z-index: 10; padding: 6px 10px; background: var(--app); border-top: 1px solid var(--line); overflow-wrap: anywhere; pointer-events: none; }
 .status .tool-chip { margin-left: 12px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; white-space: nowrap; }
 .status .lbl + .lbl { margin-left: 14px; }
+.status .part-count { margin-right: 6px; }       /* 1100 px and under: lbls have no margin, so keep it off "Layer:" (TODO 366) */
 .status .dp-sel { height: 22px; margin-left: 4px; padding: 0 4px; border: 1px solid var(--line); border-radius: var(--r); background: var(--app); color: var(--text); font: inherit; font-family: var(--mono, monospace); }
 
 /* PDF / Print dialog (mock-up "PDF export") */
@@ -484,6 +501,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .pd-set legend { padding: 0; margin-bottom: 8px; }
 .pd-set[hidden] { display: none; }
 .pd-title-fields .wide { grid-column: 1 / -1; }
+.pd-data { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+.pd-data[hidden] { display: none; }
 .pd-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pd-row .fld { width: 70px; }
 .pd-sub { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }
@@ -695,7 +714,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 /* the count line and Apply stay in view at the bottom of the layout panel */
 .panel section.stepbox { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 0; }
 .stepfoot.idle { position: static; }
-.stepfoot.idle .readout, .stepfoot.idle .btnrow [data-testid=apply] { display: none; }
+.stepfoot.idle .readout { display: none; }
 .stepfoot { position: sticky; bottom: -6px; z-index: 2; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--panel); }
 .stepfoot[hidden] { display: none; }
 .dim-bg.tag { stroke: var(--dim); stroke-width: .8; }
@@ -1054,6 +1073,20 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 :root[data-theme='dark'] { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; } }
 .btn.danger { border-color: var(--mark); color: var(--mark); font-weight: 600; }
+.autoplandlg { width: min(1100px, 100%); height: min(720px, 100%); }
+.autoplandlg .pd-left { width: 330px; gap: 8px; }
+.autoplandlg .pd-left > * { flex-shrink: 0; }
+.autoplandlg .pd-right { overflow: auto; }
+.autoplandlg .ib { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: var(--r); }
+.aprange { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 56px); gap: 4px 6px; align-items: center; font-size: 12px; }
+.aptable { border-collapse: collapse; font-size: 12px; text-align: right; background: var(--panel); }
+.aptable th, .aptable td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: top; }
+.aptable th { font-weight: 600; position: sticky; top: -18px; background: var(--panel); }
+.aptable td:first-child, .aptable td:nth-child(2) { text-align: left; }
+.aptable tbody tr { cursor: pointer; }
+.aptable tbody tr.apstrips { cursor: default; }
+.aptable tr.apstrips .btn { white-space: nowrap; }
+.aptable tbody tr:hover td { background: var(--sel); }
 .nestdlg { width: min(1000px, 100%); height: min(700px, 100%); }
 .nestdlg .pd-left { width: 340px; gap: 10px; }
 .nestdlg .pd-left > * { flex-shrink: 0; }   /* a long parts list scrolls (see .nlist) instead of squashing the rows after it */
