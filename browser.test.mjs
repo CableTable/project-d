@@ -11880,6 +11880,94 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 364e2: an Auto plan row clicked sets the layout in one undo step, a split row all its strips or says why not; the typed ranges are saved with the layout', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'ap-apply-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'ap-apply-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    const field = (k) => page.locator(`[data-key=${k}]`), open = t('autoplan'), dlg = t('ap-dialog');
+    await field('jumboL').fill('400'); await field('jumboW').fill('42'); await field('jumboW').blur();
+    const old = await downloaded(() => page.keyboard.press('Control+s'));     // no Auto plan ranges in it, as a file from before them
+
+    const panel = () => page.evaluate(() => ({
+      ...Object.fromEntries(['sheetW', 'sheetH', 'gripTop', 'gripRight', 'gripBottom', 'gripLeft', 'gapX', 'gapY', 'rows', 'cols'].map((k) => [k, document.querySelector(`[data-key=${k}]`).value])),
+      fit: document.querySelector('[data-testid=fit-switch]').checked, rotate: document.querySelector('[data-testid=rotate]').value,
+    }));
+    const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const holds = (id, value) => page.waitForFunction(([i, v]) => { const el = document.querySelector(`[data-testid=${i}]`); return !!el && (el.type === 'checkbox' ? el.checked : el.value) === v; }, [id, value], { timeout: 10000 });
+    const sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
+
+    // a whole-jumbo row: every field it assumes is set, Rotate 0 too
+    await t('rotate').selectOption('90');
+    const before = await panel();
+    await open.click(); await dlg.waitFor();
+    await type({ upsAcross: '2', upsAlong: '3', gapX: '7', gapY: '9', grip: '12' });
+    await run();
+    const cells = await sheetRows.first().locator('td').allTextContents();
+    assert.deepEqual(cells.slice(2, 5), ['2 × 3', '7 × 9', '12']);
+    await sheetRows.first().locator('td').nth(5).click();
+    await dlg.waitFor({ state: 'detached' });
+    const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v) * 10));
+    assert.deepEqual(await panel(), { sheetW: w, sheetH: ht, gripTop: '12', gripRight: '12', gripBottom: '12', gripLeft: '12', gapX: '7', gapY: '9', rows: '3', cols: '2', fit: false, rotate: '0' });
+    await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
+    await page.screenshot({ path: `${shotDir}/todo364e2-applied.png` });
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await panel(), before, 'one Undo takes the whole row back');
+
+    // typing in the dialog is no undo step: Ctrl+Z takes back the gap typed before it, the range stays
+    await field('gapX').fill('11'); await field('gapX').blur();
+    await open.click(); await dlg.waitFor();
+    await holds('ap-gapX-max', '7');
+    await t('ap-extraY-max').fill('3'); await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await panel(), before);
+    await open.click(); await dlg.waitFor();
+    await holds('ap-extraY-max', '3');
+
+    // split: strips that need different print sheets are refused; strips alike go on in one step
+    await type({ upsAcross: '1', upsAlong: '1', gapX: '5', gapY: '5', grip: '0', extraY: '0' });
+    await t('ap-split').check(); await run();
+    await sheetRows.filter({ hasText: 'strip 160 cm' }).first().locator('td').nth(2).click();
+    await page.waitForFunction(() => /holds only one/.test(document.querySelector('[data-testid=ap-warn]').textContent));
+    assert.equal(await dlg.count(), 1);
+    assert.deepEqual(await panel(), before, 'a refused row changes nothing');
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await sheetRows.first().hover();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo364e2-refused-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await sheetRows.filter({ hasText: /strip 200 cm.*strip 200 cm/ }).first().getByRole('button').press('Enter');     // by keyboard
+    await dlg.waitFor({ state: 'detached' });
+    assert.deepEqual(await panel(), { ...before, sheetW: '125', sheetH: '60', rows: '1', cols: '1', fit: false, rotate: '0' });
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await panel(), before, 'both strips, one Undo');
+
+    // saved with the layout; a file without them opens with the defaults
+    const saved = await downloaded(() => page.keyboard.press('Control+s'));
+    const reopen = async (name, text) => {
+      await closeTabs(/./);
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text, 'latin1') });
+      await page.waitForFunction((n) => { const b = document.querySelector('.tabs .dtab.on'); return b && b.dataset.kind === 'layout' && b.textContent.startsWith(n); }, name);
+      await t('ptab-step').click(); await open.click(); await dlg.waitFor();
+    };
+    await reopen('ap-saved.dxf', saved.text);
+    await holds('ap-upsAcross-max', '1'); await holds('ap-gapX-min', '5'); await holds('ap-split', true);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await reopen('ap-old.dxf', old.text);
+    await holds('ap-upsAcross-max', '10'); await holds('ap-gapX-min', '5'); await holds('ap-split', false);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
     await freshLayoutWithPlate();
     await partTab(); await t('px').fill('200'); await t('px').press('Enter'); await partTab(); await t('py').fill('300'); await t('py').press('Enter');

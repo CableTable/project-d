@@ -1082,6 +1082,8 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable th, .aptable td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: top; }
 .aptable th { font-weight: 600; position: sticky; top: -18px; background: var(--panel); }
 .aptable td:first-child, .aptable td:nth-child(2) { text-align: left; }
+.aptable tbody tr { cursor: pointer; }
+.aptable tbody tr:hover td { background: var(--sel); }
 .nestdlg { width: min(1000px, 100%); height: min(700px, 100%); }
 .nestdlg .pd-left { width: 340px; gap: 10px; }
 .nestdlg .pd-left > * { flex-shrink: 0; }   /* a long parts list scrolls (see .nlist) instead of squashing the rows after it */

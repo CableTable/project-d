@@ -2339,9 +2339,21 @@ function renderSizes() {
 function openAutoPlanDialog() {
   const c = jumboCheck();
   if (!c) return;
-  const { s: st, part } = c;
-  openAutoPlan({ layName: curDoc().name, partName: part.name, partL: part.w, partW: part.h, partArea: partAreaCm2(part), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
-    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft) });
+  const { s: st, part } = c, d = curDoc();
+  openAutoPlan({ layName: d.name, partName: part.name, partL: part.w, partW: part.h, partArea: partAreaCm2(part), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: d.lay.autoPlan,
+    onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
+    onApply: (set) => applyAutoPlan(d, set) });
+}
+
+/** An Auto plan row clicked: its sheet, grippers, gaps, ups and Rotate 0° go on the layout's live grid; one undo step. */
+function applyAutoPlan(d, set) {
+  if (curDoc() !== d) return;
+  pushLay(d, null, '', 'Auto plan');
+  Object.assign(d.lay.s, set);
+  state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
+  touch(); syncFields(); update();
+  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${set.cols} × ${set.rows} ups. Ctrl+Z takes it back`);
 }
 
 /** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */

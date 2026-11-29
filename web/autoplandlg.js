@@ -1,7 +1,8 @@
-// autoplandlg.js — the Auto plan dialog (TODO 364e1): ranges, the live count, Run in autoplan-worker.js, the top plans in a table
-// (read only). The search is autoplan.js (pure). The part name comes from a file, so it goes in as text, via h().
+// autoplandlg.js — the Auto plan dialog (TODO 364e1): ranges, the live count, Run in autoplan-worker.js, the top plans in a table;
+// a row clicked is applied to the layout (364e2). The search is autoplan.js (pure). The part name comes from a file, so it goes in as text, via h().
 import { h } from './dom.js';
 import { countCombos } from './autoplan.js';
+import { MAX_LINE, MAX_COUNT } from './layout.js';
 
 const WARN = 1e6;
 const MAX_CUTS = 500000;
@@ -14,6 +15,29 @@ const bad = (message) => { throw new RangeError(message); };
 export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   return { upsAcross: r(1, 10), upsAlong: r(1, 10), gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0), machineL: '', machineW: '', split: false, strips: '2', stripStep: '5' };
+}
+
+/** The fields a layout file holds, over the defaults: only the ones we know, of the right type (the file is not trusted). */
+export function autoPlanTyped(defaults, saved) {
+  if (typeof defaults !== 'object') return typeof saved === typeof defaults ? saved : defaults;
+  return Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k, autoPlanTyped(v, saved?.[k])]));
+}
+
+const tidy = (v) => Math.round(v * 1e6) / 1e6;                 // min + k × step: 8.299999999999999 is 8.3
+const upMm = (cm) => Math.ceil(cm * 1000 - 1e-6) / 100;        // cm → mm, up to 0.01: never below what the grid needs
+
+/** The layout settings a plan sets (layoutdoc.js keys, mm). RangeError when a layout cannot hold it. */
+export function planSettings(plan) {
+  const extra = (list) => list.map((e) => ({ after: e.after, mm: tidy(e.mm) }));
+  const [set, ...others] = plan.strips.map((s) => {
+    const grip = tidy(s.grip);
+    return { sheetW: upMm(s.w), sheetH: upMm(s.h), gripTop: grip, gripRight: grip, gripBottom: grip, gripLeft: grip, gapX: tidy(s.gapX), gapY: tidy(s.gapY),
+      fit: false, rows: s.rows, cols: s.cols, extraRows: extra(s.extraRows), extraCols: extra(s.extraCols), rotate: '0' };     // the search lays the part as it is
+  });
+  // shortcut: a layout holds one print sheet and one live grid, so strips that differ cannot go in; needs a strips model in the layout
+  if (others.some((o) => JSON.stringify(o) !== JSON.stringify(set))) bad('The strips of this plan need different print sheets or grids. A layout holds only one, so it was not applied.');
+  if (set.cols > MAX_LINE || set.rows > MAX_LINE || set.cols * set.rows > MAX_COUNT) bad(`Too many ups for a layout grid (${MAX_LINE} a line, ${MAX_COUNT} in all), so it was not applied.`);
+  return set;
 }
 
 /** The typed fields → autoplan.js's input and how many combinations it is. base: part and jumbo. RangeError with the reason. */
@@ -57,17 +81,20 @@ export function planCells(kind, plan) {
 
 const HEADS = ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', 'Wastage'];
 
-/** cfg: { layName, partName, partL, partW (mm), partArea (cm²), jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm) } */
+/**
+ * cfg: { layName, partName, partL, partW (mm), partArea (cm²), jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
+ * saved (the fields the layout holds), onTyped(fields), onApply(planSettings of the clicked row) }
+ */
 export function openAutoPlan(cfg) {
   if (document.querySelector('.autoplandlg')) return;
   const base = { partL: cfg.partL, partW: cfg.partW, partArea: cfg.partArea, jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW };
-  const typed = autoPlanDefaults(cfg);
+  const typed = autoPlanTyped(autoPlanDefaults(cfg), cfg.saved);
   const prevFocus = document.activeElement;
   let worker = null, ready = null, asked = false, last = null, frame = 0;
 
   const field = (testid, label, get, set) => {
     const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
-    input.addEventListener('input', () => { set(input.value); count(); });
+    input.addEventListener('input', () => { set(input.value); count(); cfg.onTyped(typed); });
     return input;
   };
   const rangeRows = RANGES.flatMap(([key, label]) => [h('span', null, label),
@@ -77,7 +104,9 @@ export function openAutoPlan(cfg) {
   const splitRow = h('div', { class: 'grid2', hidden: true },
     h('label', { class: 'field' }, 'Strips per side (max 4)', one('strips', 'Strips per side')),
     h('label', { class: 'field' }, 'Strip step, cm', one('stripStep', 'Strip step, cm')));
-  split.addEventListener('change', () => { typed.split = split.checked; splitRow.hidden = !split.checked; count(); });
+  split.checked = typed.split;
+  splitRow.hidden = !typed.split;
+  split.addEventListener('change', () => { typed.split = split.checked; splitRow.hidden = !split.checked; count(); cfg.onTyped(typed); });
 
   const jumbo = [cfg.jumboL > 0 && cfg.jumboW > 0 && `sheet ${n(cfg.jumboL)} × ${n(cfg.jumboW)} cm`, cfg.rollW > 0 && `roll ${n(cfg.rollW)} cm`].filter(Boolean).join(' · ');
   const left = h('div', { class: 'pd-left' },
@@ -134,11 +163,22 @@ export function openAutoPlan(cfg) {
     bar.firstChild.style.width = pct + '%';
     bar.setAttribute('aria-valuenow', String(pct));
     if (worker) status.textContent = `Searching… ${pct} %`;
-    const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan) => h('tr', { 'data-kind': kind }, planCells(kind, plan).map((cell) => h('td', null, cell.map((t) => h('div', null, t)))))));
+    // the first cell is a button for the keyboard; its click reaches the row's
+    const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan) => h('tr', { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(plan) },
+      planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : h('button', { class: 'btn sm', type: 'button', disabled: !!worker }, t))))))));
     body.replaceChildren(...rows);
     table.hidden = !rows.length;
     none.hidden = !!rows.length;
     none.textContent = worker ? 'Searching…' : 'No plan found.';
+  }
+
+  /** A row clicked. Not while the search runs: the rows change under the pointer. */
+  function apply(plan) {
+    if (worker) return;
+    let set;
+    try { set = planSettings(plan); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
+    close();
+    cfg.onApply(set);
   }
 
   /** The search is over: finished, stopped or failed. What was last posted stays in the table. */

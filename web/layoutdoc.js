@@ -541,6 +541,7 @@ function metaEntities(lay, blockOf, ids, ob = []) {
     placed: lay.placed.filter((p) => ids.includes(p.partId)),
     ...(lay.grids && Object.keys(lay.grids).length ? { grids: lay.grids } : {}),       // applied grids (apply.js bakeGrid): the settings and slots of each placement's gid
     ...(ob.some((o) => o) ? { ob, obCount: ob.length } : {}),       // the group / lock of each baked object, in entity order (a plain entity carries neither)
+    ...(lay.autoPlan ? { autoPlan: lay.autoPlan } : {}),           // the Auto plan dialog's fields (not in s: Undo leaves them)
   };
   const b = enc(meta), out = [];
   for (let i = 0; i < b.length; i += CHUNK) out.push(dxfText(0, 0, 1, b.slice(i, i + CHUNK), { layer: '0' }));
@@ -668,6 +669,7 @@ function layoutFromMeta(raw, name) {
       ...(typeof p.cid === 'string' && p.cid ? { cid: p.cid } : {}), ...(typeof p.ct === 'string' && p.ct ? { ct: p.ct } : {}),   // cid: a part that has a contour; ct: the contour of the part with that cid (layoutcontour.js)
       ...(typeof p.gid === 'string' && p.gid ? { gid: p.gid } : {}) }));        // gid: the applied grid the copy belongs to
   lay.grids = cleanGrids(m.grids, lay);
+  if (m.autoPlan && typeof m.autoPlan === 'object') lay.autoPlan = m.autoPlan;     // cleaned where it is read (autoplandlg.js autoPlanTyped)
   if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) lay.s.gridPart = null;
   for (const pm of parts) if (pm.obj === true && lay.parts[pm.id]) {
     const part = lay.parts[pm.id]; part.obj = true;       // an object kept as a block brings its layer colour back too
