@@ -8,7 +8,7 @@ import { readDxf } from './web/drawing.js';
 import { docImages } from './web/pictures.js';
 
 // Exercise the private app function without loading its DOM or changing app exports.
-const source = readFileSync(new URL('./web/app.js', import.meta.url), 'utf8').match(/^async function autosaveNow\(\) \{\r?\n[\s\S]*?^\}/m)?.[0];
+const source = readFileSync(new URL('./web/autosave.js', import.meta.url), 'utf8').match(/^(?:export )?(async function autosaveNow\(\) \{\r?\n[\s\S]*?^\})/m)?.[1];
 assert.ok(source, 'autosaveNow exists');
 for (const kind of ['drawing', 'layout']) {
   const page = { name: kind, dirty: true, raw: { entities: [], blocks: {}, layers: {} }, ...(kind === 'layout' ? { lay: {} } : {}) };
