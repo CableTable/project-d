@@ -237,6 +237,14 @@ export function planPdf(src, opts) {
   } else geos = [{ w: W, h: H }];
   const pages = [];
   for (const g of groups) for (const geo of geos) pages.push({ n: pages.length + 1, w: geo.w, h: geo.h, layer: g.index == null ? null : g.name, tile: geo.tile || null, scale: geo.scale ? geo.scale.s : null, _g: g, _geo: geo });
+  if (src.jumbo) {                                                   // the Jumbo view page, after the print sheet's: on that option's paper (A4 for a sheet-size print), turned for the bigger picture
+    const paper = { tile: o.tilePaper, check: o.checkPaper, custom: o.customPaper }[o.page];
+    const [a, b] = PAPERS[paper] || PAPERS.A4;
+    const m = o.page === 'sheet' ? STANDARD_MARGINS.check : marginsOf({ ...o, page: o.page === 'tile' ? 'tile' : 'check' });
+    const x = jumboFit(src.jumbo, a, b, m), y = jumboFit(src.jumbo, b, a, m), best = y.s > x.s * 1.0001 ? y : x;
+    if (!(best.s > 0)) throw new RangeError('Margins leave no printable area. Reduce the margins.');
+    pages.push({ n: pages.length + 1, w: best.w, h: best.h, layer: null, tile: null, scale: null, jumbo: best });
+  }
   pages.forEach((p) => { p.of = pages.length; });
 
   // the box of everything shown, in sheet mm: the marks go round it
@@ -247,7 +255,7 @@ export function planPdf(src, opts) {
   }
   const plan = {
     options: o, pages, count: pages.length, box,
-    build: (i) => drawPage(src, o, plan, pages[i], box),
+    build: (i) => (pages[i].jumbo ? drawJumbo(src.jumbo, pages[i]) : drawPage(src, o, plan, pages[i], box)),
     bytes: () => writePdf(pages.map((_, i) => plan.build(i)), { title: src.name || 'Project D', subject: o.page === 'check' || o.page === 'custom' ? 'Scale ' + scaleText(pages[0].scale) : 'Scale 1 : 1' }),
   };
   return plan;
@@ -512,6 +520,41 @@ export function planPagesPdf(src) {
     return page;
   };
   return { pages, outside, build, bytes: () => writePdf(pages.map((_, i) => build(i)), { title: src.name || 'Project D', subject: 'Scale 1 : 1' }) };
+}
+
+/** Where the jumbo (printsize.js jumboView, cm) goes on a page pw × ph: s = page mm per cm, ox / oy its bottom-left. The text lines sit above, the cm labels above and left. */
+function jumboFit(v, pw, ph, mg) {
+  const top = v.text.length * 6 + 6, left = 6;
+  const aw = pw - mg.left - mg.right - left, ah = ph - mg.top - mg.bottom - top;
+  const s = Math.min(aw / v.L, ah / v.W);
+  return { w: pw, h: ph, mg, s, ox: mg.left + left + (aw - v.L * s) / 2, oy: mg.bottom + (ah - v.W * s) / 2 };
+}
+
+/** The Jumbo view page: wastage grey, the cut pieces white, each print sheet outlined with its parts. */
+function drawJumbo(v, p) {
+  const { mg, s, ox, oy } = p.jumbo, page = new Page(p.w, p.h), I = [1, 0, 0, 1, 0, 0];
+  const M = [s, 0, 0, -s, ox, oy + v.W * s];                         // jumbo cm, y down → page mm
+  const rect = (x, y, w, h) => page.rect(ox + x * s, oy + (v.W - y - h) * s, w * s, h * s);
+  page.dash([]); page.lineWidth(0.2); page.strokeColor(BLACK);
+  page.fillColor([0.85, 0.85, 0.85]); rect(0, 0, v.L, v.W); page.fill();
+  if (v.count) { page.fillColor(WHITE); rect(0, 0, v.nL * v.step[0], v.nW * v.step[1]); page.fill(); }
+  v.at.forEach(([x, y], i) => {
+    rect(x, y, ...v.step); page.strokeColor([0.65, 0.65, 0.65]); page.stroke();
+    page.strokeColor(BLACK); rect(x, y, ...v.size); page.stroke();
+    if (i >= v.partSheets) return;
+    for (const poly of v.parts) {
+      poly.forEach(([u, w], k) => { const q = mapply(M, x + u, y + w); if (k) page.lineTo(q[0], q[1]); else page.moveTo(q[0], q[1]); });
+      page.close();
+    }
+    if (v.parts.length) page.stroke();
+  });
+  rect(0, 0, v.L, v.W); page.stroke();
+  page.fillColor(BLACK);
+  v.text.forEach((line, i) => textAt(page, I, line, mg.left, p.h - mg.top - 4 - i * 6, 4));
+  const cm = (n) => `${Number(n.toFixed(2))} cm`, high = textWidthEm(winAnsi(cm(v.W))) * 3.5;
+  textAt(page, I, cm(v.L), ox + v.L * s / 2, oy + v.W * s + 1.5, 3.5, 1);
+  page.text([0, 3.5, -3.5, 0, ox - 1.5, oy + (v.W * s - high) / 2], winAnsi(cm(v.W)));
+  return page;
 }
 
 function drawPage(src, o, plan, p, artBox) {

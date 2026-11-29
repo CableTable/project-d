@@ -45,6 +45,34 @@ export function sheetPlans({ jumboL, jumboW, needW, needH, perSheet, partArea })
   }), (a, b) => b.parts - a.parts || a.waste - b.waste);
 }
 
+// shortcut: past these the view draws only the cut area (counts and shading stay right); raise them if a bigger jumbo has to show every sheet
+const DRAW_SHEETS = 400, DRAW_PARTS = 20000;
+
+/**
+ * The Jumbo view: the current print sheet (sheetW × sheetH mm) cut from the jumbo sheet or roll, in cm, 0,0 at the jumbo's top left, y down;
+ * its L (a roll's length) runs along x. Counts are sheetPlans' / rollPlans' with need = the sheet itself. parts: polygons in sheet mm, y up.
+ * → { L, W, nL, nW, count, step: [x, y] of one cut piece, size: [w, h] of the sheet in it, at: [[x, y]], parts, partSheets, text: [lines] }
+ */
+export function jumboView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSheet, partArea, parts = [] }) {
+  const roll = kind === 'roll', w = sheetW / 10, h = sheetH / 10;
+  const p = (roll ? rollPlans : sheetPlans)({ jumboL, jumboW, rollW, needW: w, needH: h, perSheet, partArea }).find((q) => q.best);
+  const L = !roll ? jumboL : rollLen > 0 ? rollLen : p ? p.along : rollW, W = roll ? rollW : jumboW;
+  const nL = !p ? 0 : roll ? Math.floor(L / p.along + 1e-6) : p.nL, nW = !p ? 0 : roll ? p.n : p.nW, count = nL * nW;
+  if (!count) return { L, W, nL: 0, nW: 0, count: 0, step: [0, 0], size: [0, 0], at: [], parts: [], partSheets: 0, text: ['Print sheet does not fit the jumbo'] };
+  // the sheet's own width runs down the jumbo (y): a turned plan on a jumbo sheet, an as-is one on a roll
+  const quarter = roll ? !p.turned : p.turned;
+  const step = [roll ? p.along : p.turned ? p.h : p.w, p.turned === roll ? p.h : p.w];
+  const text = [`${count} sheets (${nL} × ${nW}) · Part use ${p.partPct.toFixed(1)} % · wastage ${Math.round(roll ? p.unused * L : p.waste)} cm²`];
+  if (roll && !(rollLen > 0)) text.push('Type a roll length for the whole roll');
+  return {
+    L, W, nL, nW, count, step, size: quarter ? [h, w] : [w, h],
+    at: Array.from({ length: Math.min(count, DRAW_SHEETS) }, (_, i) => [(i % nL) * step[0], Math.floor(i / nL) * step[1]]),
+    parts: parts.map((poly) => poly.map(([x, y]) => (quarter ? [y / 10, x / 10] : [x / 10, h - y / 10]))),
+    partSheets: parts.length ? Math.floor(DRAW_PARTS / parts.length) : 0,
+    text,
+  };
+}
+
 /**
  * Print sheets from a jumbo roll, as is and turned: the side across the roll is a division of its width, the side along it is
  * rounded up to 0.5 cm. n = sheets across; unusedPct = % of the roll width left over; parts = per one sheet length of roll.

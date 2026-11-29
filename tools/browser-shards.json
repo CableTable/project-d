@@ -158,6 +158,7 @@
   "TODO 364b1: a part pasted on an empty layout becomes the grid": 0.52,
   "TODO 364b1: the panel on a Layout tab is 30% of the window and resizes up to 50%; a drawing tab keeps 290 and 520": 0.35,
   "TODO 364b2: the Sheet size box suggests print sheets from the jumbo and roll; a click sets the sheet size, one Undo; roll length gives cm2": 2.5,
+  "TODO 364c1: the Jumbo view switch draws the print sheets on the jumbo, read only; Sheet | Roll; the PDF tick adds a Jumbo view page": 2.35,
   "Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts": 1.85,
   "dark theme changes the body background": 0.18,
   "prefers-color-scheme: dark is followed": 0.1,

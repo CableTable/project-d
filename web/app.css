@@ -373,6 +373,18 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .sizeplans[hidden] { display: none; }
 .sizeplan { gap: 2px; align-items: flex-start; }
 .sizeplan .big { font-size: 18px; font-weight: 500; }
+.jv-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.jv-row button[aria-pressed=true] { background: var(--accent); color: var(--accentink); border-color: var(--accent); }
+.jumboview { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--canvas); color: var(--text); }
+.jv-text { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px; text-align: center; }
+.jv-draw { flex: 1; min-height: 0; position: relative; }
+.canvas .jv-draw svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.jv-draw :is(rect, polygon) { fill: none; stroke: var(--partline); stroke-width: 1; }
+.jv-draw .jv-waste { fill: var(--muted); fill-opacity: .35; }
+.jv-draw .jv-cut { fill: var(--sheet); stroke: none; }
+.jv-draw .jv-piece { stroke: var(--sheetline); stroke-dasharray: 4 3; }
+.jv-draw .jv-part { stroke-width: .7; }
+.jv-label { fill: var(--text); font: 13px var(--mono); }
 .size-strip { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .size-strip[hidden] { display: none; }
 .size-strip .field { flex: 1 1 40px; min-width: 0; gap: 1px; font-size: 10.5px; }

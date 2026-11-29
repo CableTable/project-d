@@ -11600,6 +11600,103 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 364c1: the Jumbo view switch draws the print sheets on the jumbo, read only; Sheet | Roll; the PDF tick adds a Jumbo view page', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'jumbo-view.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'jumbo-view.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), sw = t('jumbo-view-switch'), view = t('jumbo-view');
+    const says = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-testid=jumbo-view-text]')?.textContent ?? ''), re.source, { timeout: 10000 });
+    const sheets = () => view.locator('.jv-sheet').count();
+    const count = async () => Number(await t('count').textContent());
+    const blur = () => page.evaluate(() => document.activeElement?.blur());
+    assert.equal(await sw.isDisabled(), true);
+    assert.equal(await sw.evaluate((e) => e.parentElement.title), 'Set a jumbo and add a part');
+    assert.equal(await view.isVisible(), false, 'off on open');
+    await blur(); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    await field('jumboL').fill('123'); await field('jumboW').fill('42');
+    await field('sheetW').fill('410'); await field('sheetH').fill('140');
+    assert.equal(await sw.isDisabled(), false);
+    assert.equal(await t('jumbo-view-pick').isVisible(), false, 'one jumbo: no pick');
+    await sw.check(); await view.waitFor();
+    await says(/^9 sheets \(3 × 3\) · Part use .* % · wastage 0 cm²$/);
+    assert.equal(await sheets(), 9);
+    assert.equal(await view.locator('.jv-part').count(), 9 * await count());
+    assert.deepEqual([await t('jumbo-view-l').textContent(), await t('jumbo-view-w').textContent()], ['123 cm', '42 cm']);
+    // read only: select all and Delete reach nothing, and neither does a click or a paste
+    const before = await count();
+    await blur(); await page.keyboard.press('Control+a'); await page.keyboard.press('Delete'); await page.keyboard.press('Control+v');
+    await view.click({ position: { x: 200, y: 200 } });
+    await sw.uncheck();
+    assert.equal(await view.isVisible(), false);
+    assert.equal(await count(), before);
+    assert.equal(await page.locator('[data-testid=count]').isVisible(), true);
+    await sw.check();
+
+    // both set: Sheet | Roll
+    await field('rollW').fill('100');
+    await t('jumbo-view-pick').waitFor();
+    assert.equal(await t('jumbo-view-sheet').getAttribute('aria-pressed'), 'true');
+    await t('jumbo-view-roll').click();
+    await says(/Type a roll length for the whole roll/);
+    await field('rollLen').fill('500');
+    await says(/^\d+ sheets \(\d+ × \d+\) · Part use [^T]*cm²$/);
+    await page.screenshot({ path: `${shotDir}/todo364c1-roll-light.png` });          // the roll's end that holds no whole sheet is shaded
+    await field('rollLen').fill('0');
+    await says(/Type a roll length/);
+    await t('jumbo-view-sheet').click();
+    await says(/^9 sheets/);
+
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.waitForTimeout(200);
+      await t('ptab-step').click(); await sw.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shotDir}/todo364c1-view-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+
+    await field('jumboL').fill('20'); await field('jumboW').fill('20');
+    await says(/^Print sheet does not fit the jumbo$/);
+    assert.equal(await sheets(), 0);
+    await field('jumboL').fill('123'); await field('jumboW').fill('42');
+    await says(/^9 sheets/);
+
+    // the PDF: the tick is off, and adds one page after the print sheet page
+    const dlg = t('pdf-dialog'), label = t('pdf-preview-label'), pages = async () => Number((await label.textContent()).match(/page \d+ of (\d+)/)[1]);
+    await t('pdf-open').click(); await dlg.waitFor();
+    await t('pdf-tab-one').click(); await t('pdf-page-sheet').check();
+    assert.equal(await t('pdf-jumbo-page').isChecked(), false);
+    const plain = await pages();
+    await t('pdf-jumbo-page').check();
+    assert.equal(await pages(), plain + 1);
+    await t('pdf-pagebtn').last().click();
+    assert.match(await label.textContent(), new RegExp(`page ${plain + 1} of ${plain + 1} · Jumbo view`));
+    await page.screenshot({ path: `${shotDir}/todo364c1-pdf-light.png` });
+    const saved = page.waitForEvent('download');
+    await t('pdf-go').click();
+    const bytes = readFileSync(await (await saved).path()).toString('latin1');
+    assert.equal(bytes.match(/\/Type\s*\/Page\b/g).length, plain + 1);
+    if (await dlg.isVisible()) await t('pdf-close').click();
+
+    // no jumbo, or a drawing tab: no tick
+    await field('jumboL').fill('0'); await field('rollW').fill('0');
+    await view.waitFor({ state: 'hidden' });
+    assert.equal(await sw.isDisabled(), true);
+    await t('pdf-open').click(); await dlg.waitFor();
+    assert.equal(await t('pdf-jumbo-page').count(), 0);
+    await t('pdf-close').click();
+    await page.locator('.dtab .tname', { hasText: 'jumbo-view.dxf' }).click();
+    await t('pdf-open').click(); await dlg.waitFor();
+    assert.equal(await t('pdf-jumbo-page').count(), 0);
+    await t('pdf-close').click();
+    await closeTabs(/./);
+  });
+
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
     await freshLayoutWithPlate();
     await partTab(); await t('px').fill('200'); await t('px').press('Enter'); await partTab(); await t('py').fill('300'); await t('py').press('Enter');

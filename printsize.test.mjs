@@ -2,7 +2,8 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCm, fitDivision, roundUpHalf, sheetPlans, rollPlans } from './web/printsize.js';
+import { needCm, fitDivision, roundUpHalf, sheetPlans, rollPlans, jumboView } from './web/printsize.js';
+import { planPdf } from './web/pdf-export.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
 const AREA = 21.5 * 2.476;       // the part, cm²
@@ -52,6 +53,46 @@ test('sheet: both turns; the best has most parts per jumbo, then least waste', (
   const plans = sheetPlans({ jumboL: 100, jumboW: 60, needW: 25, needH: 15, perSheet: 2, partArea: 100 });
   assert.deepEqual(plans.map((p) => [p.turned, p.w, p.h, p.sheets, p.parts, p.best]), [[false, 25, 15, 16, 32, true], [true, 30, 16.66, 12, 24, false]]);
   assert.equal(sheetPlans({ jumboL: 50, jumboW: 50, needW: 20, needH: 20, perSheet: 1, partArea: 1 }).length, 1, 'a square: one suggestion');
+});
+
+test('jumbo view: counts from the current sheet, the better turn, parts turned with it', () => {
+  const part = [[[0, 0], [100, 0], [100, 60], [0, 60]]];              // sheet mm, y up, at the sheet's bottom left
+  const v = jumboView({ kind: 'sheet', jumboL: 123, jumboW: 42, sheetW: 410, sheetH: 140, perSheet: 6, partArea: 60, parts: part });
+  assert.deepEqual([v.L, v.W, v.nL, v.nW, v.count, v.step, v.size], [123, 42, 3, 3, 9, [41, 14], [41, 14]]);
+  assert.deepEqual(v.text, ['9 sheets (3 × 3) · Part use 62.7 % · wastage 0 cm²']);
+  assert.equal(v.at.length, 9); assert.deepEqual(v.at[4], [41, 14]);
+  assert.deepEqual(v.parts[0], [[0, 14], [10, 14], [10, 8], [0, 8]], 'y goes down');
+  const t = jumboView({ kind: 'sheet', jumboL: 42, jumboW: 123, sheetW: 410, sheetH: 140, perSheet: 6, partArea: 60, parts: part });
+  assert.deepEqual([t.nL, t.nW, t.step, t.size], [3, 3, [14, 41], [14, 41]]);
+  assert.deepEqual(t.parts[0], [[0, 0], [0, 10], [6, 10], [6, 0]], 'a quarter turn, not a mirror');
+});
+
+test('jumbo view: a roll shows one sheet repeat until Roll length is typed; too big says so', () => {
+  const o = { kind: 'roll', rollW: 100, sheetW: 315, sheetH: 125, perSheet: 6, partArea: 60 };
+  const one = jumboView(o);
+  assert.deepEqual([one.L, one.W, one.nL, one.nW, one.step, one.size], [31.5, 100, 1, 8, [31.5, 12.5], [31.5, 12.5]]);
+  assert.equal(one.text[1], 'Type a roll length for the whole roll');
+  const long = jumboView({ ...o, rollLen: 100 });
+  assert.deepEqual([long.L, long.nL, long.nW, long.count, long.text.length], [100, 3, 8, 24, 1]);
+  assert.match(long.text[0], /^24 sheets \(3 × 8\) · .* wastage 0 cm²$/);
+  for (const big of [jumboView({ ...o, rollW: 10 }), jumboView({ ...o, rollLen: 5 }), jumboView({ kind: 'sheet', jumboL: 20, jumboW: 20, sheetW: 315, sheetH: 125, perSheet: 6, partArea: 60 })]) {
+    assert.deepEqual([big.count, big.at, big.text], [0, [], ['Print sheet does not fit the jumbo']]);
+  }
+  const many = jumboView({ ...o, rollLen: 100000 });
+  assert.deepEqual([many.count > 400, many.at.length], [true, 400], 'a long roll: counted whole, 400 sheets drawn');
+});
+
+test('jumbo view page: one page after the print sheet page, on the chosen paper (A4 for a sheet-size print)', () => {
+  const jumbo = jumboView({ kind: 'sheet', jumboL: 123, jumboW: 42, sheetW: 410, sheetH: 140, perSheet: 6, partArea: 60 });
+  const fl = { items: [], layers: [], mats: [] }, src = { fl, factor: 1, sheetW: 410, sheetH: 140, name: 'x' };
+  assert.equal(planPdf(src, { page: 'sheet' }).count, 1);
+  const plan = planPdf({ ...src, jumbo }, { page: 'sheet' });
+  assert.deepEqual(plan.pages.map((p) => [p.n, p.of, p.w, p.h, !!p.jumbo]), [[1, 2, 410, 140, false], [2, 2, 297, 210, true]]);
+  const drawn = plan.build(1).cmds.filter((c) => c[0] === 'T').map((c) => c[2]);
+  assert.equal(drawn.length, 3, 'the counts line and the two cm labels');
+  assert.match(drawn[0], /^9 sheets/); assert.deepEqual(drawn.slice(1), ['123 cm', '42 cm']);
+  assert.deepEqual(planPdf({ ...src, jumbo }, { page: 'check', checkPaper: 'A3' }).pages.map((p) => [p.w, p.h, !!p.jumbo]).at(-1), [420, 297, true]);
+  assert.ok(plan.bytes().length > 500);
 });
 
 test('roll: division across, length up to 0.5 cm, unused width %, parts per sheet length', () => {

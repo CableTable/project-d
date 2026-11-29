@@ -13,7 +13,7 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf } from './layout.js';
-import { needCm, sheetPlans, rollPlans } from './printsize.js';
+import { needCm, sheetPlans, rollPlans, jumboView } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -1111,7 +1111,7 @@ function applyKind() {
   const d = curDoc(), lay = !!(d && d.lay), lib = state.panel === 'library';
   ui.canvas.classList.toggle('part', !lay);
   renderWorkArea();
-  for (const sec of [ui.partsSec, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
+  for (const sec of [ui.partsSec, ui.jumboRow, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
   ui.sizeStrip.hidden = !lay;
   ui.libSec.hidden = !lib;
   if (state.ptab === 'library' && !lib) state.ptab = 'drawing';
@@ -2168,7 +2168,7 @@ function buildCanvas() {
   });
   ui.textArea.addEventListener('blur', () => { if (state.text.ed) textCommit(); });
   ui.canvas = h('div', { class: 'canvas', 'data-testid': 'canvas' }, ui.svg, ui.gridDisplay, ui.dcanvas, ui.ovlWrap, ui.tip, ui.measTag,ui.textHint, ui.textEd, ui.rubber, ui.dropHint, ui.picker, ui.bgPicker, ui.rulerTop, ui.rulerLeft, ui.rulerCorner, ui.guideTip, ui.contourPanel = buildContourPanel(), ui.balPic, ui.balSheets,
-    h('div', { class: 'canvas-notices' }, ui.cmdUI.fade, ui.gripHint, ui.matchHint, ui.hintPill), ui.cmdUI.drawer, ui.cmdUI.bar,
+    h('div', { class: 'canvas-notices' }, ui.cmdUI.fade, ui.gripHint, ui.matchHint, ui.hintPill), ui.cmdUI.drawer, ui.cmdUI.bar, buildJumboView(),
     h('div', { class: 'zoombox', onmousedown: (e) => { if (state.text.ed) e.preventDefault(); } },       // zoom buttons keep the focus in an open edit box
       h('button', { class: 'tog', type: 'button', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, domIcon('minus', 12)),
       zoomLevel,
@@ -2224,17 +2224,83 @@ function buildSizeSection() {
       numField('Roll length', 'rollLen', { unit: 'cm', undo: 'Roll length', cap: () => MAX_SHEET })));
 }
 
-function renderSizes() {
+/** A grid part and a jumbo (sheet, roll or both) on the open Layout tab: what the Sheet size box and the Jumbo view need, or null. */
+function jumboCheck() {
   const lay = curLay(), s = lay?.s;
   const part = s?.gridPart && lay.parts[s.gridPart];
   const sheet = !!(s && s.jumboL > 0 && s.jumboW > 0), roll = !!(s && s.rollW > 0);
-  const on = !!(part && layout && (sheet || roll));
+  return part && layout && (sheet || roll) ? { s, part, sheet, roll } : null;
+}
+
+/** The Jumbo view of the open Layout tab (printsize.js jumboView), or null. Sheet and roll both set: the tab's Sheet | Roll pick. */
+function jumboData() {
+  const c = jumboCheck();
+  if (!c) return null;
+  const { s: st, part } = c, poly = outlineOf(part).poly;
+  const parts = placedNow.filter((p) => p.src === 'grid').map((p) => {
+    const th = p.rot * Math.PI / 180, co = Math.cos(th), si = Math.sin(th);
+    return poly.map(([u, v]) => [p.x + co * u - si * v, p.y + si * u + co * v]);
+  });
+  return jumboView({ kind: c.sheet && c.roll ? curDoc().jumboKind || 'sheet' : c.sheet ? 'sheet' : 'roll', jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW, rollLen: st.rollLen,
+    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts });
+}
+
+const jumboShown = () => !!ui.jumboBox && !ui.jumboBox.hidden;
+
+/** The panel switch and the drawing over the canvas, read only. View state on the tab: never saved, off on open. */
+function renderJumboView() {
+  const d = curDoc(), c = jumboCheck();
+  if (d && !c) d.jumboOn = false;
+  const on = !!(c && d.jumboOn);
+  ui.jumboSwitch.checked = on;
+  ui.jumboSwitch.disabled = !c;
+  ui.jumboSwitch.parentElement.title = c ? '' : 'Set a jumbo and add a part';
+  ui.jumboPick.hidden = !(c && c.sheet && c.roll);
+  for (const b of ui.jumboPick.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === (d?.jumboKind || 'sheet')));
+  ui.jumboBox.hidden = !on;
+  if (!on) return;
+  const v = jumboData(), { width, height } = ui.jumboDraw.getBoundingClientRect();
+  ui.jumboText.replaceChildren(...v.text.map((t) => h('span', null, t)));
+  const pad = 40, k = Math.min((width - 2 * pad) / v.L, (height - 2 * pad) / v.W);
+  if (!(k > 0)) { ui.jumboDraw.replaceChildren(); return; }
+  const x0 = (width - v.L * k) / 2, y0 = (height - v.W * k) / 2, cm = (n) => `${Number(n.toFixed(2))} cm`;
+  const rect = (cls, [x, y], [w, ht]) => s('rect', { class: cls, x: x0 + x * k, y: y0 + y * k, width: w * k, height: ht * k });
+  const sheets = v.at.map(([x, y], i) => s('g', { class: 'jv-one' }, rect('jv-piece', [x, y], v.step), rect('jv-sheet', [x, y], v.size),
+    i < v.partSheets && v.parts.map((poly) => s('polygon', { class: 'jv-part', points: poly.map(([u, w]) => `${x0 + (x + u) * k},${y0 + (y + w) * k}`).join(' ') }))));
+  const side = x0 - 12, mid = y0 + v.W * k / 2;
+  ui.jumboDraw.replaceChildren(s('svg', { role: 'img', 'aria-label': `Jumbo ${cm(v.L)} by ${cm(v.W)}. ${v.text.join('. ')}` },
+    rect('jv-waste', [0, 0], [v.L, v.W]), v.count > 0 && rect('jv-cut', [0, 0], [v.nL * v.step[0], v.nW * v.step[1]]), sheets, rect('jv-edge', [0, 0], [v.L, v.W]),
+    s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-l', x: x0 + v.L * k / 2, y: y0 - 8, 'text-anchor': 'middle' }, cm(v.L)),
+    s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-w', x: side, y: mid, 'text-anchor': 'middle', transform: `rotate(-90 ${side} ${mid})` }, cm(v.W))));
+}
+
+function buildJumboView() {
+  ui.jumboText = h('div', { class: 'jv-text', 'data-testid': 'jumbo-view-text' });
+  ui.jumboDraw = h('div', { class: 'jv-draw' });
+  ui.jumboBox = h('div', { class: 'jumboview', 'data-testid': 'jumbo-view', hidden: true }, ui.jumboText, ui.jumboDraw);
+  // read only: the canvas under it must not see the mouse
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'click', 'dblclick', 'wheel', 'contextmenu']) ui.jumboBox.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'wheel' || type === 'contextmenu') e.preventDefault(); }, { passive: false });
+  new ResizeObserver(() => { if (jumboShown()) renderJumboView(); }).observe(ui.jumboDraw);
+  return ui.jumboBox;
+}
+
+function buildJumboSwitch() {
+  ui.jumboSwitch = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'jumbo-view-switch', 'aria-label': 'Jumbo view' });
+  ui.jumboSwitch.addEventListener('change', () => { const d = curDoc(); if (!d?.lay) return; d.jumboOn = ui.jumboSwitch.checked; renderJumboView(); });
+  ui.jumboPick = h('div', { class: 'btnrow', role: 'group', 'aria-label': 'Jumbo to show', 'data-testid': 'jumbo-view-pick' },
+    ...[['sheet', 'Sheet'], ['roll', 'Roll']].map(([kind, text]) => h('button', { class: 'btn sm', type: 'button', 'data-kind': kind, 'data-testid': 'jumbo-view-' + kind, onclick: () => { curDoc().jumboKind = kind; renderJumboView(); } }, text)));
+  return ui.jumboRow = h('div', { class: 'jv-row' }, h('label', { class: 'row swrow' }, h('span', null, 'Jumbo view'), ui.jumboSwitch), ui.jumboPick);
+}
+
+function renderSizes() {
+  const c = jumboCheck(), on = !!c;
   ui.sizeMsg.hidden = on;
   ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
   ui.sizeNeed.hidden = !on;
-  ui.sizeSheet.hidden = !on || !sheet;
-  ui.sizeRoll.hidden = !on || !roll;
+  ui.sizeSheet.hidden = !on || !c.sheet;
+  ui.sizeRoll.hidden = !on || !c.roll;
   if (!on) return;
+  const { s, part, sheet, roll } = c;
   const L = layout, needW = needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols), needH = needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
   const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: L.cols && L.rows ? L.count : 1, partArea: partAreaCm2(part) };
   const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
@@ -2359,7 +2425,7 @@ function buildPanel() {
   ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.gapSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
-  ui.dockerPanes.step.append(buildJumboSection(), ui.stepSec, buildSizeSection(), ui.stepFoot);
+  ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, buildSizeSection(), ui.stepFoot);
   ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
@@ -3899,6 +3965,7 @@ function renderStep() {
   ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
   renderSizes();
+  renderJumboView();
 }
 
 function renderPartsList() {
@@ -4218,7 +4285,7 @@ async function savePdfPages() {
 }
 async function exportPdf() {
   const d = curDoc(), s = exportSource(), pics = s?.fl.items.some((it) => it.k === 'i') ? await pdfPictures(s) : new Map();         // no await without pictures
-  openExport({ source: (selectionOnly, cut) => { const src = exportSource(selectionOnly, cut); return src && { ...src, titleBlock: d.titleBlock, pics }; }, sheet: () => ({ w: state.sheetW, h: state.sheetH }), readDrawing, note,
+  openExport({ source: (selectionOnly, cut) => { const src = exportSource(selectionOnly, cut); return src && { ...src, titleBlock: d.titleBlock, pics }; }, sheet: () => ({ w: state.sheetW, h: state.sheetH }), readDrawing, note, jumbo: jumboData,
     setTitleBlock: (value) => { d.titleBlock = value; d.dirty = true; renderTabs(); if (d.lay && curDoc() === d) update(); } });       // a layout's title block follows the typed fields and the switch
 }
 
@@ -6481,7 +6548,7 @@ function attachCanvasEvents() {
     if (state.snapPreview || (ownMark && e.button === 0)) paintOverlay();
     altPick = false;
     if (!e.altKey && selectionCycle) { selectionCycle = null; renderCommand(); }
-    if (e.button !== 0 || !e.altKey || !['select', 'step'].includes(state.tool) || state.setlen || state.match || state.colourTool || state.zwin || state.grip || state.mod || state.entityDrag || e.target.closest('.zoombox, .contourpanel, .preflightpanel, input, textarea, button')) return;
+    if (e.button !== 0 || !e.altKey || !['select', 'step'].includes(state.tool) || state.setlen || state.match || state.colourTool || state.zwin || state.grip || state.mod || state.entityDrag || e.target.closest('.zoombox, .jumboview, .contourpanel, .preflightpanel, input, textarea, button')) return;
     altPick = true;
     suppressAltUp = true;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -13027,6 +13094,8 @@ const FIELD_EDIT = { delete: 'forwardDelete', undo: 'undo', redo: 'redo', copy: 
 function editKey(e) {
   if (document.querySelector('[data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;       // a dialog's own handlers take every key, wherever focus is
   const inField = e.target?.closest?.('input, textarea, select');
+  // the Jumbo view is read only: no key reaches the layout under it (Ctrl+Z / Y / S and the like still do: panel edits redraw the view)
+  if (jumboShown() && !e.target?.closest?.('input:not([role=switch]), textarea, select') && !((e.ctrlKey || e.metaKey) && !['a', 'd', 'v', 'x'].includes(e.key.toLowerCase()))) return;
   if (['F3', 'F7', 'F8', 'F9', 'F12'].includes(e.key) && ((inField && e.target !== ui.cmd && e.target !== ui.dynamicPromptInput) || e.target?.isContentEditable)) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     const chipName = { F3: 'SNAP', F7: 'GRID', F8: 'ORTHO' }[e.key];
@@ -15008,7 +15077,7 @@ async function init() {
     editKey(e);
   });
   document.addEventListener('paste', (e) => {                       // Ctrl+V (TODO 111c): the system clipboard's picture, else the in-app objects; text fields, dialogs and the 3D / PDF dialogs keep their own paste
-    if (!ui.startScreen.hidden || e.target?.closest?.('input, textarea, select') || e.target?.isContentEditable || document.querySelector('.pop-back, .pdlg-back, dialog[open], [data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;
+    if (!ui.startScreen.hidden || jumboShown() || e.target?.closest?.('input, textarea, select') || e.target?.isContentEditable || document.querySelector('.pop-back, .pdlg-back, dialog[open], [data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;
     e.preventDefault();
     pasteFrom(imageOfPaste(e.clipboardData), e.clipboardData?.getData('text/plain') || '', false);
   });
