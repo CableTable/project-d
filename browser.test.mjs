@@ -11670,12 +11670,12 @@ try {
     const dlg = t('pdf-dialog'), label = t('pdf-preview-label'), pages = async () => Number((await label.textContent()).match(/page \d+ of (\d+)/)[1]);
     await t('pdf-open').click(); await dlg.waitFor();
     await t('pdf-tab-one').click(); await t('pdf-page-sheet').check();
-    assert.equal(await t('pdf-jumbo-page').isChecked(), false);
+    await page.waitForSelector('[data-testid=pdf-jumbo-page]:not(:checked)');
     const plain = await pages();
     await t('pdf-jumbo-page').check();
     assert.equal(await pages(), plain + 1);
     await t('pdf-pagebtn').last().click();
-    assert.match(await label.textContent(), new RegExp(`page ${plain + 1} of ${plain + 1} · Jumbo view`));
+    await label.filter({ hasText: `page ${plain + 1} of ${plain + 1} · Jumbo view` }).waitFor();
     await page.screenshot({ path: `${shotDir}/todo364c1-pdf-light.png` });
     const saved = page.waitForEvent('download');
     await t('pdf-go').click();
