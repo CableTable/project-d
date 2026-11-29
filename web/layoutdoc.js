@@ -560,7 +560,8 @@ export function shiftLayout(lay, dx, dy, grow = 0) {
 
 /**
  * The sheet that holds `picked` (placedAll entries: the selection), or every placed part when none: their outlines plus the
- * grippers, rounded up to whole mm, ending at the left and bottom gripper lines. → { w, h, dx, dy } (everything moves by dx, dy) or { error }.
+ * grippers, rounded up to whole mm, ending at the left and bottom gripper lines (a live grid sits where its Align puts it, under 1 mm off).
+ * → { w, h, dx, dy } (everything moves by dx, dy) or { error }.
  */
 export function autoFit(lay, picked = [], max = Infinity) {
   const L = gridOf(lay), all = placedAll(lay, L), list = picked.length ? picked : all.filter((p) => !lay.parts[p.partId].obj);
@@ -584,6 +585,8 @@ export function autoFit(lay, picked = [], max = Infinity) {
     const after = placedAll(next).filter((p) => p.src === 'grid');
     // under 1 mm: the room rounding up to whole mm adds
     if (after.length !== copies.length || after.some((p, i) => Math.abs(p.x - copies[i].x - dx) >= 1 || Math.abs(p.y - copies[i].y - dy) >= 1)) return { error: 'Auto fit: the grid would move; Apply it first' };
+    // everything else takes the grid's leftover too, so it keeps its place against the grid
+    return { w, h, dx: r6(after[0].x - copies[0].x), dy: r6(after[0].y - copies[0].y) };
   }
   return { w, h, dx, dy };
 }

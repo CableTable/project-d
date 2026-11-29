@@ -683,11 +683,16 @@ test('TODO 363 Auto fit: refusals leave a note and no size', () => {
 
 test('TODO 363 Auto fit: a live grid with Fit to sheet off stays where it is on screen', () => {
   for (const align of ['topleft', 'centre']) {
-    const lay = fitSheetLay({ gridPart: 'p', fit: false, rows: 2, cols: 3, align });
+    const lay = fitSheetLay({ gridPart: 'q', fit: false, rows: 2, cols: 3, align });
+    lay.parts.q = LD.makePart('q', 'Odd', plate(100.4, 60.4), 1);       // not whole mm: the rounded-up sheet leaves room the grid's Align moves into
+    const corner = LD.placedAll(lay)[3];       // a loose part right of the grid, level with its bottom row
+    if (align === 'topleft') lay.placed.push(placement1('p', corner.x + 400, corner.y));       // (a centred grid would move: refused)
     const before = LD.placedAll(lay), f = fitted(lay);
     assert.equal(f.error, undefined);
     LD.shiftLayout(lay, f.dx, f.dy, f.h - lay.s.sheetH); lay.s.sheetW = f.w; lay.s.sheetH = f.h;
-    LD.placedAll(lay).forEach((p, i) => { near(p.x, before[i].x + f.dx, 0.5); near(p.y, before[i].y + f.dy, 0.5); });
+    LD.placedAll(lay).forEach((p, i) => { near(p.x, before[i].x + f.dx, 1e-5); near(p.y, before[i].y + f.dy, 1e-5); });
+    const again = fitted(lay);       // a second Auto fit has nothing left to move
+    assert.deepEqual([again.w, again.h, Math.abs(again.dx), Math.abs(again.dy)], [f.w, f.h, 0, 0], align);
   }
 });
 

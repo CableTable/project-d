@@ -21108,20 +21108,26 @@ try {
     await layoutTab(); await frames();
     assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit');
     const was = await partsOnScreen(), bal = await balloonAt();
+    const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map(String));
     await autoFit();
+    await sized(W, H);
     assert.deepEqual(await sheetSize(), [String(W), String(H)]);
     await said(new RegExp(`Sheet ${W} × ${H} mm, fitted to the parts\\. Ctrl\\+Z takes it back$`));
     sameOnScreen(await partsOnScreen(), was, 'Auto fit');
     sameOnScreen([await balloonAt()], [bal], 'Auto fit (balloon)');
     assert.equal((await histLabels()).at(-1), 'Auto fit sheet');
     await shotBoth('s363-autofit', async () => { await frames(); });
-    await click(30, 155); assert.deepEqual((await box()).slice(0, 2), [10, 140], 'the plate ends at the left gripper line');       // not (60,170): the balloon's tip is there now
+    await click(30, 155); await partTab();
+    const xy = await (await page.waitForFunction((want) => { const v = ['px', 'py'].map((id) => Number(document.querySelector(`[data-testid=${id}]`)?.value)); return v.join() === want && v; }, '10,140')).jsonValue();
+    assert.deepEqual(xy, [10, 140]);
+    assert.deepEqual((await box()).slice(0, 2), [10, 140], 'the plate ends at the left gripper line');       // not (60,170): the balloon's tip is there now
     await click(310 + dw / 2, 20 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [310, 20], 'the dial ends at the bottom gripper line');
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
     await page.keyboard.press('Escape'); await frames();
     await click(400 + dw / 2, 300 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [400, 300], 'one Undo puts the positions back');
     await autoFit();
+    await sized(Math.ceil(dw + 25), Math.ceil(dh + 25));
     assert.deepEqual(await sheetSize(), [String(Math.ceil(dw + 25)), String(Math.ceil(dh + 25))], 'the selected dial only');
     await said(/fitted to the selection; 1 now is off the sheet \(drawn in orange\)\. Ctrl\+Z takes it back$/);
     const size = page.viewportSize();
@@ -21134,7 +21140,7 @@ try {
   });
 
   // Plate A is 100 × 60: (100,420), (700,360) here; a Dial at (400,300)
-  await step('TODO 362:every sheet resize path snaps to a part edge within 10 px: a gripper side puts the sheet edge or the gripper line on it (line or handle drag), click-then-click, a second layout tab; Alt skips', async () => {
+  await step('TODO 362: every sheet resize path snaps to a part edge within 10 px: a gripper side puts the sheet edge or the gripper line on it (line or handle drag), click-then-click, a second layout tab; Alt skips', async () => {
     await threeParts();
     const bad = [];
     // the pointer is left at `to` (+ dx screen px) with the drag held, the readout and note are read, Esc cancels
