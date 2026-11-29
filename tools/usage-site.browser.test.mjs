@@ -402,12 +402,18 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       assert.deepEqual(await page.locator('#agents h3').allTextContents(), ['Rook', 'Bishop', 'King']);
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
       const rook = page.locator('#agents .ud-card').filter({has: page.getByRole('heading', {name: 'Rook', exact: true})});
-      for (const [used, hours, hits] of [['3', 4, false], ['20', 14, true], ['0', 14, false], ['', 14, false]]) {      // a Claude account gets no forecast until its week has 12 h of data and some use
-        await page.evaluate(([used_pct, hours]) => {
+      for (const [used, hours, hits] of [['3', 4, false], ['20', 14, true], ['120', 14, 'past'], ['0', 14, false], ['', 14, false]]) {      // a Claude account gets no forecast until its week has 12 h of data and some use
+        const now = await page.evaluate(([used_pct, hours]) => {
           const now = Date.now();
           window.__emit('limits', {rows: window.__docs.limits.rows.map((r) => r.agent === 'Rook' ? {...r, used_pct, starts: new Date(now - hours * 3600e3).toISOString(), resets: new Date(now + (168 - hours) * 3600e3).toISOString(), as_of: new Date(now).toISOString()} : r)});
+          return now;
         }, [used, hours]);
-        if (hits) assert.equal(await rook.locator('[data-field=hit_at]').textContent(), 'hits 100% before reset');
+        if (hits === true) { // 20% in 14 h -> 100% at 70 h, 56 h from now; the IST clock is UTC + 5:30
+          const ist = new Date(now + 56 * 3600e3 + 5.5 * 3600e3);
+          const when = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ist.getUTCDay()] + ' ' + ist.toISOString().slice(11, 16);
+          assert.equal(await rook.locator('[data-field=hit_at]').textContent(), 'hits 100% ' + when);
+          assert.ok((await rook.locator('[data-field=hit_at]').getAttribute('title')).endsWith(when.slice(4)), 'the title keeps the full time');
+        } else if (hits) assert.equal(await rook.locator('[data-field=hit_at]').textContent(), 'hits 100% before reset'); // already past 100%
         else assert.match(await rook.textContent(), /too early to tell/);
       }
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
@@ -528,6 +534,13 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       await tagSelect.selectOption('bug');
       assert.deepEqual(await ticketIds(), ['T21']);
       await tagSelect.selectOption('');
+      // A "shipped (R ...)" row is closed and green, like merged.
+      await page.evaluate(() => window.__emit('tickets', { rows: [...window.__docs.tickets.rows, { id: 'T71', status: 'shipped (R 1.2)', title: 'Deployed', tags: [] }] }));
+      assert.deepEqual(await ticketIds(), ['T14', 'T21']);
+      await page.getByRole('button', { name: 'Closed', exact: true }).click();
+      assert.deepEqual(await ticketIds(), ['T17', 'T20', 'T71']);
+      assert.equal(await page.locator('.ticket[data-id=T71] .ud-chip').getAttribute('class'), 'ud-chip ok');
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
       await page.evaluate(() => window.__emit('tickets', window.__docs.tickets));
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
       assert.deepEqual(await page.locator('.ticket[data-id=T14] > *').allTextContents(), ['T14', '<img src=x onerror=alert(1)>', 'building']); // no note, size, tags or date
@@ -709,7 +722,9 @@ test('TODO 353a: status strip, account cards, Now / Next / Done today', async (t
       const foot = page.locator('#agents .ud-card').nth(1).locator('.ud-mrow.ud-muted'); // card footer: two columns, the cap left and the forecast right
       assert.deepEqual(await foot.locator('> span').allTextContents(), ['red tick = today’s cap 50%', '~96% at reset']);
       assert.ok((await foot.locator('> span').nth(1).boundingBox()).x > (await foot.locator('> span').nth(0).boundingBox()).x + 100);
-      assert.deepEqual(await page.locator('#agents .ud-card').nth(2).locator('.ud-mrow.ud-muted > span').allTextContents(), ['no cap today', 'hits 100% before reset']);
+      const kingFoot = await page.locator('#agents .ud-card').nth(2).locator('.ud-mrow.ud-muted > span').allTextContents();
+      assert.equal(kingFoot[0], 'no cap today');
+      assert.match(kingFoot[1], /^hits 100% (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d\d:\d\d$/);
       assert.equal(await page.locator('#agents .ud-card').nth(2).locator('[data-field=hit_at]').getAttribute('class'), 'ud-hit');
       assert.deepEqual(await page.locator('#agents .ud-fill').evaluateAll((all) => all.map((n) => n.style.background)).then((c) => c.map((x) => x.includes('critical'))), [false, false, false], 'a week bar at 96% keeps its account colour');
       assert.match(await page.locator('#agents .ud-card').nth(0).locator('[data-field=resets]').first().textContent(), /^5 h: resets in 1 h 4[78] m \(\d\d:\d\d\)$/);

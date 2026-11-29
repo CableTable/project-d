@@ -93,7 +93,7 @@ function drawAgents(limits) {
       m.append(row, tr);
       const foot = el('div', 'ud-mrow ud-muted'), forecast = 'agent=' + encodeURIComponent(a); // two columns: the cap, then the forecast
       let pace;
-      if (fc?.hit_at) { pace = mark(el('span', 'ud-hit', 'hits 100% before reset'), 'forecast', 'hit_at', forecast); pace.title = noComma(IST.format(new Date(fc.hit_at))); }
+      if (fc?.hit_at) { const hit = new Date(fc.hit_at); pace = mark(el('span', 'ud-hit', 'hits 100% ' + (hit > Date.now() ? noComma(WEEKDAY_HM.format(hit)) : 'before reset')), 'forecast', 'hit_at', forecast); pace.title = noComma(IST.format(hit)); }
       else if (fc?.at_reset_pct != null) pace = mark(el('span', fc.at_reset_pct >= 95 ? 'ud-hit' : '', '~' + fc.at_reset_pct + '% at reset'), 'forecast', 'at_reset_pct', forecast);
       else pace = el('span', null, 'too early to tell');
       foot.append(el('span', null, cap == null ? 'no cap today' : 'red tick = today’s cap ' + cap + '%'), pace);
@@ -217,7 +217,7 @@ function drawTokenChart() {
 }
 
 let ticketClosed = false;
-const isClosed = (row) => /^(?:merged|done|checked in exe)/i.test(row.status);
+const isClosed = (row) => /^(?:merged|done|checked in exe|shipped)/i.test(row.status);
 for (const [id, closed] of [['ticket-open', false], ['ticket-closed', true]]) document.getElementById(id).addEventListener('click', () => { ticketClosed = closed; drawTickets(); });
 document.getElementById('ticket-tag').addEventListener('change', drawTickets);
 function drawTickets() {
