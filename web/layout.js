@@ -35,7 +35,7 @@ export function usableArea(o) {
 }
 
 /** Extra gaps ([{ after, mm }], after = 1-based row / column the gap follows) as { after → mm }, last one wins, bad ones left out. */
-function extraMap(list) {
+export function extraMap(list) {
   const m = new Map();
   for (const e of list || []) if (e && e.after >= 1 && e.mm > 0) m.set(Math.floor(e.after), +e.mm);
   return m;

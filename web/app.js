@@ -13,6 +13,8 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf } from './layout.js';
+import { needCm, sheetPlans, rollPlans } from './printsize.js';
+import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
 import * as Ed from './edit.js';
@@ -429,7 +431,7 @@ function flagInvalid(input, bad) {
 }
 const clearInvalid = (input) => { input.addEventListener('focus', () => flagInvalid(input, false)); };
 const SIZE_KEYS = ['sheetW', 'sheetH', ...Object.values(GRIP_KEYS)];     // sheet sizes (the strip on the right panel) and grippers (Print layout tab)
-const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW'];
+const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW', 'rollLen'];
 const MAX_SHEET = 100000;              // mm: a sheet side above this is refused (1e308 made invalid SVG)
 const MAX_JUMBO = MAX_SHEET / 10;      // the same length in cm, for the jumbo sizes
 /** The limits of the sheet and gripper fields (grippers never add up past the sheet). */
@@ -1109,7 +1111,7 @@ function applyKind() {
   const d = curDoc(), lay = !!(d && d.lay), lib = state.panel === 'library';
   ui.canvas.classList.toggle('part', !lay);
   renderWorkArea();
-  for (const sec of [ui.partsSec, ui.jumboSec, ui.stepSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
+  for (const sec of [ui.partsSec, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
   ui.sizeStrip.hidden = !lay;
   ui.libSec.hidden = !lib;
   if (state.ptab === 'library' && !lib) state.ptab = 'drawing';
@@ -2203,6 +2205,73 @@ function buildJumboSection() {
     ui.divBox = h('div', { class: 'divbox' }, ui.divTable, ui.divMore));
 }
 
+// ---- the "Sheet size" box at the bottom of Print layout (printsize.js is the maths) ----
+const partAreas = new WeakMap();          // part.raw → its outline area, mm² (outlineOf walks every segment, so once per part)
+function partAreaCm2(part) {
+  if (!partAreas.has(part.raw)) partAreas.set(part.raw, polyArea(outlineOf(part).poly));
+  return partAreas.get(part.raw) / 100;
+}
+
+function buildSizeSection() {
+  return ui.sizeSec = h('section', { class: 'sizebox', 'data-testid': 'size-panel' },
+    h('h2', { class: 'sec' }, 'Sheet size'),
+    ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
+    ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
+    ui.sizeSheet = h('div', { class: 'sizeplans', 'data-testid': 'size-sheet' }),
+    ui.sizeRoll = h('div', { class: 'sizeplans', 'data-testid': 'size-roll' },
+      ui.rollPlans = h('div', { class: 'sizeplans' }),
+      h('span', { class: 'lbl' }, 'Roll length for the wastage, cm (0 = none)'),
+      numField('Roll length', 'rollLen', { unit: 'cm', undo: 'Roll length', cap: () => MAX_SHEET })));
+}
+
+function renderSizes() {
+  const lay = curLay(), s = lay?.s;
+  const part = s?.gridPart && lay.parts[s.gridPart];
+  const sheet = !!(s && s.jumboL > 0 && s.jumboW > 0), roll = !!(s && s.rollW > 0);
+  const on = !!(part && layout && (sheet || roll));
+  ui.sizeMsg.hidden = on;
+  ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
+  ui.sizeNeed.hidden = !on;
+  ui.sizeSheet.hidden = !on || !sheet;
+  ui.sizeRoll.hidden = !on || !roll;
+  if (!on) return;
+  const L = layout, needW = needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols), needH = needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: L.cols && L.rows ? L.count : 1, partArea: partAreaCm2(part) };
+  const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
+  ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
+  const card = (kind, p, i, ...lines) => h('div', { class: 'sizeplan', 'data-testid': 'size-plan' },
+    h('button', { class: p.best ? 'btn sm primary' : 'btn sm', type: 'button', title: 'Set the print sheet to this size', 'data-testid': `use-${kind}-${i}`, onclick: () => useSheetSize(kind, i, p) }, `${cm(p.w)} × ${cm(p.h)} cm` + (p.best ? ' · best' : '')),
+    h('span', { class: 'big' }, `Part use ${pct(p.partPct)}`),
+    ...lines.filter(Boolean).map((t) => h('span', { class: 'lbl' }, t)));
+  const none = (text) => h('span', { class: 'lbl warn' }, text);
+  if (sheet) {
+    const plans = sheetPlans(o);
+    ui.sizeSheet.replaceChildren(h('strong', null, `Jumbo sheet ${s.jumboL} × ${s.jumboW} cm`),
+      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none('Too big for the jumbo')]));
+  }
+  if (roll) {
+    const plans = rollPlans(o);
+    ui.rollPlans.replaceChildren(h('strong', null, `Jumbo roll ${s.rollW} cm`),
+      ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
+        s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none('Too wide for the roll')]));
+  }
+}
+
+/** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */
+function useSheetSize(kind, i, p) {
+  const lay = curLay();
+  if (!lay || !layout) return;
+  const s = lay.s;                       // the live grid's own settings, whatever copy is selected
+  pushLay(curDoc(), null, '', 'Sheet size');
+  if (s.fit) { s.rows = layout.rows || 1; s.cols = layout.cols || 1; }
+  if (layout.rotated && s.rotate === 'best') s.rotate = '90';       // typed rows with Best fit mean 0°: a turned grid stays turned
+  s.fit = false;
+  s.sheetW = r2(p.w * 10); s.sheetH = r2(p.h * 10);
+  touch(); syncFields(); update();
+  ui.sizeSec.querySelector(`[data-testid=use-${kind}-${i}]`)?.focus();
+  note(`Sheet size set to ${s.sheetW} × ${s.sheetH} mm. Ctrl+Z takes it back`);
+}
+
 function buildPanel() {
   const check = (key, text) => {
     const c = h('input', { type: 'checkbox', checked: state[key], 'data-key': key });
@@ -2290,7 +2359,7 @@ function buildPanel() {
   ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.gapSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
-  ui.dockerPanes.step.append(buildJumboSection(), ui.stepSec, ui.stepFoot);
+  ui.dockerPanes.step.append(buildJumboSection(), ui.stepSec, buildSizeSection(), ui.stepFoot);
   ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
@@ -3829,6 +3898,7 @@ function renderStep() {
   ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
   ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
+  renderSizes();
 }
 
 function renderPartsList() {

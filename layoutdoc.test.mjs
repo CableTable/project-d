@@ -264,6 +264,13 @@ test('TODO 364a: the jumbo (cm) is saved and reopened; a file without one has no
   assert.deepEqual([odd.jumboL, odd.jumboW, odd.rollW], [0, 0, 0]);
 });
 
+test('TODO 364b2: the typed roll length (cm) is saved and reopened; none in an older file', () => {
+  const lay = sample();
+  lay.s.rollLen = 1000;
+  assert.equal(LD.layoutFromRaw(readDxf(writeDxf(LD.layoutRaw(lay)))).s.rollLen, 1000);
+  assert.deepEqual([LD.cleanSettings({}).rollLen, LD.cleanSettings({ rollLen: -1 }).rollLen], [0, 0]);
+});
+
 test('a drawing that is not one of ours is not a layout; odd settings fall back to the defaults', () => {
   assert.equal(LD.layoutFromRaw(load('sample.dxf')), null);
   assert.equal(LD.layoutFromRaw(readDxf(writeDxf(plate(10, 10)))), null);

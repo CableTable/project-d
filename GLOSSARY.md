@@ -99,6 +99,10 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Division**: A side of a Jumbo sheet, or the width of a Jumbo roll, divided by a whole number, in cm. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
 
+**Ups**: The number of parts along one side of the print sheet (the grid's columns or rows). Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
+
+**Holding**: His Excel's word for the Gripper at each end of a print sheet side. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
+
 **Jumbo sheet**: The large stock sheet, given by its length and width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Sheet (the print sheet on a Layout tab).
 
 **Jumbo roll**: The stock roll, given by its width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).

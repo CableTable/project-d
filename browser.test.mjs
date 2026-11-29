@@ -3748,8 +3748,8 @@ try {
     };
     const expected = {
       Drawing: { drawing: ['Properties', 'Select', 'Guides', 'Drawing scale', 'Outlines in this drawing', 'Tiny gaps', 'Duplicates'], objects: [], library: ['Parts'], step: null },
-      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout', 'Extra gaps'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat'] },
-      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat'] },
+      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout', 'Extra gaps'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Sheet size'] },
+      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Sheet size'] },
       Compare: { drawing: ['Properties', 'Select', 'Guides', 'Compare', 'Differences'], objects: [], library: ['Parts'], step: null },
     };
     const audit = async (kind) => {
@@ -11526,6 +11526,77 @@ try {
       assert.equal(await width(), 290, 'the drawing tab keeps its own width');
       await press('End'); assert.equal(await width(), 520);
     } finally { await context.close(); }
+  });
+
+  await step('TODO 364b2: the Sheet size box suggests print sheets from the jumbo and roll; a click sets the sheet size, one Undo; roll length gives cm2', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'size-box.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'size-box.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`);
+    const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
+    const box = () => t('size-panel').innerText();
+    const has = async (id, re) => assert.match(await t(id).innerText(), re);
+    const says = (id, want) => page.waitForFunction(([i, w]) => document.querySelector(`[data-testid=${i}]`)?.textContent === w, [id, want], { timeout: 10000 });
+    // the sheet size strip, the grid count and Fit to sheet
+    const sheetIs = (...want) => page.waitForFunction((w) => {
+      const v = (k) => document.querySelector(`[data-key=${k}]`).value, q = (id) => document.querySelector(`[data-testid=${id}]`);
+      return [v('sheetW'), v('sheetH'), q('count').textContent, q('fit-switch').checked].join() === w;
+    }, want.join(), { timeout: 10000 });
+    await field('jumboL').fill('123'); await field('jumboW').fill('42');
+    await has('size-msg', /Set a jumbo and add a part/);
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    await field('sheetW').fill('320'); await field('sheetH').fill('130');
+    // 3 x 2 of 100 x 60, gap 5: 31 x 12.5 cm; 123 / 3 and 42 / 3 hold it, turned it does not fit 42 / 2
+    await has('size-need', /31\.0 × 12\.5 cm/);
+    await says('use-sheet-0', '41.0 × 14.0 cm · best');
+    assert.equal(await t('use-sheet-1').count(), 0);
+    await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
+    assert.equal(await t('size-roll').isVisible(), false);
+    await t('use-sheet-0').click();
+    await sheetIs('410', '140', '6', false);
+    await undo();
+    await sheetIs('320', '130', '6', true);                                          // one Undo: size and Fit
+
+    // a turned Best fit grid stays turned after the click
+    await field('sheetW').fill('130'); await field('sheetH').fill('320'); await t('rotate').selectOption('best');
+    await has('grid', /90°/);
+    await has('size-need', /12\.5 × 31\.0 cm/);
+    await t('use-sheet-0').click();
+    await sheetIs('140', '410', '6', false); await has('grid', /90°/);
+    await undo(); await undo(); await undo();                                        // the click, Rotate, the typed size (one step)
+    await sheetIs('320', '130', '6', true);
+
+    // roll: the division across, the length up to 0.5 cm, and a typed roll length
+    await field('gapX').fill('6'); await field('rollW').fill('100');
+    await says('use-roll-0', '33.3 × 12.5 cm');
+    await says('use-roll-1', '31.5 × 12.5 cm · best');
+    await has('size-roll', /roll wastage 0\.0 %[\s\S]*3 across · 18 parts per 12\.5 cm of roll/);
+    assert.doesNotMatch(await box(), /Wastage .* over/);
+    await field('rollLen').fill('1000');
+    await has('size-roll', /Wastage 10 cm² over 1000 cm/);
+    await undo();
+    await page.waitForFunction(() => document.querySelector('[data-key=rollLen]').value === '0', null, { timeout: 10000 });
+    await field('rollLen').fill('1000');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: `${shotDir}/todo364b2-box-${theme}.png` });
+    }
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${shotDir}/todo364b2-box-1024.png` });
+    assert.equal(await t('size-panel').evaluate((e) => e.closest('.panel-scroll').scrollWidth - e.closest('.panel-scroll').clientWidth), 0, 'nothing is cut off at 1024 px');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+
+    await field('jumboL').fill('20'); await field('jumboW').fill('20'); await field('rollW').fill('20');
+    await has('size-sheet', /Too big for the jumbo/);
+    await has('size-roll', /Too wide for the roll/);
+    await closeTabs(/./);
   });
 
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
