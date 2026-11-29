@@ -11619,7 +11619,7 @@ try {
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
     await field('sheetW').fill('410'); await field('sheetH').fill('140');
-    assert.equal(await sw.isDisabled(), false);
+    await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     assert.equal(await t('jumbo-view-pick').isVisible(), false, 'one jumbo: no pick');
     await sw.check(); await view.waitFor();
     await says(/^9 sheets \(3 × 3\) · Part use .* % · wastage 0 cm²$/);
@@ -11634,7 +11634,11 @@ try {
     assert.equal(await view.isVisible(), false);
     assert.equal(await count(), before);
     assert.equal(await page.locator('[data-testid=count]').isVisible(), true);
-    await sw.check();
+    // Esc still reaches a running command with the view on (focus left on the switch)
+    await typeCmd('line'); await said('first point');
+    await sw.check(); await view.waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !/first point/i.test(document.querySelector('[data-testid=cmd-prompt]').textContent), null, { timeout: 10000 });
 
     // both set: Sheet | Roll
     await field('rollW').fill('100');
@@ -11673,6 +11677,7 @@ try {
     await page.waitForSelector('[data-testid=pdf-jumbo-page]:not(:checked)');
     const plain = await pages();
     await t('pdf-jumbo-page').check();
+    await label.filter({ hasText: `of ${plain + 1}` }).waitFor();
     assert.equal(await pages(), plain + 1);
     await t('pdf-pagebtn').last().click();
     await label.filter({ hasText: `page ${plain + 1} of ${plain + 1} · Jumbo view` }).waitFor();

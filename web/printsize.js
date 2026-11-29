@@ -55,7 +55,11 @@ const DRAW_SHEETS = 400, DRAW_PARTS = 20000;
  */
 export function jumboView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSheet, partArea, parts = [] }) {
   const roll = kind === 'roll', w = sheetW / 10, h = sheetH / 10;
-  const p = (roll ? rollPlans : sheetPlans)({ jumboL, jumboW, rollW, needW: w, needH: h, perSheet, partArea }).find((q) => q.best);
+  const o = { jumboL, jumboW, rollW, needW: w, needH: h, perSheet, partArea };
+  // a typed roll length ranks both turns over that length: most sheets (= most parts), then least waste (= most area cut)
+  const over = (q) => Math.floor(rollLen / q.along + 1e-6) * q.n, cut = (q) => over(q) * q.along * (q.turned ? q.h : q.w);
+  const p = roll && rollLen > 0 ? rollTurns(o).filter((q) => q && over(q)).sort((a, b) => over(b) - over(a) || cut(b) - cut(a))[0]
+    : (roll ? rollPlans : sheetPlans)(o).find((q) => q.best);
   const L = !roll ? jumboL : rollLen > 0 ? rollLen : p ? p.along : rollW, W = roll ? rollW : jumboW;
   const nL = !p ? 0 : roll ? Math.floor(L / p.along + 1e-6) : p.nL, nW = !p ? 0 : roll ? p.n : p.nW, count = nL * nW;
   if (!count) return { L, W, nL: 0, nW: 0, count: 0, step: [0, 0], size: [0, 0], at: [], parts: [], partSheets: 0, text: ['Print sheet does not fit the jumbo'] };
@@ -79,12 +83,17 @@ export function jumboView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH
  * Print sheets from a jumbo roll, as is and turned: the side across the roll is a division of its width, the side along it is
  * rounded up to 0.5 cm. n = sheets across; unusedPct = % of the roll width left over; parts = per one sheet length of roll.
  */
-export function rollPlans({ rollW, needW, needH, perSheet, partArea }) {
-  return ranked([false, true].map((turned) => {
+export function rollPlans(o) {
+  return ranked(rollTurns(o), (a, b) => b.partPct - a.partPct || a.unusedPct - b.unusedPct);
+}
+
+/** Both turns as they are (null = too wide), repeated sizes kept: over a typed length the two can differ. */
+function rollTurns({ rollW, needW, needH, perSheet, partArea }) {
+  return [false, true].map((turned) => {
     const across = fitDivision(rollW, turned ? needH : needW);
     if (!across) return null;
     const along = roundUpHalf(turned ? needW : needH), used = across.n * across.cm, parts = across.n * perSheet;
     return { turned, w: turned ? along : across.cm, h: turned ? across.cm : along, n: across.n, along, unused: Math.max(0, rollW - used),
       unusedPct: Math.max(0, rollW - used) / rollW * 100, parts, cutPct: used / rollW * 100, partPct: parts * partArea / (rollW * along) * 100 };
-  }), (a, b) => b.partPct - a.partPct || a.unusedPct - b.unusedPct);
+  });
 }

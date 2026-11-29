@@ -13095,7 +13095,7 @@ function editKey(e) {
   if (document.querySelector('[data-testid=pdf-dialog], [data-testid=qselect-dialog]')) return;       // a dialog's own handlers take every key, wherever focus is
   const inField = e.target?.closest?.('input, textarea, select');
   // the Jumbo view is read only: no key reaches the layout under it (Ctrl+Z / Y / S and the like still do: panel edits redraw the view)
-  if (jumboShown() && !e.target?.closest?.('input:not([role=switch]), textarea, select') && !((e.ctrlKey || e.metaKey) && !['a', 'd', 'v', 'x'].includes(e.key.toLowerCase()))) return;
+  if (jumboShown() && e.key !== 'Escape' && !e.target?.closest?.('input:not([role=switch]), textarea, select') && !((e.ctrlKey || e.metaKey) && !['a', 'd', 'v', 'x'].includes(e.key.toLowerCase()))) return;
   if (['F3', 'F7', 'F8', 'F9', 'F12'].includes(e.key) && ((inField && e.target !== ui.cmd && e.target !== ui.dynamicPromptInput) || e.target?.isContentEditable)) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     const chipName = { F3: 'SNAP', F7: 'GRID', F8: 'ORTHO' }[e.key];
@@ -13122,7 +13122,7 @@ function editKey(e) {
     if (state.eatteditAsk) { e.preventDefault(); state.eatteditAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.attdispAsk) { e.preventDefault(); state.attdispAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.orthoAsk) { e.preventDefault(); state.orthoAsk = false; ui.cmdUI.escape(); renderCommand(); return; }
-    if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
+    if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && e.target !== ui.jumboSwitch && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
     if (ui.preflight && !ui.preflight.hidden && !activeCmd() && !ui.cmdUI.isOpen()) { closePreflight(); e.preventDefault(); return; }
     const wasOn = !!activeCmd(), shut = ui.cmdUI.escape();                 // Esc shuts the bar (and the history); a command that is on is cancelled too
     if (shut === 'drawer' || (shut === 'bar' && !wasOn)) return;

@@ -72,14 +72,25 @@ test('jumbo view: a roll shows one sheet repeat until Roll length is typed; too 
   const one = jumboView(o);
   assert.deepEqual([one.L, one.W, one.nL, one.nW, one.step, one.size], [31.5, 100, 1, 8, [31.5, 12.5], [31.5, 12.5]]);
   assert.equal(one.text[1], 'Type a roll length for the whole roll');
-  const long = jumboView({ ...o, rollLen: 100 });
-  assert.deepEqual([long.L, long.nL, long.nW, long.count, long.text.length], [100, 3, 8, 24, 1]);
-  assert.equal(long.text[0], '24 sheets (3 × 8) · Part use 86.4 % · wastage 550 cm²', '100 cm at 31.5 a sheet: the leftover end is wastage');
+  const long = jumboView({ ...o, rollLen: 70 });
+  assert.deepEqual([long.L, long.nL, long.nW, long.count, long.text.length], [70, 2, 8, 16, 1]);
+  assert.equal(long.text[0], '16 sheets (2 × 8) · Part use 82.3 % · wastage 700 cm²', '70 cm at 31.5 a sheet: the leftover end is wastage');
   for (const big of [jumboView({ ...o, rollW: 10 }), jumboView({ ...o, rollLen: 5 }), jumboView({ kind: 'sheet', jumboL: 20, jumboW: 20, sheetW: 315, sheetH: 125, perSheet: 6, partArea: 60 })]) {
     assert.deepEqual([big.count, big.at, big.text], [0, [], ['Print sheet does not fit the jumbo']]);
   }
   const many = jumboView({ ...o, rollLen: 100000 });
   assert.deepEqual([many.count > 400, many.at.length], [true, 400], 'a long roll: counted whole, 400 sheets drawn');
+});
+
+test('jumbo view: a typed roll length ranks both turns over that length', () => {
+  const o = { kind: 'roll', rollW: 100, sheetW: 315, sheetH: 125, perSheet: 6, partArea: 60 };
+  const short = jumboView({ ...o, rollLen: 20 });
+  assert.deepEqual([short.step, short.size, short.nL, short.nW], [[12.5, 33.33], [12.5, 31.5], 1, 3], 'only the 12.5 along turn fits 20 cm');
+  assert.equal(jumboView({ ...o, rollLen: 40 }).count, 9, 'most parts: 9 turned against 8');
+  const tie = jumboView({ ...o, rollLen: 100 });
+  assert.deepEqual([tie.count, tie.step], [24, [12.5, 33.33]], '24 either way: the turn with less waste');
+  // the same 20 x 25 cm cut both ways round: only one turn fits 20 cm
+  assert.equal(jumboView({ ...o, sheetW: 200, sheetH: 250, rollLen: 20 }).count, 4);
 });
 
 test('jumbo view page: one page after the print sheet page, on the chosen paper (A4 for a sheet-size print)', () => {
