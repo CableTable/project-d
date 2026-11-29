@@ -107,6 +107,10 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Jumbo roll**: The stock roll, given by its width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
 
+**Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
+
+**Strip**: With Auto plan's split on, one of the parts a jumbo side or the roll width is cut into, each a Division of it with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md`. Avoid: Job strip; Swatch strip.
+
 **Print layout**: The panel tab on a Layout tab for planning how parts are printed on sheets cut from the jumbo. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Layout tab (the whole tab).
 
 **Drawing tab**: A tab for editing a drawing and preparing parts before putting them on a layout. Where: `DECISIONS.md`, Layout page.

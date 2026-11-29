@@ -1,0 +1,151 @@
+// web/autoplan.js: the Auto plan engine (TODO 364d), on the numbers of his Excel sheet:
+// part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { autoPlan, countCombos } from './web/autoplan.js';
+import { needCm, sheetPlans, rollPlans } from './web/printsize.js';
+
+const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
+const r = (min, max = min, step = 1) => ({ min, max, step });
+const EXCEL = { partL: 215, partW: 24.76, upsAcross: r(2), upsAlong: r(8), gapX: r(8), gapY: r(8), grip: r(15), extraY: r(7), jumboL: 123, jumboW: 42, rollW: 74 };
+const MANY = { ...EXCEL, upsAcross: r(1, 3), upsAlong: r(1, 12), gapY: r(5, 8, 3), extraY: undefined };
+const sizeOf = (s) => [s.w, s.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');
+const keyOf = (plan) => [...new Set(plan.strips.map(sizeOf))].sort().join(' ');
+
+test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42, no wastage', () => {
+  const { sheet, roll } = autoPlan(EXCEL);
+  assert.equal(sheet.length, 1);
+  const [p] = sheet, [s] = p.strips;
+  assert.deepEqual([p.parts, p.sizes, p.side, p.strips.length], [32, 1, null, 1]);
+  assert.deepEqual([s.cols, s.rows, s.gapX, s.gapY, s.grip, s.extraCols, s.extraRows], [2, 8, 8, 8, 15, [], [{ after: 4, mm: 7 }]]);
+  assert.deepEqual([s.w, s.h, s.turned, s.nL, s.nW, s.sheets], [61.5, 42, false, 2, 1, 2]);
+  close(needCm(s.cols, 215, s.gapX, [s.grip, s.grip], s.extraCols), 46.8);
+  close(needCm(s.rows, 24.76, s.gapY, [s.grip, s.grip], s.extraRows), 29.108);
+  close(p.waste, 0);                                                    // 123 x 42 - 2 x 61.5 x 42
+  assert.deepEqual(roll.map((x) => [x.strips[0].w, x.strips[0].h, x.strips[0].turned]), [[47, 37, true], [74, 29.5, false]]);
+  close(roll[0].perMetre, 32 / 47 * 100);
+  close(roll[0].unusedPct, 0);
+});
+
+test('the extra gap goes after the middle column / row; one up has none', () => {
+  const at = (cols, rows) => autoPlan({ ...EXCEL, upsAcross: r(cols), upsAlong: r(rows), extraX: r(4), rollW: 0, jumboL: 500, jumboW: 500 }).sheet[0].strips[0];
+  assert.deepEqual([at(3, 5).extraCols, at(3, 5).extraRows], [[{ after: 1, mm: 4 }], [{ after: 2, mm: 7 }]]);
+  assert.deepEqual([at(1, 1).extraCols, at(1, 1).extraRows], [[], []]);
+});
+
+test('sheet ranking: most parts, then least wastage', () => {
+  const { sheet, roll } = autoPlan({ partL: 110, partW: 200, upsAcross: r(1, 9, 8), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 100, jumboW: 20 });
+  assert.deepEqual(roll, []);
+  assert.deepEqual(sheet.map((p) => [p.parts, p.strips[0].w, p.strips[0].h]), [[9, 100, 20], [9, 11.11, 20], [5, 20, 20]]);
+  close(sheet[0].waste, 0);
+  close(sheet[1].waste, 0.2);
+});
+
+test('both lists: the 10 best print sizes of every combination, one plan per size', () => {
+  const { sheet, roll } = autoPlan(MANY);
+  const all = { sheet: new Map(), roll: new Map() };
+  for (const cols of [1, 2, 3]) for (let rows = 1; rows <= 12; rows++) for (const gapY of [5, 8]) {
+    const o = { needW: needCm(cols, 215, 8, [15, 15]), needH: needCm(rows, 24.76, gapY, [15, 15]), perSheet: cols * rows, partArea: 1 };
+    for (const [kind, plans] of [['sheet', sheetPlans({ ...o, jumboL: 123, jumboW: 42 })], ['roll', rollPlans({ ...o, rollW: 74 })]]) {
+      for (const p of plans) {
+        const x = kind === 'sheet' ? [p.parts, p.waste] : [p.parts / p.along * 100, p.unused / 74 * 100];
+        const old = all[kind].get(sizeOf(p));
+        if (!old || x[0] - old[0] > 1e-6 || (Math.abs(x[0] - old[0]) < 1e-6 && x[1] < old[1] - 1e-6)) all[kind].set(sizeOf(p), x);
+      }
+    }
+  }
+  const order = (a, b) => (Math.abs(a[0] - b[0]) > 1e-6 ? b[0] - a[0] : Math.abs(a[1] - b[1]) > 1e-6 ? a[1] - b[1] : 0);
+  const round = (list) => list.map((x) => x.map((v) => v.toFixed(4)));
+  for (const [kind, list, got] of [['sheet', sheet, sheet.map((p) => [p.parts, p.waste])], ['roll', roll, roll.map((p) => [p.perMetre, p.unusedPct])]]) {
+    assert.equal(list.length, 10, kind);
+    assert.deepEqual(round(got), round([...all[kind].values()].sort(order).slice(0, 10)), kind);
+    assert.equal(new Set(list.map(keyOf)).size, 10, `${kind}: a print size twice`);
+  }
+  assert.equal(sheet[0].parts, 60);
+  close(roll[0].perMetre, 66 / 69.5 * 100);                              // 3 x 11 ups, 2 across the roll, 69.5 cm long
+});
+
+test('dedup: the same print size keeps only its best plan', () => {
+  const { sheet } = autoPlan({ partL: 100, partW: 100, upsAcross: r(2, 3), upsAlong: r(1), gapX: r(0), gapY: r(0, 2), grip: r(0), jumboL: 30, jumboW: 10 });
+  assert.deepEqual(sheet.map((p) => [p.parts, p.strips[0].cols, p.strips[0].w, p.strips[0].h]), [[3, 3, 30, 10]]);
+});
+
+test('split off: one print size on the whole jumbo; split on: up to `strips` strips, each its own print size', () => {
+  const off = autoPlan(MANY), on = autoPlan({ ...MANY, split: true });
+  for (const p of [...off.sheet, ...off.roll]) assert.deepEqual([p.strips.length, p.sizes, p.side], [1, 1, null]);
+  assert.ok(on.sheet[0].parts >= off.sheet[0].parts && on.roll[0].perMetre >= off.roll[0].perMetre - 1e-9);
+  assert.ok(on.sheet.some((p) => p.sizes === 2) && on.roll.some((p) => p.sizes === 2));
+  for (const [kind, list] of [['sheet', on.sheet], ['roll', on.roll]]) {
+    assert.equal(new Set(list.map(keyOf)).size, list.length, `${kind}: a set of print sizes twice`);
+    for (const p of list) {
+      assert.equal(p.sizes, new Set(p.strips.map(sizeOf)).size);
+      if (!p.side) continue;
+      assert.equal(p.strips.length, 2, 'strips per side is 2 by default');
+      const side = kind === 'roll' ? 74 : p.side === 'L' ? 123 : 42;
+      for (const s of p.strips) close(side / s.size, Math.round(side / s.size), 'a strip is a division of the side');
+      assert.ok(p.strips.reduce((a, s) => a + s.size, 0) <= side + 1e-6);
+      // each strip is printsize.js on that strip alone
+      for (const s of p.strips) {
+        const o = { needW: needCm(s.cols, 215, s.gapX, [s.grip, s.grip], s.extraCols), needH: needCm(s.rows, 24.76, s.gapY, [s.grip, s.grip], s.extraRows), perSheet: s.cols * s.rows, partArea: 1 };
+        const plans = kind === 'roll' ? rollPlans({ ...o, rollW: s.size }) : sheetPlans({ ...o, jumboL: p.side === 'L' ? s.size : 123, jumboW: p.side === 'W' ? s.size : 42 });
+        assert.ok(plans.some((q) => q.turned === s.turned && q.w === s.w && q.h === s.h && q.parts === s.parts));
+      }
+      if (kind === 'sheet') {
+        assert.equal(p.parts, p.strips.reduce((a, s) => a + s.parts, 0));
+        close(p.waste, 123 * 42 - p.strips.reduce((a, s) => a + s.sheets * s.w * s.h, 0));
+      } else {
+        close(p.perMetre, p.strips.reduce((a, s) => a + s.parts / s.along * 100, 0));
+      }
+    }
+  }
+  // equal parts and wastage: fewer print sizes first
+  on.sheet.forEach((p, i) => {
+    const q = on.sheet[i + 1];
+    if (q && q.parts === p.parts && Math.abs(q.waste - p.waste) < 1e-6) assert.ok(p.sizes <= q.sizes);
+  });
+  assert.ok(autoPlan({ ...MANY, split: true, strips: 3 }).sheet.some((p) => p.strips.length === 3));
+  assert.deepEqual(autoPlan({ ...MANY, split: true, strips: 1 }), off);
+});
+
+test('machine max drops a print size only when neither turn fits', () => {
+  const sheet = (machineL, machineW) => autoPlan({ ...EXCEL, machineL, machineW }).sheet.length;   // 61.5 x 42
+  assert.deepEqual([sheet(61.5, 42), sheet(42, 61.5), sheet(61, 61), sheet(100, 41)], [1, 1, 0, 0]);
+});
+
+test('bad input is a RangeError with a plain message', () => {
+  const bad = (change, message) => {
+    for (const f of [countCombos, autoPlan]) assert.throws(() => f({ ...EXCEL, ...change }), { name: 'RangeError', message });
+  };
+  bad({ gapX: r(0, 5, 0) }, 'Gap X: step must be more than 0');
+  bad({ gapY: r(0, 5, -1) }, 'Gap Y: step must be more than 0');
+  bad({ grip: r(20, 10) }, 'Grippers: min is more than max');
+  bad({ upsAcross: r(0, 3) }, 'Ups across: whole numbers from 1');
+  bad({ upsAlong: r(1, 3, 0.5) }, 'Ups along: whole numbers from 1');
+  bad({ extraX: r(-1, 0) }, 'Extra gap X: cannot be below 0');
+  bad({ gapX: undefined }, 'Gap X: give min, max and step');
+  bad({ upsAlong: r(1, Infinity) }, 'Ups along: give min, max and step');
+  bad({ partL: 0 }, 'The part needs a length and a width');
+  bad({ jumboL: 0, rollW: 0 }, 'Give a jumbo sheet or a roll width');
+  bad({ machineL: 50 }, 'Machine max needs both a length and a width');
+  bad({ split: true, strips: 0 }, 'Strips per side: a whole number from 1');
+});
+
+test('count, progress and stop: above 1 million combinations stops at once; stop() is asked every 1000', () => {
+  assert.equal(countCombos(EXCEL), 2);                                   // one combination: the sheet and the roll
+  assert.equal(countCombos({ ...EXCEL, split: true }), 47);              // + 15 strip widths along L, along W and across the roll
+  const big = { ...EXCEL, upsAcross: r(1, 100), upsAlong: r(1, 100), gapX: r(0, 100), split: true };
+  assert.equal(countCombos(big), 100 * 100 * 101 * 47);
+  let asked = 0;
+  assert.deepEqual(autoPlan(big, { stop: () => ++asked > 0 }), { sheet: [], roll: [] });
+  assert.equal(asked, 1);
+
+  const input = { ...EXCEL, upsAcross: r(1, 25), upsAlong: r(1, 50) };    // 2500 tries
+  const seen = [];
+  autoPlan(input, { progress: (done, total) => seen.push([done, total]) });
+  assert.deepEqual(seen, [[0, 2500], [1000, 2500], [2000, 2500], [2500, 2500]]);
+  seen.length = 0;
+  asked = 0;
+  const part = autoPlan(input, { stop: () => ++asked > 1, progress: (done) => seen.push(done) });
+  assert.deepEqual(seen, [0]);
+  assert.ok(part.sheet.length > 0, 'what was found so far');
+});
