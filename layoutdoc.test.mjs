@@ -629,6 +629,80 @@ test('Explode a block inside a part stays one object; a grid becomes placed part
   assert.ok(g.placed.length > copies.length);
 });
 
+// ---- TODO 363: Auto fit sheet ----
+function fitSheetLay(s = {}) {
+  const lay = LD.newLayout('Fit'), disc = newDoc(4);
+  addEntities(disc, circle(50, 50, 50));
+  lay.parts.p = LD.makePart('p', 'Plate', plate(100, 60), 1);
+  lay.parts.d = LD.makePart('d', 'Disc', disc, 1);
+  Object.assign(lay.s, { sheetW: 1000, sheetH: 700, gripLeft: 10, gripRight: 20, gripTop: 5, gripBottom: 15 }, s);
+  return lay;
+}
+const fitted = (lay, picked) => LD.autoFit(lay, picked, 20000);
+
+test('TODO 363 Auto fit: every part, real turned outlines, off-sheet parts too, ending at the left and bottom gripper lines', () => {
+  const lay = fitSheetLay();
+  lay.placed.push(placement1('p', 100, 200), placement1('p', -50, 400));       // the second is off the sheet
+  assert.deepEqual(fitted(lay), { w: 250 + 30, h: 260 + 20, dx: 60, dy: -185 });
+  const turned = fitSheetLay();
+  turned.placed.push(placement1('d', 300, 300, 45));       // a disc turned 45°: its outline stays 100 × 100, its corner box does not
+  const t = fitted(turned);
+  assert.deepEqual([t.w, t.h], [130, 120]);
+  const bar = fitSheetLay();
+  bar.placed.push(placement1('p', 300, 300, 90));
+  assert.deepEqual(fitted(bar), { w: 90, h: 120, dx: -230, dy: -285 });
+});
+
+test('TODO 363 Auto fit: a selection fits those only; layout objects count when selected, not among "every part"; sizes round up to whole mm', () => {
+  const lay = fitSheetLay();
+  lay.parts.o = LD.objectPart('o', 'Line 1', line(0, 0, 200, 0), LD.layersOf(lay));
+  lay.placed.push(placement1('p', 100, 200), placement1('p', 600, 500), placement1('o', 0, 0));
+  const all = LD.placedAll(lay);
+  assert.deepEqual(fitted(lay), { w: 630, h: 380, dx: -90, dy: -185 });
+  assert.deepEqual(fitted(lay, [all[1]]), { w: 130, h: 80, dx: -590, dy: -485 });
+  assert.deepEqual(fitted(lay, [all[2]]), { w: 230, h: 20, dx: 10, dy: 15 });
+  lay.parts.t = LD.makePart('t', 'Thin', plate(100.01, 60.5), 1);
+  lay.placed = [placement1('t', 0, 0)];
+  assert.deepEqual([fitted(lay).w, fitted(lay).h], [131, 81]);
+});
+
+test('TODO 363 Auto fit: refusals leave a note and no size', () => {
+  const lay = fitSheetLay();
+  assert.deepEqual(fitted(lay), { error: 'Auto fit: no parts on the sheet' });
+  lay.s.gridPart = 'p';
+  lay.placed.push(placement1('p', 500, 500));
+  assert.deepEqual(fitted(lay), { error: 'Auto fit: turn Fit to sheet off first' });
+  Object.assign(lay.s, { fit: false, rows: 1, cols: 2, align: 'topleft' });       // grid: x 10 to 215, y (up) 635 to 695
+  assert.deepEqual(fitted(lay), { error: 'Auto fit: a part lies left of or below the grid' });
+  lay.placed = [placement1('p', 500, 650)];       // above and right of the grid's corner: a top-left grid would follow the new top
+  assert.deepEqual(fitted(lay), { error: 'Auto fit: the grid would move; Apply it first' });
+  const far = fitSheetLay();
+  far.placed.push(placement1('p', 0, 0), placement1('p', 19900, 0));
+  assert.deepEqual(fitted(far), { error: 'Auto fit: 20030 × 80 mm is past the 20000 mm limit' });
+});
+
+test('TODO 363 Auto fit: a live grid with Fit to sheet off stays where it is on screen', () => {
+  for (const align of ['topleft', 'centre']) {
+    const lay = fitSheetLay({ gridPart: 'p', fit: false, rows: 2, cols: 3, align });
+    const before = LD.placedAll(lay), f = fitted(lay);
+    assert.equal(f.error, undefined);
+    LD.shiftLayout(lay, f.dx, f.dy, f.h - lay.s.sheetH); lay.s.sheetW = f.w; lay.s.sheetH = f.h;
+    LD.placedAll(lay).forEach((p, i) => { near(p.x, before[i].x + f.dx, 0.5); near(p.y, before[i].y + f.dy, 0.5); });
+  }
+});
+
+test('TODO 363 shiftLayout: loose parts, layout objects, guides and applied grid slots move by one (dx, dy)', () => {
+  const lay = fitSheetLay({ guides: [{ axis: 'x', mm: 100 }, { axis: 'y', mm: 50 }] });
+  lay.parts.o = LD.objectPart('o', 'Line 1', line(0, 0, 200, 0), LD.layersOf(lay));
+  lay.placed.push({ ...placement1('p', 100, 200), gid: 'g' }, placement1('o', 0, 0));
+  lay.grids = { g: { gridPart: 'p', slots: [{ x: 100, y: 200, rot: 0, r: 0, c: 0 }, { r: 0, c: 1 }], at: [100, 440, false] } };
+  LD.shiftLayout(lay, 5, -7, -300);
+  assert.deepEqual(lay.placed.map((p) => [p.x, p.y]), [[105, 193], [5, -7]]);
+  assert.deepEqual(lay.s.guides, [{ axis: 'x', mm: 105 }, { axis: 'y', mm: 43 }]);
+  assert.deepEqual(lay.grids.g.slots, [{ x: 105, y: 193, rot: 0, r: 0, c: 0 }, { r: 0, c: 1 }]);
+  assert.deepEqual(lay.grids.g.at, [105, 147, false]);       // from the top: 440 - 300 + 7
+});
+
 // ---- 156b4 fix round
 const PLACES = { 'rot 90': { rot: 90 }, mirrorX: { mirrorX: true }, mirrorY: { mirrorY: true }, 'rot 180': { rot: 180 }, 'mirrorX + sc 2': { mirrorX: true, sc: 2 }, 'rot 180 + mirrorX': { rot: 180, mirrorX: true } };
 const placedPart = (raw, pl) => { const lay = LD.newLayout('E'); lay.parts.p = LD.makePart('p', 'Part', raw, 1); lay.placed.push({ ...placement1('p', 100, 50), ...pl }); return lay; };

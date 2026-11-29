@@ -2380,7 +2380,8 @@ function buildPanel() {
   };
 
   ui.sheetSec = h('div', { class: 'ribbon-page', 'data-testid': 'sheet-panel' },
-    ribbonGroup('Sheet', ui.sheetSelBtn = ribbonButton('Select sheet', '<rect x="3" y="4" width="18" height="16"/>', () => selectSheet(!sheetSelOn()), { small: true, description: 'Or click the sheet edge. Drag a side handle to resize.', pressed: sheetSelOn })),
+    ribbonGroup('Sheet', ui.sheetSelBtn = ribbonButton('Select sheet', '<rect x="3" y="4" width="18" height="16"/>', () => selectSheet(!sheetSelOn()), { small: true, description: 'Or click the sheet edge. Drag a side handle to resize.', pressed: sheetSelOn }),
+      ribbonButton('Auto fit', '<rect x="3" y="4" width="18" height="16" stroke-dasharray="3 2"/><rect x="7" y="8" width="10" height="8"/>', autoFitSheet, { small: true, description: 'Fits the sheet to the selected parts, or to every part, plus the grippers.' })),
     ribbonGroup('Marks', check('crop', 'Crop marks'), check('reg', 'Reg marks')),
       ribbonGroup('Guides', ...[['y', '+ Horizontal'], ['x', '+ Vertical']].map(([axis, label]) => ribbonButton(label, axis === 'y' ? '<path d="M3 12h18" stroke-dasharray="3 2"/><path d="M12 5v4M10 7h4"/>' : '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M17 10h4M19 8v4"/>', () => addTypedGuide(axis, ui.ribbonGuide))), ribbonStack(ribbonField('x or y', ui.ribbonGuide = h('input', { class: 'fld', 'aria-label': 'Guide position in mm', oninput: (e) => flagInvalid(e.target, false) })))),
     ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest')));
@@ -13426,6 +13427,29 @@ function resizeSheet(side, newW, newH) {
   update();
   const off = placedNow.filter((p) => p.off).length;
   note(`Sheet ${size} mm. The parts stayed where they were` + (off ? `; ${off} now ${off === 1 ? 'is' : 'are'} off the sheet (drawn in orange)` : '') + '. Ctrl+Z takes it back');
+}
+/** Auto fit (TODO 363): the sheet fits the selected parts / layout objects, else every part; what is on the screen stays where it is. One undo step. */
+function autoFitSheet() {
+  const d = curDoc(), lay = d && d.lay;
+  if (!lay) return;
+  const picked = sheetSelOn() ? [] : selIdxs().map((i) => placedNow[i]);       // the sheet selected: its parts' own selection is not shown
+  const f = LD.autoFit(lay, picked, SHEET_MAX);
+  if (f.error) { note(f.error); return; }
+  const { w, h: hh, dx, dy } = f, grow = hh - lay.s.sheetH;
+  if (w === lay.s.sheetW && !grow && !dx && !dy) { note('Auto fit: the sheet already fits'); return; }
+  pushLay(d, laySnap(lay), '', 'Auto fit sheet');
+  LD.shiftLayout(lay, dx, dy, grow);
+  lay.s.sheetW = w; lay.s.sheetH = hh;
+  const move = ([x, y]) => [PL.r6(x + dx), PL.r6(y + dy)];
+  if (d.balloons) d.balloons = { ...d.balloons, items: d.balloons.items.map((it) => ({ ...it, tip: move(it.tip), c: move(it.c) })) };       // in sheet mm too
+  touch();
+  view.ox += dx; view.oy += grow - dy;
+  view.fitted = false;
+  syncFields();
+  applyView();
+  update();
+  const off = placedNow.filter((p) => p.off).length;
+  note(`Sheet ${w} × ${hh} mm, fitted to ${picked.length ? 'the selection' : 'the parts'}` + (off ? `; ${off} now ${off === 1 ? 'is' : 'are'} off the sheet (drawn in orange)` : '') + '. Ctrl+Z takes it back');
 }
 /** The sheet's own marks when it is selected: the outline, four handles, where 0,0 is, and (while one is dragged) the new outline, the added strip and the size. */
 function drawSheetSel() {

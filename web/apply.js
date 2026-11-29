@@ -34,7 +34,7 @@ export function partFromDrawing(name, raw, fl, factor) {
  * through placedMat). Paths are sampled (arcs to 0.01 mm); text, hatches, pictures and paper-space viewports count by their box corners.
  * An empty list (nothing to test) makes callers use the box.
  */
-function hullOf(fl, space, factor) {
+export function hullOf(fl, space, factor) {
   const hidden = startHidden(fl), pts = [];
   // sampled in mm (so the 0.01 mm sag is true mm whatever the unit), then back to drawing units
   for (const q of polylines({ ...fl, items: fl.items.filter((it) => it.k === 'p').map((it) => it.fill ? { ...it, fill: 0 } : it) }, factor, hidden).polys) for (let i = 0; i < q.length; i += 2) pts.push([q[i] / factor, q[i + 1] / factor]);

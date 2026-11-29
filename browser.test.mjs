@@ -21085,8 +21085,56 @@ try {
     await page.keyboard.press('Escape');
   });
 
+  await step('TODO 363: Auto fit sizes the sheet to every part, or the selection, plus the grippers; parts, balloons stay on the screen; one Undo; light and dark', async () => {
+    await freshLayoutWithPlate();
+    const put = async (x, y) => { await partTab(); await t('px').fill(String(x)); await t('px').press('Enter'); await partTab(); await t('py').fill(String(y)); await t('py').press('Enter'); };
+    const box = async () => { await partTab(); return (await Promise.all(['px', 'py', 'pw', 'ph'].map((id) => t(id).inputValue()))).map(Number); };
+    await put(100, 420);
+    await t('panel-library').click(); await libCard('Dial').locator('[data-testid=lib-add]').click(); await t('ptab-drawing').click();
+    await put(400, 300);
+    const [, , dw, dh] = await box();
+    await setGrips({ Top: 5, Right: 15, Bottom: 20, Left: 10 });
+    await page.keyboard.press('Escape');
+    await page.locator('[data-tool=balloon]').click();
+    await said(/^Click the feature to balloon/);
+    await page.waitForTimeout(200); await frames();                      // as TODO 156e4a: the first click waits for the canvas to settle
+    await click(150, 450); await click(250, 560);
+    await page.waitForTimeout(200); await frames();
+    await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await page.waitForTimeout(200); await frames();
+    await click(800, 600);                                               // nothing selected: every part
+    const balloonAt = async () => { const b = await page.locator('[data-testid=balloon] .bal-c').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2, 0, 0]; };       // the centre: an Auto diameter follows the sheet size
+    const autoFit = async () => { await layoutTab(); await page.getByRole('button', { name: 'Auto fit', exact: true }).click(); await frames(); };
+    const W = Math.ceil(400 + dw - 100 + 25), H = Math.ceil(Math.max(480, 300 + dh) - 300 + 25);
+    await layoutTab(); await frames();
+    assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit');
+    const was = await partsOnScreen(), bal = await balloonAt();
+    await autoFit();
+    assert.deepEqual(await sheetSize(), [String(W), String(H)]);
+    await said(new RegExp(`Sheet ${W} × ${H} mm, fitted to the parts\\. Ctrl\\+Z takes it back$`));
+    sameOnScreen(await partsOnScreen(), was, 'Auto fit');
+    sameOnScreen([await balloonAt()], [bal], 'Auto fit (balloon)');
+    assert.equal((await histLabels()).at(-1), 'Auto fit sheet');
+    await shotBoth('s363-autofit', async () => { await frames(); });
+    await click(30, 155); assert.deepEqual((await box()).slice(0, 2), [10, 140], 'the plate ends at the left gripper line');       // not (60,170): the balloon's tip is there now
+    await click(310 + dw / 2, 20 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [310, 20], 'the dial ends at the bottom gripper line');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.keyboard.press('Escape'); await frames();
+    await click(400 + dw / 2, 300 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [400, 300], 'one Undo puts the positions back');
+    await autoFit();
+    assert.deepEqual(await sheetSize(), [String(Math.ceil(dw + 25)), String(Math.ceil(dh + 25))], 'the selected dial only');
+    await said(/fitted to the selection; 1 now is off the sheet \(drawn in orange\)\. Ctrl\+Z takes it back$/);
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1024, height: 700 }); await layoutTab(); await frames();
+    const b = await page.getByRole('button', { name: 'Auto fit', exact: true }).boundingBox();
+    assert.ok(b && b.x >= 0 && b.x + b.width <= 1024, 'Auto fit is on screen at 1024 px: ' + JSON.stringify(b));
+    await page.screenshot({ path: `${shotDir}/s363-autofit-1024.png` });
+    await page.setViewportSize(size);
+    await closeTabs(/./);
+  });
+
   // Plate A is 100 × 60: (100,420), (700,360) here; a Dial at (400,300)
-  await step('TODO 362: every sheet resize path snaps to a part edge within 10 px: a gripper side puts the sheet edge or the gripper line on it (line or handle drag), click-then-click, a second layout tab; Alt skips', async () => {
+  await step('TODO 362:every sheet resize path snaps to a part edge within 10 px: a gripper side puts the sheet edge or the gripper line on it (line or handle drag), click-then-click, a second layout tab; Alt skips', async () => {
     await threeParts();
     const bad = [];
     // the pointer is left at `to` (+ dx screen px) with the drag held, the readout and note are read, Esc cancels
