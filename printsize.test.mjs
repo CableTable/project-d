@@ -14,20 +14,25 @@ test('need: both grippers + ups x part + (ups - 1) x gap + extra gaps, in cm', (
   close(needCm(1, 215, 8, [15, 0]), 23, 'one up has no gap');
 });
 
-test('division: the smallest of /2../16 that holds the need, never rounded up past the jumbo', () => {
+test('division: the smallest of /1../16 that holds the need, never rounded up past the jumbo', () => {
   assert.deepEqual(fitDivision(123, 46.8), { n: 2, cm: 61.5 });
   assert.deepEqual(fitDivision(123, 29.108), { n: 4, cm: 30.75 });
-  assert.deepEqual([fitDivision(42, 46.8), fitDivision(42, 29.108)], [null, null], '42 / 2 = 21 holds neither');
+  assert.deepEqual(fitDivision(42, 29.108), { n: 1, cm: 42 }, 'fits only once: the whole side');
+  assert.deepEqual(fitDivision(42, 42), { n: 1, cm: 42 });
+  assert.equal(fitDivision(42, 46.8), null);
   assert.deepEqual(fitDivision(123, 1), { n: 16, cm: 7.68 });
   assert.deepEqual(fitDivision(100, 11), { n: 9, cm: 11.11 });        // 9 x 11.11 = 99.99
+  assert.deepEqual(fitDivision(100, 100 / 3), { n: 3, cm: 100 / 3 }, 'an exact third is not lost to the 0.01 cut');
 });
 
 test('roll length rounds up to 0.5 cm', () => {
   assert.deepEqual([40.1, 40.5, 29.108, 46.8].map(roundUpHalf), [40.5, 40.5, 29.5, 47]);
 });
 
-test('his Excel print size does not come out of 123 x 42 by /2../16 either way round', () => {
-  assert.deepEqual(sheetPlans({ jumboL: 123, jumboW: 42, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA }), []);
+test('his Excel job: 2 x 1 print sheets from 123 x 42 (the 42 side is used once); turned does not fit', () => {
+  const plans = sheetPlans({ jumboL: 123, jumboW: 42, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA });
+  assert.deepEqual(plans.map((p) => [p.turned, p.w, p.h, p.nL, p.nW, p.sheets, p.parts]), [[false, 61.5, 42, 2, 1, 2, 32]]);
+  assert.deepEqual(sheetPlans({ jumboL: 40, jumboW: 40, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA }), []);
 });
 
 test('sheet: sheets and parts per jumbo, cutting waste, Cut use and Part use', () => {
@@ -51,8 +56,8 @@ test('sheet: both turns; the best has most parts per jumbo, then least waste', (
 
 test('roll: division across, length up to 0.5 cm, unused width %, parts per sheet length', () => {
   const plans = rollPlans({ rollW: 74, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA });
-  assert.equal(plans.length, 1, '46.8 does not fit 74 / 2 across');
-  const [p] = plans;
+  assert.deepEqual(plans.map((x) => [x.turned, x.n, x.best]), [[false, 1, false], [true, 2, true]], '46.8 across takes the whole width');
+  const [, p] = plans;
   assert.deepEqual([p.turned, p.best, p.w, p.h, p.n, p.along, p.parts], [true, true, 47, 37, 2, 47, 32]);
   close(p.unused, 0);
   close(p.unusedPct, 0);
@@ -62,5 +67,5 @@ test('roll: division across, length up to 0.5 cm, unused width %, parts per shee
   assert.deepEqual([q.w, q.h, q.n], [11.11, 60, 9]);
   close(q.unused, 100 - 9 * 11.11);
   close(q.unusedPct, 100 - 9 * 11.11);
-  assert.deepEqual(rollPlans({ rollW: 50, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA }), []);
+  assert.deepEqual(rollPlans({ rollW: 20, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA }), []);
 });

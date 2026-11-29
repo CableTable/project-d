@@ -9,11 +9,10 @@ export function needCm(ups, part, gap, grips, extra = []) {
   return mm / 10;
 }
 
-/** The smallest jumbo division /2../16 that still holds `need` cm: { n, cm } or null. cm is cut down to 0.01 so n of them always fit. */
+/** The smallest jumbo division /1../16 (/1 = the whole side) that still holds `need` cm: { n, cm } or null. cm is cut down to 0.01 so n of them always fit, but never below the need. */
 export function fitDivision(size, need) {
-  for (let n = 16; n >= 2; n--) {
-    const cm = Math.floor(size / n * 100 + 1e-6) / 100;
-    if (cm >= need - 1e-9) return { n, cm };
+  for (let n = 16; n >= 1; n--) {
+    if (size / n >= need - 1e-9) return { n, cm: Math.max(need, Math.floor(size / n * 100 + 1e-6) / 100) };
   }
   return null;
 }

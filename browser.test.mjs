@@ -11538,7 +11538,7 @@ try {
     const field = (k) => page.locator(`[data-key=${k}]`);
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
     const box = () => t('size-panel').innerText();
-    const has = async (id, re) => assert.match(await t(id).innerText(), re);
+    const has = (id, re) => page.waitForFunction(([i, src]) => new RegExp(src).test(document.querySelector(`[data-testid=${i}]`)?.innerText ?? ''), [id, re.source], { timeout: 10000 });
     const says = (id, want) => page.waitForFunction(([i, w]) => document.querySelector(`[data-testid=${i}]`)?.textContent === w, [id, want], { timeout: 10000 });
     // the sheet size strip, the grid count and Fit to sheet
     const sheetIs = (...want) => page.waitForFunction((w) => {
@@ -11550,10 +11550,10 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('sheetW').fill('320'); await field('sheetH').fill('130');
-    // 3 x 2 of 100 x 60, gap 5: 31 x 12.5 cm; 123 / 3 and 42 / 3 hold it, turned it does not fit 42 / 2
+    // 3 x 2 of 100 x 60, gap 5: 31 x 12.5 cm; 123 / 3 and 42 / 3 hold it, turned 31 takes the whole 42 side
     await has('size-need', /31\.0 × 12\.5 cm/);
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
-    assert.equal(await t('use-sheet-1').count(), 0);
+    await says('use-sheet-1', '42.0 × 13.7 cm');
     await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
     assert.equal(await t('size-roll').isVisible(), false);
     await t('use-sheet-0').click();
@@ -11565,7 +11565,8 @@ try {
     await field('sheetW').fill('130'); await field('sheetH').fill('320'); await t('rotate').selectOption('best');
     await has('grid', /90°/);
     await has('size-need', /12\.5 × 31\.0 cm/);
-    await t('use-sheet-0').click();
+    await says('use-sheet-1', '14.0 × 41.0 cm · best');                              // 0 is now the as-is one: 31 on the whole 42 side
+    await t('use-sheet-1').click();
     await sheetIs('140', '410', '6', false); await has('grid', /90°/);
     await undo(); await undo(); await undo();                                        // the click, Rotate, the typed size (one step)
     await sheetIs('320', '130', '6', true);
@@ -11593,7 +11594,7 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
 
-    await field('jumboL').fill('20'); await field('jumboW').fill('20'); await field('rollW').fill('20');
+    await field('jumboL').fill('20'); await field('jumboW').fill('20'); await field('rollW').fill('10');
     await has('size-sheet', /Too big for the jumbo/);
     await has('size-roll', /Too wide for the roll/);
     await closeTabs(/./);
