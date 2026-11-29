@@ -1072,6 +1072,16 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 :root[data-theme='dark'] { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; } }
 .btn.danger { border-color: var(--mark); color: var(--mark); font-weight: 600; }
+.autoplandlg { width: min(1100px, 100%); height: min(720px, 100%); }
+.autoplandlg .pd-left { width: 330px; gap: 8px; }
+.autoplandlg .pd-left > * { flex-shrink: 0; }
+.autoplandlg .pd-right { overflow: auto; }
+.autoplandlg .ib { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: var(--r); }
+.aprange { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 56px); gap: 4px 6px; align-items: center; font-size: 12px; }
+.aptable { border-collapse: collapse; font-size: 12px; text-align: right; background: var(--panel); }
+.aptable th, .aptable td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: top; }
+.aptable th { font-weight: 600; position: sticky; top: -18px; background: var(--panel); }
+.aptable td:first-child, .aptable td:nth-child(2) { text-align: left; }
 .nestdlg { width: min(1000px, 100%); height: min(700px, 100%); }
 .nestdlg .pd-left { width: 340px; gap: 10px; }
 .nestdlg .pd-left > * { flex-shrink: 0; }   /* a long parts list scrolls (see .nlist) instead of squashing the rows after it */

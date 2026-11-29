@@ -11802,6 +11802,84 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 364e1: Auto plan on a layout with a jumbo: live count, Run fills Sheet and Roll rows, warns above a million, Stop mid-run keeps the rows; not on a drawing tab', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'auto-plan-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'auto-plan-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), open = t('autoplan'), dlg = t('ap-dialog');
+    assert.equal(await open.isDisabled(), true, 'no part and no jumbo yet');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('rollW').fill('100');
+    await page.waitForSelector('[data-testid=autoplan]:not([disabled])');
+    await open.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shotDir}/todo364e1-panel.png` });
+    await open.click(); await dlg.waitFor();
+    const says = (id, re) => page.waitForFunction(([i, src]) => new RegExp(src).test(document.querySelector(`[data-testid=${i}]`)?.textContent ?? ''), [id, re.source], { timeout: 10000 });
+    await says('ap-part', /^Part 100 × 60 mm /);
+    await says('ap-jumbo', /^Jumbo sheet 123 × 42 cm · roll 100 cm$/);
+    const count = () => t('ap-count').textContent();
+    assert.equal(await count(), '200 combinations');
+    await t('ap-upsAlong-max').fill('5');
+    assert.equal(await count(), '100 combinations');
+    await t('ap-split').check();
+    assert.ok(Number((await count()).replace(/\D/g, '')) > 100, 'split adds the strips');
+    await t('ap-stripStep').fill('0.5');
+    await says('ap-warn', /^Strip step: 1 cm or more$/);
+    assert.equal(await t('ap-run').isDisabled(), true);
+    await t('ap-split').uncheck(); await t('ap-upsAlong-max').fill('10');
+
+    const rows = (kind) => t('ap-table').locator(`tbody tr[data-kind=${kind}]`).count();
+    const done = (text) => page.waitForFunction((want) => document.querySelector('[data-testid=ap-status]').textContent === want, text, { timeout: 60000 });
+    await t('ap-run').click(); await done('Done');
+    assert.ok(await rows('sheet') > 0 && await rows('sheet') <= 10, 'Sheet rows');
+    assert.ok(await rows('roll') > 0 && await rows('roll') <= 10, 'Roll rows');
+    const first = await t('ap-table').locator('tbody tr').first().locator('td').allTextContents();
+    assert.equal(first[0], 'Sheet');
+    assert.match(first[5], /^\d+ per jumbo$/);
+    await t('ap-table').locator('tbody tr[data-kind=roll] td').filter({ hasText: /^[\d.]+ per m$/ }).first().waitFor();
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo364e1-dialog-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+
+    // split: a plan that cuts the jumbo has a line per strip
+    await t('ap-split').check(); await t('ap-stripStep').fill('5'); await t('ap-run').click(); await done('Done');
+    await t('ap-table').locator('td', { hasText: /[LW] strip [\d.]+ cm: / }).first().waitFor();
+    await page.screenshot({ path: `${shotDir}/todo364e1-split.png` });
+    await t('ap-split').uncheck();
+
+    // above a million: a warning, and Run asks once; Stop keeps what was found
+    for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('200');
+    for (const key of ['gapX', 'gapY']) { await t(`ap-${key}-min`).fill('0'); await t(`ap-${key}-max`).fill('30'); }
+    await says('ap-warn', /^More than 1,000,000 combinations/);
+    await t('ap-run').click();
+    await says('ap-run', /^Run anyway$/);
+    assert.equal(await dlg.getAttribute('data-state'), 'idle', 'asked first, not started');
+    await t('ap-run').click();
+    await page.waitForSelector('[data-testid=ap-dialog][data-state=running] tbody tr[data-kind=roll]');
+    assert.equal(await t('ap-upsAcross-max').isDisabled(), true);
+    await t('ap-stop').click(); await done('Stopped');
+    assert.equal(await dlg.getAttribute('data-state'), 'idle');
+    const tableRows = () => t('ap-table').locator('tbody tr').allTextContents(), kept = await tableRows();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await tableRows(), kept);
+    assert.ok(await rows('sheet') > 0 && await rows('roll') > 0, 'Stop keeps the rows');
+    assert.ok(Number(await dlg.getByRole('progressbar').getAttribute('aria-valuenow')) < 100, 'stopped mid-run');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+
+    await page.locator('.dtab .tname', { hasText: 'auto-plan-part.dxf' }).click();
+    assert.equal(await open.isVisible(), false, 'Layouts only');
+    await closeTabs(/./);
+  });
+
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
     await freshLayoutWithPlate();
     await partTab(); await t('px').fill('200'); await t('px').press('Enter'); await partTab(); await t('py').fill('300'); await t('py').press('Enter');

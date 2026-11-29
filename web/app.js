@@ -99,6 +99,7 @@ import * as TB from './titleblock.js';
 import { batchFolder, batchOutDir, newBatch, outPath } from './batch-folder.js';
 import { pngSize } from './png-size.js';
 import { openNest } from './nestdlg.js';
+import { openAutoPlan } from './autoplandlg.js';
 import { openTrace } from './tracedlg.js';
 import * as TR from './trace.js';
 import * as TO from './textoutline.js';
@@ -2215,6 +2216,7 @@ function partAreaCm2(part) {
 function buildSizeSection() {
   return ui.sizeSec = h('section', { class: 'sizebox', 'data-testid': 'size-panel' },
     h('h2', { class: 'sec' }, 'Sheet size'),
+    ui.autoPlanBtn = h('button', { class: 'btn', type: 'button', title: 'Search ups, gaps and grippers for the best print sizes', 'data-testid': 'autoplan', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
     ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
     ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
     ui.sizeSheet = h('div', { class: 'sizeplans', 'data-testid': 'size-sheet' }),
@@ -2304,6 +2306,7 @@ function buildJumboSwitch() {
 function renderSizes() {
   const c = jumboCheck(), on = !!c;
   ui.sizeMsg.hidden = on;
+  ui.autoPlanBtn.disabled = !on;
   ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
   ui.sizeNeed.hidden = !on;
   ui.sizeSheet.hidden = !on || !c.sheet;
@@ -2330,6 +2333,15 @@ function renderSizes() {
       ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
         s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none('Too wide for the roll')]));
   }
+}
+
+/** Auto plan (autoplandlg.js) on the open layout's part and jumbo. Layouts only: the button sits in Print layout. */
+function openAutoPlanDialog() {
+  const c = jumboCheck();
+  if (!c) return;
+  const { s: st, part } = c;
+  openAutoPlan({ layName: curDoc().name, partName: part.name, partL: part.w, partW: part.h, partArea: partAreaCm2(part), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft) });
 }
 
 /** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */

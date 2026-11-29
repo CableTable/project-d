@@ -89,7 +89,18 @@ function keep(map, plan) {
   const key = plan.sizes.join(' '), old = map.get(key);
   if (!old || compare(plan, old) < 0) map.set(key, plan);
 }
-const best = (map, count) => [...map.values()].sort(compare).slice(0, count);
+/** The first `count` of a stable sort, in one pass: the running top 10 is asked for every 1000 combos. */
+function best(map, count) {
+  const out = [];
+  for (const plan of map.values()) {
+    if (out.length === count && compare(plan, out[count - 1]) >= 0) continue;
+    let i = out.length;
+    while (i && compare(plan, out[i - 1]) < 0) i--;
+    out.splice(i, 0, plan);
+    if (out.length > count) out.pop();
+  }
+  return out;
+}
 const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');   // either turn
 
 /**
@@ -101,7 +112,8 @@ const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3))
  * A plan: sheet { parts, waste } or roll { perMetre, unusedPct }, sizes (print sizes), side ('L' / 'W' cut into strips, or null) and
  * strips: [{ size (strip cm, split only), cols, rows, gapX, gapY, grip, extraCols, extraRows, ...its printsize.js plan }]
  * (that plan's percentages are of its own strip).
- * stop() true ends the search with what was found so far; progress(done, total) counts as countCombos does.
+ * stop() true ends the search with what was found so far; progress(done, total, top) counts as countCombos does,
+ * and top() is the { sheet, roll } found up to then.
  */
 export function autoPlan(input, { stop, progress } = {}) {
   const { ranges, pieces, cuts, combos, total, most } = setup(input);
@@ -109,7 +121,12 @@ export function autoPlan(input, { stop, progress } = {}) {
   const inside = (w, h) => w <= machineL + 1e-9 && h <= machineW + 1e-9;
   const fits = (p) => !(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w);
 
-  const found = pieces.map(() => new Map());
+  const lists = { sheet: new Map(), roll: new Map() };
+  const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list
+  const top = () => ({
+    sheet: best(lists.sheet, TOP).map(({ rate, used, sizes, side, strips }) => ({ parts: rate, waste: Math.max(0, jumboL * jumboW - used), sizes: sizes.length, side, strips })),
+    roll: best(lists.roll, TOP).map(({ rate, used, sizes, side, strips }) => ({ perMetre: rate, unusedPct: Math.max(0, rollW - used) / rollW * 100, sizes: sizes.length, side, strips })),
+  });
   let done = 0, stopped = false;
   search: for (let i = 0; i < combos; i++) {
     const c = {};
@@ -124,7 +141,7 @@ export function autoPlan(input, { stop, progress } = {}) {
     for (let j = 0; j < pieces.length; j++, done++) {
       if (done % 1000 === 0) {
         if (stop?.()) { stopped = true; break search; }
-        progress?.(done, total);
+        progress?.(done, total, top);
       }
       const piece = pieces[j], roll = piece.kind === 'roll';
       const plans = roll ? rollPlans({ ...o, rollW: piece.W }) : sheetPlans({ ...o, jumboL: piece.L, jumboW: piece.W });
@@ -140,16 +157,11 @@ export function autoPlan(input, { stop, progress } = {}) {
     }
   }
 
-  const lists = { sheet: new Map(), roll: new Map() };
   // shortcut: each strip keeps only its best TOP + strips plans, so a tie on parts and wastage past that can miss a fewer-sizes plan
-  const stripBest = pieces.map((piece, j) => {
-    if (piece.side) return best(found[j], TOP + most);
-    for (const plan of found[j].values()) keep(lists[piece.kind], plan);
-    return null;
-  });
+  const stripBest = pieces.map((piece, j) => (piece.side ? best(found[j], TOP + most) : null));
 
   let joined = 0;
-  for (const cut of cuts) {
+  for (const [n, cut] of cuts.entries()) {
     if (stopped) break;
     const { kind, side } = pieces[cut[0]];
     let partial = [{ rate: 0, used: 0, sizes: [], strips: [] }];
@@ -157,7 +169,7 @@ export function autoPlan(input, { stop, progress } = {}) {
       const next = new Map();
       for (const a of partial) {
         for (const b of stripBest[j]) {
-          if (++joined % 1000 === 0 && stop?.()) stopped = true;
+          if (++joined % 1000 === 0) { if (stop?.()) stopped = true; progress?.(done + n, total, top); }
           keep(next, { rate: a.rate + b.rate, used: a.used + b.used, sizes: [...new Set([...a.sizes, ...b.sizes])].sort(), side, strips: [...a.strips, ...b.strips] });
         }
       }
@@ -165,10 +177,7 @@ export function autoPlan(input, { stop, progress } = {}) {
     }
     for (const plan of partial) keep(lists[kind], plan);
   }
-  if (!stopped) progress?.(total, total);
+  if (!stopped) progress?.(total, total, top);
 
-  return {
-    sheet: best(lists.sheet, TOP).map(({ rate, used, sizes, side, strips }) => ({ parts: rate, waste: Math.max(0, jumboL * jumboW - used), sizes: sizes.length, side, strips })),
-    roll: best(lists.roll, TOP).map(({ rate, used, sizes, side, strips }) => ({ perMetre: rate, unusedPct: Math.max(0, rollW - used) / rollW * 100, sizes: sizes.length, side, strips })),
-  };
+  return top();
 }
