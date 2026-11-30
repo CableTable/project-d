@@ -2366,15 +2366,15 @@ function renderSizes() {
   }
 }
 
-/** Auto plan (autoplandlg.js) on the open layout: its parts and the library's to tick, the grid part ticked (none yet: all the layout's). */
-function openAutoPlanDialog() {
+/** Auto plan (autoplandlg.js) on the open layout: its parts and the library's to tick, the grid part ticked (none yet: all the layout's). `onSkip`: New layout's. */
+function openAutoPlanDialog(onSkip) {
   const d = curDoc(), lay = d?.lay;
   if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
   const st = lay.s, list = pickableParts(lay);
   const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
-  openAutoPlan({ title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked: st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+  openAutoPlan({ onSkip, title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
@@ -2755,7 +2755,8 @@ async function newLayoutTab() {
   const t = freshLayout('Layout ' + n);
   Object.assign(t.lay.s, jumbo);
   addTab(t, false);
-  note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
+  const hint = () => note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
+  if (Object.keys(jumbo).length) openAutoPlanDialog(hint); else hint();       // Skip ({}): by hand, no Auto plan
 }
 function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false, printData = undefined) {
   lay.name = name;

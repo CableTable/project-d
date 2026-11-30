@@ -349,10 +349,10 @@ export function openAutoPlan(cfg) {
 
   const dlg = h('div', { class: 'pdlg autoplandlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Auto plan', 'data-testid': 'ap-dialog', 'data-state': 'idle' },
     h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }),
-      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => close() }, '×')),
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, '×')),
     h('div', { class: 'pd-body' }, left, right),
     h('div', { class: 'pd-footer' }, bar, status, h('span', { style: 'flex:1' }),
-      h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => close() }, 'Close'), cancelBtn, stopBtn, runBtn));
+      h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, stopBtn, runBtn));
   const back = h('div', { class: 'pdlg-back' }, dlg);
 
   /** The line under the fields: how many combinations, or why Run is off. */
@@ -363,7 +363,7 @@ export function openAutoPlan(cfg) {
     ready = null;
     countText.textContent = '';
     warn.textContent = '';
-    if (!ticked.size) warn.textContent = 'Tick a part to plan.';
+    if (!ticked.size) warn.textContent = cfg.parts.length ? 'Tick a part to plan.' : 'Add parts in the Parts library, then tick one to plan.';
     else if (!jumbo && part) warn.textContent = 'Set a jumbo (sheet or roll) to plan.';
     else {
       try {
@@ -592,7 +592,9 @@ export function openAutoPlan(cfg) {
     back.remove();
     prevFocus?.focus?.();
   }
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  /** Closed with no row applied: Close / Skip, ×, Escape. */
+  function dismiss() { close(); cfg.onSkip?.(); }
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); } };
 
   document.addEventListener('keydown', onKey, true);
   document.body.append(back);

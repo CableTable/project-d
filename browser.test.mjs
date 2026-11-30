@@ -7740,8 +7740,9 @@ try {
       assert.deepEqual(await jumbo(), ['0', '0', '0']);
       assert.equal(await q('divisions').evaluate((e) => e.parentElement.hidden), true, 'no jumbo: the divisions box is hidden, not just folded away');
 
-      // roll, from the File menu
-      await menu('File'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click(); await q('ptab-step').click();
+      // roll, from the File menu (Create opens Auto plan, TODO 370: skipped here)
+      const skipPlan = async () => { await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' }); };
+      await menu('File'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click(); await skipPlan(); await q('ptab-step').click();
       assert.deepEqual(await jumbo(), ['0', '0', '74']);
       assert.deepEqual(await table(), ['cm Roll W', '/2 37.00', '/3 24.67', '/4 18.50', '/5 14.80']);
       await q('divisions-more').click();
@@ -7755,13 +7756,13 @@ try {
       await q('cmd-echo').click(); await q('cmd-input').fill('newlayout'); await q('cmd-input').press('Enter');
       assert.equal(await q('jumbo-l').evaluate((e) => e === document.activeElement), true, 'typed command: the L field has the focus');
       await p.keyboard.type('123'); await q('jumbo-w').fill('42'); await p.keyboard.press('Enter');
-      await q('ptab-step').click();
+      await skipPlan(); await q('ptab-step').click();
       assert.deepEqual(await jumbo(), ['123', '42', '0']);
       assert.deepEqual((await table()).slice(0, 2), ['cm Sheet L Sheet W', '/2 61.50 21.00']);
 
       // both, from the Layout menu; edit in the panel, Undo
       await menu('Layout'); await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click();
-      await q('ptab-step').click();
+      await skipPlan(); await q('ptab-step').click();
       assert.deepEqual((await table()).slice(0, 2), ['cm Sheet L Sheet W Roll W', '/2 61.50 21.00 37.00']);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
@@ -7808,6 +7809,95 @@ try {
       // cancelled from the Start screen: still on Start
       await q('start-tab').click(); await q('start-layout').click(); await q('jumbo-cancel').click();
       assert.deepEqual([await q('jumbo-dialog').count(), await q('start-screen').isVisible()], [0, true]);
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 370: New layout opens Auto plan after the jumbo sizes; a row applies; Skip on both keeps an empty layout with no undo step', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const says = (id, re) => p.waitForFunction(([x, s]) => new RegExp(s).test(document.querySelector(`[data-testid=${x}]`)?.textContent ?? ''), [id, re.source], { timeout: 10000 });
+      // layout tabs and no Auto plan open; then the Edit menu's Undo: is there a step to take back
+      const now = async (tabs, undoable) => {
+        await p.waitForFunction((n) => document.querySelectorAll('.tabs .dtab[data-kind=layout]').length === n && !document.querySelector('[data-testid=ap-dialog]'), tabs, { timeout: 10000 });
+        await p.locator('[data-menu=Edit]').click();
+        assert.equal(await p.getByRole('menuitem', { name: 'Undo', exact: true }).isEnabled(), undoable, 'an undo step');
+        await p.keyboard.press('Escape');
+      };
+      const create = async () => { await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-ok').click(); await q('ap-dialog').waitFor(); };
+      const hint = /New layout: set the sheet/;
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+
+      // Skip on the sizes: an empty layout, no Auto plan
+      await q('new-layout').click(); await q('jumbo-skip').click();
+      await says('cmd-prompt', hint); await now(1, false);
+
+      // empty library: Create opens Auto plan, its Close reads Skip; Skip, × and Escape keep the layout
+      for (const [i, leave] of [() => q('ap-close').click(), () => q('ap-dialog').getByRole('button', { name: 'Close', exact: true }).first().click(), () => p.keyboard.press('Escape')].entries()) {
+        await q('new-layout').click(); await create();
+        await says('ap-warn', /^Add parts in the Parts library, then tick one to plan\.$/);
+        await says('ap-close', /^Skip$/);
+        await leave(); await q('ap-dialog').waitFor({ state: 'detached' });
+        await says('cmd-prompt', hint); await now(i + 2, false);
+      }
+      await q('ptab-step').click();
+      await p.waitForFunction(() => document.querySelector('[data-key=jumboL]').value === '123' && document.querySelector('[data-key=jumboW]').value === '42');
+
+      // a saved layout opens without it (and puts its parts in the library)
+      const made = newLayout('Seed 370');
+      for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40]]) {
+        const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+        made.parts[id] = makePart(id, name, doc, 1);
+      }
+      made.s.gridPart = 'a';
+      made.placed = [{ partId: 'b', x: 0, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+      await q('picker').setInputFiles({ name: 'seed-370.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(p, 'seed-370.dxf'); await now(5, false);
+
+      // Create: Auto plan on the new layout, nothing ticked; a row click applies, one Undo
+      await q('new-layout').click(); await create();
+      await says('ap-warn', /^Tick a part to plan\.$/);
+      await says('ap-close', /^Skip$/);
+      await p.waitForFunction(() => { const l = [...document.querySelectorAll('[data-testid=ap-list] input')]; return l.length === 2 && !l.some((e) => e.checked); });
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await p.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await p.waitForTimeout(200);
+        await p.screenshot({ path: `${shotDir}/todo370-${name}.png` });
+      }
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await p.evaluate(() => { delete document.documentElement.dataset.theme; });
+      await q('ap-list').locator('.nrow', { hasText: 'Plan A' }).locator('input').check();
+      await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+      await q('ap-table').locator('tbody tr[data-kind=sheet]').first().locator('td').nth(5).click();
+      await q('ap-dialog').waitFor({ state: 'detached' });
+      await says('cmd-prompt', /Auto plan: sheet /);
+      await p.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 0);
+      await now(6, true);
+      await p.locator('[data-menu=Edit]').click(); await p.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+      await p.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '0');
+
+      // opened from the panel it is the usual dialog: Close, no New layout hint
+      await q('nest').click(); await q('ap-dialog').waitFor();
+      await says('ap-close', /^Close$/);
+      await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' });
+      await p.waitForFunction(() => !/New layout: set the sheet/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+
+      // the other entries: File menu, Layout menu, typed command (Enter creates), Start screen
+      for (const enter of [
+        async () => { await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'New layout', exact: true }).click(); },
+        async () => { await p.locator('[data-menu=Layout]').click(); await p.getByRole('menuitem', { name: 'New layout', exact: true }).click(); },
+        async () => { await q('cmd-echo').click(); await q('cmd-input').fill('newlayout'); await q('cmd-input').press('Enter'); },
+        async () => { await q('start-tab').click(); await q('start-layout').click(); },
+      ]) {
+        await enter(); await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-w').press('Enter');
+        await q('ap-dialog').waitFor(); await says('ap-close', /^Skip$/);
+        await p.keyboard.press('Escape'); await q('ap-dialog').waitFor({ state: 'detached' });
+      }
+      await q('start-screen').waitFor({ state: 'hidden' }); await now(10, false);
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
   });
