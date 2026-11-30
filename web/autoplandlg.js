@@ -4,11 +4,11 @@
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos } from './autoplan.js';
-import { divisions, BUDGET, CAP } from './autoplanmany.js';
+import { divisions, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
 
 const WARN = 1e6;
-const SLOW = 20;          // Best fit on more print sizes than this asks first
+const SLOW = 20;          // a many-part Run on more print sizes than this asks first
 const MAX_CUTS = 500000;
 const RANGES = [['upsAcross', 'Ups across'], ['upsAlong', 'Ups along'], ['gapX', 'Gap X, mm'], ['gapY', 'Gap Y, mm'], ['grip', 'Grippers, mm'], ['extraX', 'Extra gap X, mm'], ['extraY', 'Extra gap Y, mm']];
 const PRINT = [['printL', 'Print size L'], ['printW', 'Print size W']];
@@ -240,7 +240,7 @@ export function openAutoPlan(cfg) {
   maxSets.hidden = typed.mode !== 'sets';
   // for two or more parts; the one-part grid search lays the part as it is
   const turnStep = named('Angle step, degrees', one('turnStep', 'Angle step, degrees'));
-  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', `Whole degrees, ${BUDGET / 1000} s a size, ${CAP / 60000} min a Run`], ['all', 'Angle step', 'Quicker with a big step']], () => { turnStep.hidden = typed.turns !== 'all'; });
+  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', `Whole degrees, ${BUDGET / 1000} s a size, ${CAP / 60000} min a Run`], ['all', 'Angle step', `${STEP_BUDGET / 1000} s a size, ${CAP / 60000} min a Run`]], () => { turnStep.hidden = typed.turns !== 'all'; });
   turnStep.hidden = typed.turns !== 'all';
 
   const list = cfg.parts.map((p, i) => {
@@ -430,10 +430,11 @@ export function openAutoPlan(cfg) {
       warn.textContent = 'More than 1,000,000 combinations: this can take a long time. Press Run anyway to start.';
       return;
     }
-    if (ready.many && ready.input.rotations === 'free' && ready.sizes > SLOW && !asked) {
+    if (ready.many && ready.sizes > SLOW && !asked) {
       asked = true;
       cancelBtn.hidden = false;
-      warn.textContent = `Best fit on ${ready.sizes} print sizes: about ${Math.ceil(ready.sizes * BUDGET / 60000)} min. A Run stops at ${CAP / 60000} min and keeps its rows.`;
+      const free = ready.input.rotations === 'free';
+      warn.textContent = `${free ? 'Best fit' : 'Angle step'} on ${ready.sizes} print sizes: about ${Math.ceil(ready.sizes * (free ? BUDGET : STEP_BUDGET) / 60000)} min. A Run stops at ${CAP / 60000} min and keeps its rows.`;
       warn.scrollIntoView({ block: 'nearest' });
       return;
     }

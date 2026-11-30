@@ -2863,6 +2863,8 @@ export function openNestDialog(counts = null, autoRun = false) {
   const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
   const area = { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip };
   if (!(area.w > 0 && area.h > 0)) { note('Auto-nest: the grippers leave no room on the sheet'); return; }
+  // no button opens it now, so a panel field may still have the focus: closing would give it back and Ctrl+Z would undo its text
+  if (document.activeElement?.matches('input, textarea')) document.activeElement.blur();
   openNest({
     layName: d.name, sheetW: s.sheetW, sheetH: s.sheetH, area, grips: { top: s.gripTop, right: s.gripRight, bottom: s.gripBottom, left: s.gripLeft },
     gap: Math.max(s.gapX, s.gapY), parts, fixed, autoRun,

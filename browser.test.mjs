@@ -12232,6 +12232,16 @@ try {
       made.parts[id] = makePart(id, name, doc, 1);
     }
     Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    // no placed parts: Auto plan still opens on the grid part
+    await t('picker').setInputFiles({ name: 'plan-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-grid.dxf');
+    await t('ptab-step').click();
+    await t('nest').click(); await t('ap-dialog').waitFor();
+    await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked, nothing placed');
+    await becomes(() => t('ap-part').textContent(), 'Part 100 × 60 mm (Plan A)');
+    await page.keyboard.press('Escape'); await t('ap-dialog').waitFor({ state: 'detached' });
+    await closeTabs(/./);
+
     made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));   // a saved layout keeps only parts in use
     await t('picker').setInputFiles({ name: 'plan-parts.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
     await waitTab(page, 'plan-parts.dxf');
@@ -12285,7 +12295,15 @@ try {
     await becomes(async () => [await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
     await becomes(() => t('ap-split').isDisabled(), true);
     await becomes(() => t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
-    for (const name of ['Plan A', 'Plan B']) await tick(name).uncheck();
+    // three parts run too; narrowed to a few print sizes, then the minimums put back
+    await tick('Plan C').check();
+    await shows('ap-part', '3 parts ticked');
+    const mins = ['ap-printL-min', 'ap-printW-min'], was = [];
+    for (const id of mins) { was.push(await t(id).inputValue()); await t(id).fill('20'); }
+    await run();
+    await looks('3-ticked');
+    for (const [i, id] of mins.entries()) await t(id).fill(was[i]);
+    for (const name of ['Plan A', 'Plan B', 'Plan C']) await tick(name).uncheck();
     await shows('ap-warn', 'Tick a part to plan.');
     await becomes(() => t('ap-run').isDisabled(), true);
 
@@ -12370,6 +12388,15 @@ try {
     await t('ap-cancel').click();
     await becomes(async () => [await t('ap-cancel').isVisible(), await t('ap-warn').textContent(), await dlg.getAttribute('data-state')], [false, '', 'idle']);
 
+    // an angle step over 20 sizes says how long too
+    await t('ap-turns-all').click();
+    await t('ap-run').click();
+    await becomes(async () => /^Angle step on \d+ print sizes: about \d+ min\. A Run stops at 2 min/.test(await t('ap-warn').textContent()), true);
+    await becomes(async () => [await t('ap-cancel').isVisible(), await dlg.getAttribute('data-state')], [true, 'idle']);
+    await looks('estimate-step');
+    await t('ap-cancel').click();
+    await t('ap-turns-free').click();
+
     for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
     await shows('ap-count', '4 print sizes');
 
@@ -12384,6 +12411,12 @@ try {
     // Fill, angle step 90: every part on each row, most parts first, sizes inside the range
     await t('ap-turns-all').click();
     await becomes(() => step.inputValue(), '90');
+    // angle step 100: what the search is given
+    await page.evaluate(() => { const send = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...rest) { window.apTurns = m?.input?.rotations; Worker.prototype.postMessage = send; return send.call(this, m, ...rest); }; });
+    await step.fill('100');
+    await run();
+    await becomes(() => page.evaluate(() => window.apTurns), [0, 100, 200, 300]);
+    await step.fill('90');
     await run();
     await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
     await becomes(async () => (await cells(1)).length > 1 && (await cells(1)).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);

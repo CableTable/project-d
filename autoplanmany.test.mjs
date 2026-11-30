@@ -1,7 +1,7 @@
 // node --test autoplanmany.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanMany, divisions } from './web/autoplanmany.js';
+import { autoPlanMany, divisions, CAP } from './web/autoplanmany.js';
 
 const box = (id, w, h) => ({ id, poly: [[0, 0], [w, 0], [w, h], [0, h]] });
 // a 20 × 10 cm jumbo, only the whole of it (print size L at least 20 cm)
@@ -55,7 +55,18 @@ test('TODO 373b: more parts come first; progress per size; stop keeps what was f
   assert.equal(run(input, { stop: () => n++ >= 1 }).length, 1);
 });
 
-test('TODO 373b: an angle step gives the turns; a Best fit Run stops at its cap with what it found, the others are not capped', () => {
+test('TODO 373b: an angle step 90 Run over 30 sizes stops at 2 min', () => {
+  // 100 × 90 cm, L and W from 18 cm: 5 × 5 sheet divisions, and 5 roll widths of a 90 cm roll
+  const input = { jumboL: 100, jumboW: 90, rollW: 90, printL: { min: 18, max: 0 }, printW: { min: 18, max: 0 }, parts: [box('a', 80, 80), box('b', 60, 60)], mode: 'sets', maxSets: 1 };
+  assert.ok(divisions(input).length >= 30, String(divisions(input).length));
+  let t = 0, last;
+  // each look at the clock is 3 s on, so a size costs several seconds and the 2 min run out first
+  const rows = run(input, { now: () => (t += 3000), progress: (done, total) => { last = [done, total]; } });
+  assert.ok(rows.length > 0 && last[0] < last[1], 'stopped with sizes left: ' + last);
+  assert.ok(t >= CAP && t < CAP + 30000, 'at the cap: ' + t);
+});
+
+test('TODO 373b: an angle step gives the turns; every Run stops at its cap with what it found', () => {
   const bar = { jumboL: 11, jumboW: 11, printL: { min: 11, max: 0 }, printW: { min: 11, max: 0 }, parts: [box('bar', 120, 10)] };
   assert.ok(run({ ...bar, rotations: [0, 45, 90, 135, 180, 225, 270, 315] })[0].total >= 1);
   let t = 0;
@@ -64,8 +75,8 @@ test('TODO 373b: an angle step gives the turns; a Best fit Run stops at its cap 
   assert.ok(run({ ...sizes, rotations: 'free' }, opts).length > 0);
   assert.ok(seen.at(-1)[0] < seen.at(-1)[1], 'sizes left out: ' + seen.at(-1));
   seen.length = 0;
-  run(sizes, opts);
-  assert.equal(seen.at(-1)[0], seen.at(-1)[1]);
+  assert.ok(run(sizes, opts).length > 0);
+  assert.ok(seen.at(-1)[0] < seen.at(-1)[1], 'an angle step is capped too: ' + seen.at(-1));
 });
 
 test('TODO 373b: Best fit turns a part to any angle (a bar that only goes on the diagonal); 90° steps skips it', () => {

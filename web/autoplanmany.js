@@ -4,8 +4,8 @@ import { printSizeFits } from './autoplan.js';
 import { packSteps, freeTry, polyAt, polyBox, polyArea, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
 
-// BUDGET: ms of search on one print size (grill-373 F5); CAP: ms for a whole any-angle Run
-export const BUDGET = 5000, CAP = 120000;
+// ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
+export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
 const TOP = 10, TOL = 0.001, MAX_TRIES = 300;
 const division = (side, n) => Math.floor(side / n * 100 + 1e-6) / 100;   // cm, cut down to 0.01 as printsize.js fitDivision
 
@@ -61,7 +61,7 @@ function packSets(parts, area, gap, maxSets, { rotations, angles }, cut) {
 /**
  * Fill, one try: the count combinations with at least one of each part. Every count of each part but the smallest is packed together with as
  * many of the smallest as go with it. found(placements) for each combination that holds; most(): the best total so far.
- * shortcut: MAX_TRIES combinations and BUDGET ms a size, fewest big parts first (where the most parts are); raise them if a better mix is missed.
+ * shortcut: MAX_TRIES combinations and the size's ms budget, fewest big parts first (where the most parts are); raise them if a better mix is missed.
  */
 function packCombos(parts, area, gap, { rotations, angles }, cut, found, most) {
   const last = parts.length - 1, areas = parts.map((p) => polyArea(p.poly)), room = area.w * area.h;
@@ -133,11 +133,11 @@ function plan(input, size, { now, budget, end }) {
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for.
  * A row: { kind, w, h (cm), counts (as parts), total, sets, waste (% of the print sheet) }.
- * progress(done, total, rows) after each print size; stop() true ends the search with what was found, as does a 'free' Run at `cap` ms.
+ * progress(done, total, rows) after each print size; stop() true ends the search with what was found, as does a Run at `cap` ms.
  */
-export function autoPlanMany(input, { stop, progress, now = Date.now, budget = BUDGET, cap = CAP } = {}) {
+export function autoPlanMany(input, { stop, progress, now = Date.now, budget = input.rotations === 'free' ? BUDGET : STEP_BUDGET, cap = CAP } = {}) {
   const sizes = divisions(input), fits = fitsLimits(input), better = order(input.mode);
-  const end = input.rotations === 'free' ? now() + cap : Infinity;
+  const end = now() + cap;
   let rows = [];
   if (!sizes.length) progress?.(0, 0, rows);          // nothing inside the limits: still say so
   for (const [i, size] of sizes.entries()) {
