@@ -12463,7 +12463,8 @@ try {
     const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
     const saved = async () => { const { text } = await downloaded(() => page.keyboard.press('Control+s')); return { text, lay: layoutFromRaw(readDxf(text)) }; };
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
-    const sheetIs = (want) => page.waitForFunction((w) => ['sheetW', 'sheetH'].every((k, i) => Number(document.querySelector(`[data-key=${k}]`).value) === w[i]), want, { timeout: 10000 });
+    // want is mm; the boxes read cm (TODO 369)
+    const sheetIs = (want) => page.waitForFunction((w) => ['sheetW', 'sheetH'].every((k, i) => Number(document.querySelector(`[data-key=${k}]`).value) === +(w[i] / 10).toFixed(2)), want, { timeout: 10000 });
     const at = (list) => list.map((p) => [p.partId, p.x, p.y, p.rot]);
     const looks = async (what) => {
       for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {

@@ -166,7 +166,7 @@
   "TODO 364e2: an Auto plan row clicked sets the layout in one undo step, a split row all its strips or one strip at a time; the typed ranges are saved with the layout": 4,
   "TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part": 2,
   "TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets; one part with no jumbo says so": 7,
-  "TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it": 8,
+  "TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it": 7.4,
   "TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes": 3,
   "TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too": 10,
   "Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts": 1.85,
