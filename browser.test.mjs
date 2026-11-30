@@ -3581,7 +3581,7 @@ try {
       await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
       assert.equal(await q('ptab-step').isDisabled(), false);
       assert.ok((await q('size-strip').boundingBox()).y < (await p.locator('.panel-top').boundingBox()).y);
-      assert.deepEqual(await titles(), ['Properties', 'Parts on this layout', 'Extra gaps']);
+      assert.deepEqual(await titles(), ['Properties', 'Parts on this layout']);
       for (const id of ['ptab-objects', 'panel-library', 'ptab-step', 'ptab-drawing']) {
         await q(id).click(); await fit(290); await fit(220);
         assert.equal(await p.locator('.panel-title').textContent(), await q(id).textContent());
@@ -3754,8 +3754,8 @@ try {
     };
     const expected = {
       Drawing: { drawing: ['Properties', 'Select', 'Guides', 'Drawing scale', 'Outlines in this drawing', 'Tiny gaps', 'Duplicates'], objects: [], library: ['Parts'], step: null },
-      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout', 'Extra gaps'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Sheet size'] },
-      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Sheet size'] },
+      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
+      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
       Compare: { drawing: ['Properties', 'Select', 'Guides', 'Compare', 'Differences'], objects: [], library: ['Parts'], step: null },
     };
     const audit = async (kind) => {
@@ -11548,10 +11548,12 @@ try {
     await gap('r2'); await page.keyboard.type('10');
     await becomes(async () => (await ys()).filter((y) => y === 140), [140], 'its third row moved 10 mm');
     await becomes(() => page.locator('[data-gap-row] .lbl:first-child').allTextContents(), ['After row 2: +', 'After column 1: +']);
-    // with a copy selected the list cannot be typed in: its panel is hidden (282b1)
+    // with a copy selected: not in Properties; it stays on the Print layout tab (TODO 375)
     await copy();
     await t('ptab-drawing').click();
     assert.equal(await t('gap-panel').isVisible(), false);
+    await t('ptab-step').click();
+    assert.equal(await t('gap-panel').isVisible(), true);
     await closeTabs(/./);
   });
 
@@ -11587,6 +11589,52 @@ try {
     await becomes(() => page.locator('.gap-sel').count(), 1, 'a click in the empty gap picks it');
     await becomes(() => page.locator('[data-gap-row=r1] input').evaluate((i) => i === document.activeElement), true, 'its field has the focus');
     await becomes(sel, 0);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 375: a click on a gap opens the Print layout tab at Extra gaps with the new row focused; Properties has none; the selected part stays selected; light, dark, 1024 px', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Gap tab'), small = newDoc(4), other = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0)); addEntities(other, roundRect(0, 0, 50, 50, 0));
+    made.parts.grid = makePart('grid', 'Grid part', small, 1); made.parts.other = makePart('other', 'Other part', other, 1);
+    made.placed.push({ partId: 'other', x: 900, y: 20, rot: 0 });
+    Object.assign(made.s, { sheetW: 1000, sheetH: 700, gridPart: 'grid', rows: 4, cols: 2, fit: true, align: 'topleft', gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0 });
+    await t('picker').setInputFiles({ name: 'gap-tab.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'gap-tab.dxf');
+    await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape');
+    const gap = () => page.locator('[data-gap=r1]').click({ force: true, position: { x: 30, y: 5 } });
+    const field = page.locator('[data-gap-row=r1] input');
+    // focused, and not under the sticky foot
+    const onTop = () => field.evaluate((i) => { const r = i.getBoundingClientRect(); return i === document.activeElement && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === i; });
+    assert.equal(await page.locator('[data-docker=drawing] [data-testid=gap-panel]').count(), 0, 'Properties has no Extra gaps');
+    const n = await nParts();
+    await page.locator(`[data-group=parts] [data-i="${n - 1}"] .part-hit`).click({ force: true });       // the loose part, after the grid's copies
+    await becomes(() => t('pp-name').textContent(), 'Other part');
+    await gap();
+    assert.equal(await t('ptab-step').getAttribute('aria-selected'), 'true');
+    assert.equal(await onTop(), true, 'the new row is focused and in view');
+    assert.equal(await page.locator('.sel-box').count() > 0, true, 'the part stays selected');
+    await page.keyboard.type('200');
+    assert.ok(await nParts() < n, 'rows were dropped');
+    assert.equal(await t('pp-name').textContent(), 'Other part', 'still the same part selected');
+    assert.equal(await page.locator('.sel-box').count() > 0, true);
+    await shotBoth('375-gap-print-layout');
+    // a grid copy whose row the gap drops: nothing else gets selected in its place
+    await field.fill(''); await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape');
+    await page.locator(`[data-group=parts] [data-i="${n - 2}"] .part-hit`).click({ force: true });       // the grid's last copy
+    await becomes(() => t('pp-name').textContent(), 'Grid part');
+    await gap(); await page.keyboard.type('200');
+    assert.equal(await page.locator('.sel-box').count(), 0, 'the dropped copy leaves no selection behind');
+    // a folded section, a folded panel and a hidden panel open for it
+    await t('gap-panel').locator('.section-toggle').click(); await t('ptab-drawing').click();
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await gap();
+    assert.equal(await onTop(), true, 'folded section, 1024 px');
+    await page.screenshot({ path: `${shotDir}/s12-375-gap-print-layout-1024.png` });
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(200);
+    await t('panel-fold').click(); await gap(); assert.equal(await onTop(), true, 'folded panel');
+    await t('panel-hide').click(); await gap(); assert.equal(await onTop(), true, 'hidden panel');
     await closeTabs(/./);
   });
 

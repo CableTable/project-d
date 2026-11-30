@@ -2462,10 +2462,10 @@ function buildPanel() {
   ui.dockerPanes = Object.fromEntries(tabs.map(([id]) => [id, h('div', { class: 'docker-pane', 'data-docker': id })]));
   ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'Transform'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6]);
   ui.partJumps = buildPropertyJumps([['Arrange', 'sec-arrange', '⇅'], ['Transform', 'sec-transform', '↻'], ['Duplicate', 'sec-duplicate', '⧉'], ['Group/lock', 'sec-group', '⚿']]);
-  ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.gapSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
+  ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
-  ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, buildSizeSection(), ui.stepFoot);
+  ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, ui.gapSec, buildSizeSection(), ui.stepFoot);
   ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
@@ -7241,22 +7241,26 @@ const gapList = (axis, gid) => gapOwner(gid)[gapKey(axis)];
 /** One change to a gap list as one undo step; on an applied grid its copies are laid again (TODO 361). */
 function gapEdit(gid, key, label, change) {
   const cur = gid && selIdxs().length ? curDoc().lay.placed[placedNow[state.sel].i] : null;   // kept selected if the re-lay drops rows before it
+  const was = selIdxs().map((k) => placedNow[k]), loose = was.filter((p) => p.src === 'loose').map((p) => p.i);
   pushLay(curDoc(), null, key, label);
   change();
-  if (gid) relayShown(curDoc().lay, gid, cur); else update();
+  if (gid) { relayShown(curDoc().lay, gid, cur); return; }
+  // placedNow lists the live grid first, so dropped rows would move the selection to another part
+  if (loose.length) selLooseMany = loose; else if (was.some((p) => p.i >= gridNow().count)) selectMany([]);
+  update();
 }
 const gapName = (axis, after) => 'After ' + (axis === 'r' ? 'row ' : 'column ') + after;
 
 /** A click on a gap: it is shaded and its extra gets a field in the panel (rows from the top, columns from the left). */
 function pickGap(key) {
-  const axis = key[0], after = Number(key.slice(1)), gid = gapGrid(), list = gapList(axis, gid);       // gid before the deselect below: it stays the target
+  const axis = key[0], after = Number(key.slice(1)), gid = gapGrid(), list = gapList(axis, gid);
   state.gapSel = { axis, after, gid };
   if (!list.some((e) => e.after === after)) list.push({ after, mm: 0 });
-  if (selIdxs().length) selectMany([]);                                  // 282b1: Extra gaps show with no part selected (grill-282b Q6)
-  if (state.ptab !== 'drawing' || docker.folded) setPtab('drawing');   // and on the Properties tab
+  if (state.ptab !== 'step' || docker.folded || !state.propsOn) setPtab('step');   // Extra gaps are on the Print layout tab (TODO 375)
+  docker.folds['gap-panel'] = false; applySectionFold(ui.gapSec); rememberDocker();   // a folded section cannot take the focus
   update();
   const inp = ui.gapList.querySelector(`[data-gap-field="${key}"]`);
-  if (inp) { inp.focus(); inp.select(); }
+  if (inp) { inp.focus(); inp.select(); inp.scrollIntoView({ block: 'center' }); }   // centre: 'nearest' can leave it under the sticky foot
 }
 /** Drops extra gaps that have no gap to sit in (beyond the last row / column), and empty ones nobody is editing. */
 function pruneGaps() {
@@ -7273,7 +7277,7 @@ function pruneGaps() {
   return changed;
 }
 let gapSig = '';
-/** The list in the Step and repeat panel: one row per extra gap, rebuilt only when the set of gaps changes (so typing keeps its field). */
+/** The list on the Print layout tab: one row per extra gap, rebuilt only when the set of gaps changes (so typing keeps its field). */
 function renderGaps() {
   const gid = gapGrid();
   const items = [...gapList('r', gid).map((e) => ['r', e]), ...gapList('c', gid).map((e) => ['c', e])].sort((a, b) => (a[0] === b[0] ? a[1].after - b[1].after : a[0] < b[0] ? 1 : -1));
@@ -14287,7 +14291,7 @@ function renderEdit() {
   }
   const selected = curLay() ? selIdxs().length > 0 : !!d?.sel?.size;
   ui.guideSec.hidden = !guideTarget() || state.panel === 'library' || (!curLay() && selected);
-  ui.partsSec.hidden = ui.gapSec.hidden = !curLay() || state.panel === 'library' || selected;
+  ui.partsSec.hidden = !curLay() || state.panel === 'library' || selected;
   ui.drawSec.hidden = ui.tinySec.hidden = ui.dupsSec.hidden = !!cmpDoc() || !on || selected;
   ui.outSec.hidden = !!cmpDoc() || !on;                    // stays with a selection: Extract part… needs one
   const sizeBody = (on && selected ? ui.propInfo : ui.drawSec).querySelector('.section-body');

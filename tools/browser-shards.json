@@ -195,6 +195,7 @@
   "placing: a part of the step and repeat grid becomes a placed part of its own when it is changed": 2.77,
   "TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm": 3.74,
   "TODO lowD1: an applied grid gap strip wider than its gap yields to the part under the cursor (press selects, drag moves); the empty gap still picks it": 3,
+  "TODO 375: a click on a gap opens the Print layout tab at Extra gaps with the new row focused; Properties has none; the selected part stays selected; light, dark, 1024 px": 4,
   "TODO lowD1: one jumbo Sheet L or W alone in the panel says it needs both and adds no divisions column; light, dark, 1024 px": 3,
   "placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark": 8.54,
   "TODO 36: Shift-click adds and removes parts; a rubber band selects the parts fully inside; the pick-order numbers, the box and its readout, the Arrange section": 4.65,
