@@ -12,8 +12,8 @@ import { openShortcuts } from './shortcutdlg.js';
 import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
-import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf } from './layout.js';
-import { needCm, sheetPlans, rollPlans, jumboView } from './printsize.js';
+import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL } from './layout.js';
+import { needCm, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -435,6 +435,8 @@ function flagInvalid(input, bad) {
 const clearInvalid = (input) => { input.addEventListener('focus', () => flagInvalid(input, false)); };
 const SIZE_KEYS = ['sheetW', 'sheetH', ...Object.values(GRIP_KEYS)];     // sheet sizes (the strip on the right panel) and grippers (Print layout tab)
 const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW', 'rollLen'];
+const BOX_PER = { sheetW: 10, sheetH: 10 };       // TODO 369: the print sheet boxes read cm; state, file and undo stay mm
+const boxText = (key, v) => String(BOX_PER[key] ? +(v / BOX_PER[key]).toFixed(2) : v);
 const JUMBO_PAIR = 'A jumbo sheet needs both L and W';       // the New layout dialog and the panel
 const MAX_SHEET = 100000;              // mm: a sheet side above this is refused (1e308 made invalid SVG)
 const MAX_JUMBO = MAX_SHEET / 10;      // the same length in cm, for the jumbo sizes
@@ -450,9 +452,9 @@ const SIZE_FIELDS = {
 const sheetField = (key) => numField(SIZE_FIELDS[key][0], key, SIZE_FIELDS[key][1]);
 const jumboField = (label, key) => numField(label, key, { unit: 'cm', undo: 'Jumbo size', cap: () => MAX_JUMBO });
 function numField(label, key, opts = {}) {
-  const caption = key === 'sheetW' ? 'W mm' : key === 'sheetH' ? 'H mm' : label;
-  const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', value: String(opts.value ?? state[key]), 'data-key': key });
-  const unit = opts.unit || 'mm';
+  const caption = key === 'sheetW' ? 'W cm' : key === 'sheetH' ? 'H cm' : label;
+  const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', value: String(opts.value ?? boxText(key, state[key])), 'data-key': key });
+  const per = BOX_PER[key] || 1, unit = opts.unit || (BOX_PER[key] ? 'cm' : 'mm');
   if (opts.onEnter) {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); opts.onEnter(input.value); }
@@ -463,7 +465,7 @@ function numField(label, key, opts = {}) {
   const refusal = () => {
     const raw = input.value.trim(), v = Number(raw);
     if (!opts.int) {                      // a sheet side, gripper or gap: kept within what the sheet can hold
-      const hi = opts.cap ? opts.cap() : Infinity, lo = Math.max(opts.floor ? opts.floor() : 0, opts.min ?? 0);
+      const hi = (opts.cap ? opts.cap() : Infinity) / per, lo = +(Math.max(opts.floor ? opts.floor() : 0, opts.min ?? 0) / per).toFixed(6);
       if (raw === '' || !Number.isFinite(v)) return `${label} must be a number in ${unit}: ${lo} ${hi < Infinity ? 'to ' + hi : 'or more'}`;
       if (v > hi) return `${label} can be ${hi} ${unit} at most`;
       if (v < lo) return `${label} must be ${lo} ${unit} or more`;
@@ -484,7 +486,7 @@ function numField(label, key, opts = {}) {
     const gid = opts.int && gridEdit() && curLay().placed[placedNow[state.sel].i].gid;
     if (gid) { typed = { gid, key, v: Math.floor(v) }; return; }
     pushLay(curDoc(), null, sized ? 'sheetsize' : 'set:' + key, sized ? 'Sheet size' : opts.undo || label);
-    state[key] = opts.int ? Math.floor(v) : v;
+    state[key] = opts.int ? Math.floor(v) : +(v * per).toFixed(6);       // toFixed: 32.3 cm is 323 mm, not 323.00000000000006
     settingChanged(key);
     if (JUMBO_KEYS.includes(key)) renderJumbo();
   });
@@ -500,7 +502,7 @@ function numField(label, key, opts = {}) {
     }
     const why = curLay() ? refusal() : '';
     if ((key === 'sheetW' || key === 'sheetH') && curLay() && !Number.isInteger(state[key])) { const was = state[key]; state[key] = Math.round(was) < opts.floor() ? Math.ceil(was) : Math.round(was); touch(); update(); note(`Sheet ${key === 'sheetW' ? 'width' : 'height'} ${was} rounded to whole mm: ${state[key]}`); }
-    input.value = String(state[key]); flagInvalid(input, why); if (why) note(why);
+    input.value = boxText(key, state[key]); flagInvalid(input, why); if (why) note(why);
     if (SIZE_KEYS.includes(key)) syncFields();
   });
   clearInvalid(input);
@@ -2329,15 +2331,15 @@ function renderSizes() {
     ...lines.filter(Boolean).map((t) => h('span', { class: 'lbl' }, t)));
   const none = (text) => h('span', { class: 'lbl warn' }, text);
   if (sheet) {
-    const plans = sheetPlans(o);
+    const plans = sheetPlans(o), over = jumboOver(o);
     ui.sizeSheet.replaceChildren(h('strong', null, `Jumbo sheet ${s.jumboL} × ${s.jumboW} cm`),
-      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none('Too big for the jumbo')]));
+      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none(`Too big for the jumbo by ${over.mm} mm (${over.side})`)]));
   }
   if (roll) {
     const plans = rollPlans(o);
     ui.rollPlans.replaceChildren(h('strong', null, `Jumbo roll ${s.rollW} cm`),
       ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
-        s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none('Too wide for the roll')]));
+        s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none(`Too wide for the roll by ${rollOver(o)} mm`)]));
   }
 }
 
@@ -2483,7 +2485,7 @@ function buildPanel() {
     enabled[next].click(); enabled[next].focus();
   });
   // Sheet size (mm), pinned above the title bar and edge tabs.
-  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, mm', 'data-testid': 'size-strip', hidden: true }, sheetField('sheetW'), sheetField('sheetH'));
+  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, cm', 'data-testid': 'size-strip', hidden: true }, sheetField('sheetW'), sheetField('sheetH'));
   ui.panelTitle = h('strong', { class: 'panel-title' });
   ui.panelEl = h('aside', { class: 'panel', 'aria-label': 'Right panel' },
     buildPanelResize(), ui.sizeStrip, h('div', { class: 'panel-cols' },
@@ -2631,7 +2633,7 @@ function buildPlacedPanel() {
 
 /** Puts the open layout's fields (jumbo, size, grippers, marks, gaps, rotate, align, rows, columns) in step with the layout that is open. */
 function syncFields() {
-  for (const k of [...SIZE_KEYS, ...JUMBO_KEYS, 'gapX', 'gapY', 'rows', 'cols']) { const el = ui[k]; if (el && document.activeElement !== el) el.value = String(state[k]); }
+  for (const k of [...SIZE_KEYS, ...JUMBO_KEYS, 'gapX', 'gapY', 'rows', 'cols']) { const el = ui[k]; if (el && document.activeElement !== el) el.value = boxText(k, state[k]); }
   ui.cropCheck.checked = state.crop; ui.regCheck.checked = state.reg;
   ui.rotate.value = state.rotate; ui.align.value = state.align;
   renderJumbo();
@@ -4000,7 +4002,7 @@ function renderStep() {
   ui.pctSheet.textContent = layout.count ? Math.round(layout.usedPct) + '% of sheet' : '';
   const bad = layout.count > 0 && !layout.fits;
   ui.fitNote.hidden = !bad;
-  ui.fitNote.textContent = bad ? `Does not fit: the grid is ${fmtSize(layout.gridW)} × ${fmtSize(layout.gridH)} mm, the usable area ${fmtSize(layout.area.w)} × ${fmtSize(layout.area.h)} mm.` : '';
+  ui.fitNote.textContent = bad ? `Does not fit: ${[['wide', layout.gridW, layout.area.w], ['tall', layout.gridH, layout.area.h]].filter(([, g, a]) => g > a + TOL).map(([way, g, a]) => `${fmtSize(g - a)} mm too ${way}`).join(', ')}.` : '';
   ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
   ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });

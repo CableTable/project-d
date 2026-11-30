@@ -206,7 +206,9 @@ try {
   const t =(id) => panelControl(page, page.locator(`[data-testid=${id}]`));
   const layoutTab = () => page.locator('[data-ribbon-tab=Layout]').click();
   // TODO 364a: the Size preset list is gone; a sheet size is typed in the strip on the right panel
-  const setSheet = async (w, h) => { for (const [key, v] of [['sheetW', w], ['sheetH', h]]) { const f = panelControl(page, page.locator(`[data-key=${key}]`)); await f.fill(String(v)); await f.blur(); } };
+  // TODO 369: the sheet boxes read cm; steps keep thinking in mm
+  const sheetMm = async (loc) => +(+(await loc.inputValue()) * 10).toFixed(2);
+  const setSheet = async (w, h) => { for (const [key, v] of [['sheetW', w], ['sheetH', h]]) { const f = panelControl(page, page.locator(`[data-key=${key}]`)); await f.fill(String(v / 10)); await f.blur(); } };
   const partTab = () => page.locator('[data-ribbon-tab=Part]').click();
   // for a read that can run ahead of the repaint: poll until it equals `want` (5 s), then assert it
   const becomes = async (read, want, msg) => {
@@ -1714,7 +1716,7 @@ try {
       await q('ptab-drawing').click();
       await p.locator('[data-tool=select]').click();
       const atPoint = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
       const start = async (a, b, shift = false) => {
@@ -1844,7 +1846,7 @@ try {
       await waitTab(p, 'look-155.dxf');
       await p.locator('[data-tool=select]').click();
       const atPoint = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
       const at = async (x, y, steps = 3) => { const pt = await atPoint(x, y); await p.mouse.move(pt.x, pt.y, { steps }); return pt; };
@@ -1948,7 +1950,7 @@ try {
       await q('picker').setInputFiles({ name: 'look-157.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
       await waitTab(p, 'look-157.dxf');
       await p.locator('[data-tool=select]').click();
-      const sheet = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+      const sheet = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
       await p.mouse.click(sheet.x + 40 * sheet.width / w, sheet.y + (h - 20) * sheet.width / w);
       await p.locator('[data-testid=grip]').first().waitFor({ state: 'visible' });
       const bg = (sel) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -2082,7 +2084,7 @@ try {
       await p.locator('.or.layer[data-layer=Hidden] [data-act=vis]').click();
       await q('ptab-drawing').click(); await p.locator('[data-tool=select]').click();
       const point = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
       const pick = async (x = 150, y = 100, shift = false) => {
@@ -3882,8 +3884,8 @@ try {
       lay.placed.push({ partId: 'p', x: 84, y: 151.5, rot: 0 });
       await q('picker').setInputFiles({ name: 'R19-layout.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(lay))) });
       await tab('Part').waitFor(); assert.equal(await tab('Part').getAttribute('aria-selected'), 'true');
-      await tab('Layout').click(); await p.locator('[data-key=sheetW]').fill('420'); await p.locator('[data-key=sheetH]').fill('297');
-      assert.deepEqual(await p.locator('[data-key=sheetW], [data-key=sheetH]').evaluateAll((els) => els.map((e) => e.value)), ['420', '297']);
+      await tab('Layout').click(); await p.locator('[data-key=sheetW]').fill('42'); await p.locator('[data-key=sheetH]').fill('29.7');
+      assert.deepEqual(await p.locator('[data-key=sheetW], [data-key=sheetH]').evaluateAll((els) => els.map((e) => e.value)), ['42', '29.7']);
       assert.equal(await rb.locator('[data-key=sheetW], [data-key=sheetH], [data-key^=grip]').count(), 0, 'TODO 364a: no sizes or grippers on the ribbon');
       assert.equal(await rb.getByRole('button', { name: 'Step and repeat', exact: true }).count(), 0);
       await rb.getByLabel('Guide position in mm').fill('abc');
@@ -4157,7 +4159,7 @@ try {
     const balloon = async () => {
       await p.locator('[data-tool=balloon]').click();
       const b = await p.locator('rect.sheet').boundingBox();
-      const sc = b.width / Number(await p.locator('[data-key=sheetW]').inputValue());
+      const sc = b.width / await sheetMm(p.locator('[data-key=sheetW]'));
       await p.mouse.click(b.x + 60 * sc, b.y + b.height - 60 * sc);
       await p.mouse.click(b.x + 90 * sc, b.y + b.height - 90 * sc);
       await p.locator('[data-tool=select]').click();
@@ -5035,20 +5037,20 @@ try {
     const w0 = await f('sheetW').inputValue(), h0 = await f('sheetH').inputValue();
     await layoutTab(); await f('sheetW').fill('1e308'); await f('sheetW').blur();
     assert.equal(await f('sheetW').inputValue(), w0);
-    assert.match(await t('cmd-prompt').textContent(), /Width can be 100000 mm at most/);
-    await layoutTab(); await f('sheetH').fill('100001'); await f('sheetH').blur();
+    assert.match(await t('cmd-prompt').textContent(), /Width can be 10000 cm at most/);
+    await layoutTab(); await f('sheetH').fill('10000.1'); await f('sheetH').blur();
     assert.equal(await f('sheetH').inputValue(), h0);
     const top0 = await grip('Top').inputValue();
-    await layoutTab(); await grip('Top').fill(String(Number(h0) + 1)); await grip('Top').blur();
+    await layoutTab(); await grip('Top').fill(String(Number(h0) * 10 + 1)); await grip('Top').blur();
     assert.equal(await grip('Top').inputValue(), top0);
     assert.match(await t('cmd-prompt').textContent(), /Top can be \d+ mm at most/);
     await layoutTab(); await grip('Left').fill('10'); await layoutTab(); await grip('Right').fill('10');
-    await layoutTab(); await f('sheetW').fill('15'); await f('sheetW').blur();
+    await layoutTab(); await f('sheetW').fill('1.5'); await f('sheetW').blur();
     assert.equal(await f('sheetW').inputValue(), w0, 'narrower than Left + Right: refused');
-    assert.match(await t('cmd-prompt').textContent(), /Width must be 20 mm or more/);
+    assert.match(await t('cmd-prompt').textContent(), /Width must be 2 cm or more/);
     await layoutTab(); await grip('Left').fill('0'); await layoutTab(); await grip('Right').fill('0');
-    await layoutTab(); await f('sheetW').fill('2000'); await f('sheetW').blur();
-    assert.equal(await f('sheetW').inputValue(), '2000', 'a sane side is kept');
+    await layoutTab(); await f('sheetW').fill('200'); await f('sheetW').blur();
+    assert.equal(await f('sheetW').inputValue(), '200', 'a sane side is kept');
     await layoutTab(); await f('sheetW').fill(w0); await f('sheetW').blur();
     assert.equal(await page.locator('svg [d*="e+"]').count(), 0, 'no 1e+… in a path');
   }, { needs: ['a DXF opens on a drawing tab (no sheet); Add to layout makes a layout tab and the part fills Step and repeat'] });
@@ -5063,8 +5065,8 @@ try {
       assert.match(await t('cmd-prompt').textContent(), new RegExp(`${label} can be 100000 mm at most`));
     }
     await layoutTab(); await grip('Left').fill('5.2'); await layoutTab(); await grip('Right').fill('5.2');
-    await layoutTab(); await f('sheetW').fill('10.4'); await f('sheetW').blur();
-    assert.equal(await f('sheetW').inputValue(), '11', '10.4 rounds up: 10 would be narrower than the grippers (10.4)');
+    await layoutTab(); await f('sheetW').fill('1.04'); await f('sheetW').blur();
+    assert.equal(await f('sheetW').inputValue(), '1.1', '10.4 mm rounds up: 10 would be narrower than the grippers (10.4)');
     await layoutTab(); await grip('Left').fill('0'); await layoutTab(); await grip('Right').fill('0');
     await layoutTab(); await f('sheetW').fill(w0); await f('sheetW').blur();
     assert.equal(await f('sheetW').inputValue(), w0);
@@ -5072,7 +5074,7 @@ try {
 
   await step('preset, gripper sides and top-left align: the count and the first position follow', async () => {
     await setSheet(420, 297);
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
     assert.equal((await readout()).count, stepRepeat({ ...base, gripBottom: 0, sheetW: 420, sheetH: 297 }).count);
     await setSheet(1000, 700);
     await layoutTab(); await grip('Top').fill('30'); await layoutTab(); await grip('Bottom').fill('0');
@@ -5113,25 +5115,25 @@ try {
     // TODO 364a: the strip holds the sheet size; the grippers are on the Print layout tab, next to the gaps
     assert.deepEqual(await page.locator('.size-strip input').evaluateAll((l) => l.map((i) => i.dataset.key)), ['sheetW', 'sheetH']);
     assert.deepEqual(await page.locator('[data-testid=step-panel] [data-testid=grippers] input').evaluateAll((l) => l.map((i) => i.dataset.key)), ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']);
-    assert.equal(await f('sheetW').inputValue(), '1000');
-    await f('sheetW').fill('900');
+    assert.equal(await f('sheetW').inputValue(), '100');
+    await f('sheetW').fill('90');
     assert.equal(await page.locator('rect.sheet').evaluate((r) => +r.getAttribute('width')), 900);
     await f('gripLeft').fill('12');
     assert.equal(await page.locator('.grip-band[data-edge=left]').count(), 1, 'the left gripper is drawn');
-    await f('sheetH').fill('650'); await f('gripTop').fill('7');
+    await f('sheetH').fill('65'); await f('gripTop').fill('7');
     // a gripper sum over the sheet is refused
     await f('gripTop').fill('700'); await f('gripTop').blur();
     assert.match(await prompt(), /Top can be \d+ mm at most/);
     assert.equal(await f('gripTop').inputValue(), '7', 'the field reverts');
-    await f('sheetW').fill('10'); await f('sheetW').blur();
-    assert.match(await prompt(), /Width must be \d+ mm or more/);
-    assert.equal(await f('sheetW').inputValue(), '900');
+    await f('sheetW').fill('1'); await f('sheetW').blur();
+    assert.match(await prompt(), /Width must be [\d.]+ cm or more/);
+    assert.equal(await f('sheetW').inputValue(), '90');
     // Undo puts back the typed sizes
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
     await undo();
     assert.equal(await f('gripTop').inputValue(), '0');
     for (let i = 0; i < 3; i++) await undo();
-    assert.deepEqual(await values(), ['1000', '0', '700']);
+    assert.deepEqual(await values(), ['100', '0', '70']);
     // light and dark shots; at 900 x 700 and 1024 x 700 the strip fits in the panel and the panel in the window
     for (const [name, size, theme] of [['light', [900, 700], 'light'], ['dark', [900, 700], 'dark'], ['1024', [1024, 700], 'light']]) {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
@@ -7165,7 +7167,7 @@ try {
   // ---- editing: select an object or its connected outline, Keep only, size, Set length, undo, Save, Apply (fixtures/outline.dxf: a 100 × 60 plate)
   const sheetPx = async () => {
     const b = await page.locator('rect.sheet').boundingBox();
-    const w = Number(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue()), hh = Number(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue());
+    const w = await sheetMm(panelControl(page, page.locator('[data-key=sheetW]'))), hh = await sheetMm(panelControl(page, page.locator('[data-key=sheetH]')));
     return { b, sc: b.width / w, h: hh };
   };
   /** The client position of a drawing point (mm from the sheet's bottom-left, y up). */
@@ -7215,7 +7217,7 @@ try {
       await waitTab(p, 'select-155c.dxf');
       await p.locator('[data-tool=select]').click();
       const point = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), hh = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), hh = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (hh - y) * b.width / w };
       };
       const pick = async (x, y, key) => {
@@ -7288,7 +7290,7 @@ try {
       await waitTab(p, '155c-fixes.dxf');
       await p.locator('[data-tool=select]').click();
       const pick = async (x, y, button = 'left') => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), hh = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), hh = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         await p.mouse.click(b.x + x * b.width / w, b.y + (hh - y) * b.width / w, { button });
       };
       const count = (n) => p.waitForFunction((n) => document.querySelector('[data-testid=sel-count]').textContent.trim() === `${n} selected`, n);
@@ -7730,7 +7732,7 @@ try {
         await shows('[data-testid=jumbo-error]', why);
       }
       await q('jumbo-skip').click();
-      assert.deepEqual([await layouts(), await key('sheetW').inputValue(), await key('sheetH').inputValue()], [1, '1000', '700'], 'Skip: a plain sheet');
+      assert.deepEqual([await layouts(), await key('sheetW').inputValue(), await key('sheetH').inputValue()], [1, '100', '70'], 'Skip: a plain sheet');
       await q('ptab-step').click();
       assert.equal(await q('ptab-step').getAttribute('aria-label'), 'Print layout');
       assert.deepEqual(await jumbo(), ['0', '0', '0']);
@@ -7822,18 +7824,18 @@ try {
     assert.match(await t('step-hint').textContent(), /Add a part from the Parts library, or paste one: it is repeated over the sheet/);
     assert.equal(await t('step-foot').evaluate((e) => e.classList.contains('idle')), true, 'no grid part: only the hint');
     await setSheet(420, 297);                                                                       // this layout's own sheet
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
     await menuItem('File', 'New layout');
     assert.match((await tabNames()).at(-1), /^Layout 2$/);
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '1000', 'the new layout has its own sheet');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '100', 'the new layout has its own sheet');
     await layoutTab(); await grip('Top').fill('12');
     await page.locator('.tabs .dtab', { hasText: /^Layout 1/ }).click();
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
     assert.equal(await grip('Top').inputValue(), '0');
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '297');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '29.7');
     assert.equal(await page.locator('rect.sheet').getAttribute('width'), '420');
     await page.locator('.tabs .dtab', { hasText: /^Layout 2/ }).click();
-    assert.equal(await grip('Top').inputValue(), '12'); assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '700');
+    assert.equal(await grip('Top').inputValue(), '12'); assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '70');
     assert.equal(await page.locator('rect.sheet').getAttribute('width'), '1000');
     assert.match(await t('cmd-prompt').textContent(), /./);
     await closeTabs(/^Layout \d/);
@@ -9477,7 +9479,7 @@ try {
       await p.screenshot({ path: shotDir + '/358c1-layout-pages-1024.png' });
       await p.setViewportSize({ width: 1440, height: 900 });
       // a layout object across the whole sheet reaches both pages; its layer hidden: it is left out (the layout branch passes the hidden layers)
-      const [W, H] = [await p.locator('[data-key=sheetW]').inputValue(), await p.locator('[data-key=sheetH]').inputValue()];
+      const [W, H] = [await sheetMm(p.locator('[data-key=sheetW]')), await sheetMm(p.locator('[data-key=sheetH]'))];
       await p.locator('[data-tool=line]').click();
       await typeCmd('0,0'); await typeCmd(W + ',' + H); await p.keyboard.press('Escape');
       await p.locator('[data-tool=select]').click();
@@ -10397,7 +10399,7 @@ try {
     await rows.fill('40');
     assert.equal(await t('count').textContent(), '120');
     assert.equal(await t('fit-note').isVisible(), true);
-    assert.match(await t('fit-note').textContent(), /^Does not fit: the grid is 310 × 2\d\d\d mm, the usable area 1000 × 700 mm\.$/);
+    assert.match(await t('fit-note').textContent(), /^Does not fit: [12]\d\d\d(\.\d+)? mm too tall\.$/);
     assert.match(await t('cmd-prompt').textContent(), /Does not fit the usable area/);
     await rows.fill('2');
     // rotate and an extra gap keep working
@@ -10463,7 +10465,7 @@ try {
     assert.ok(!(await tabs()).some((x) => x.includes('•')), 'just opened: no dot');
     await t('ptab-drawing').click();
     const val = (k) => panelControl(page, page.locator(`[data-key=${k}]`)).inputValue();
-    assert.deepEqual(await Promise.all(['sheetW','sheetH', 'gripTop', 'gripRight', 'gripBottom', 'gripLeft', 'gapX', 'gapY', 'rows', 'cols'].map(val)), ['420', '297', '12', '0', '0', '8', '7', '9', '2', '2']);
+    assert.deepEqual(await Promise.all(['sheetW','sheetH', 'gripTop', 'gripRight', 'gripBottom', 'gripLeft', 'gapX', 'gapY', 'rows', 'cols'].map(val)), ['42', '29.7', '12', '0', '0', '8', '7', '9', '2', '2']);
     assert.equal(await t('rotate').inputValue(), '90'); assert.equal(await t('align').inputValue(), 'topleft');
     assert.equal(await panelControl(page, page.locator('[data-key=crop]')).isChecked(), false); assert.equal(await panelControl(page, page.locator('[data-key=reg]')).isChecked(), true);
     assert.equal(await t('fit-switch').isChecked(), false);
@@ -10761,7 +10763,7 @@ try {
   await step('invalid numbers (text, negative, 0 rows) get a message naming the allowed range, a red mark on the field, and the old value back', async () => {
     if (only) await pdfLayout();
     const cases = [['rows', '0', /Rows must be 1 or more \(up to 200\)/], ['rows', 'abc', /Rows must be 1 or more/], ['gapX', 'abc', /Gap X must be a number in mm: 0 to 100000/], ['gapY', '-4', /Gap Y must be 0 mm or more/],
-      ['sheetW', 'abc', /Width must be a number in mm: \d+ to 100000/], ['sheetH', '0', /Height must be \d+ mm or more/], ['gripLeft', '-5', /Left must be 0 mm or more/]];
+      ['sheetW', 'abc', /Width must be a number in cm: [\d.]+ to 10000/], ['sheetH', '0', /Height must be [\d.]+ cm or more/],['gripLeft', '-5', /Left must be 0 mm or more/]];
     const key = (k) => panelControl(page, page.locator(`[data-key=${k}]`)).first();
     await t('fit-switch').uncheck();
     for (const [k, v, re] of cases) {
@@ -11761,7 +11763,7 @@ try {
     await has('size-msg', /Set a jumbo and add a part/);
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
-    await field('sheetW').fill('320'); await field('sheetH').fill('130');
+    await field('sheetW').fill('32'); await field('sheetH').fill('13');
     // 3 x 2 of 100 x 60, gap 5: 31 x 12.5 cm; 123 / 3 and 42 / 3 hold it, turned 31 takes the whole 42 side
     await has('size-need', /31\.0 × 12\.5 cm/);
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
@@ -11769,19 +11771,19 @@ try {
     await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
     assert.equal(await t('size-roll').getAttribute('hidden'), '', 'no roll: the roll box is hidden, not just folded away');
     await t('use-sheet-0').click();
-    await sheetIs('410', '140', '6', false);
+    await sheetIs('41', '14', '6', false);
     await undo();
-    await sheetIs('320', '130', '6', true);                                          // one Undo: size and Fit
+    await sheetIs('32', '13', '6', true);                                            // one Undo: size and Fit
 
     // a turned Best fit grid stays turned after the click
-    await field('sheetW').fill('130'); await field('sheetH').fill('320'); await t('rotate').selectOption('best');
+    await field('sheetW').fill('13'); await field('sheetH').fill('32'); await t('rotate').selectOption('best');
     await has('grid', /90°/);
     await has('size-need', /12\.5 × 31\.0 cm/);
     await says('use-sheet-1', '14.0 × 41.0 cm · best');                              // 0 is now the as-is one: 31 on the whole 42 side
     await t('use-sheet-1').click();
-    await sheetIs('140', '410', '6', false); await has('grid', /90°/);
+    await sheetIs('14', '41', '6', false); await has('grid', /90°/);
     await undo(); await undo(); await undo();                                        // the click, Rotate, the typed size (one step)
-    await sheetIs('320', '130', '6', true);
+    await sheetIs('32', '13', '6', true);
 
     // roll: the division across, the length up to 0.5 cm, and a typed roll length
     await field('gapX').fill('6'); await field('rollW').fill('100');
@@ -11807,8 +11809,37 @@ try {
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
 
     await field('jumboL').fill('20'); await field('jumboW').fill('20'); await field('rollW').fill('10');
-    await has('size-sheet', /Too big for the jumbo/);
-    await has('size-roll', /Too wide for the roll/);
+    await has('size-sheet', /Too big for the jumbo by [\d.]+ mm \((width|height)\)/);
+    await has('size-roll', /Too wide for the roll by [\d.]+ mm/);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 376 + 369: a grid a hair over 65 x 40 cm shows no "Too big" or "Does not fit"; the sheet boxes read cm', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 306.502, 119.85, 0));
+    await t('picker').setInputFiles({ name: 'his-376.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'his-376.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`);
+    await field('jumboL').fill('65'); await field('jumboW').fill('40');
+    await field('sheetW').fill('65'); await field('sheetH').fill('40');
+    for (const k of ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']) await field(k).fill('15');
+    await field('gapX').fill('7'); await field('gapY').fill('5');              // 5 + his extra 2 after column 1: 620.004 mm of 620
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await t('rotate').selectOption('0');
+    await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
+    assert.match(await t('size-need').textContent(), /65\.0 × 40\.0 cm/);
+    assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
+    assert.equal(await t('fit-note').isVisible(), false);
+    assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
+    assert.match(await t('size-strip').innerText(), /W cm[\s\S]*H cm/);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: `${shotDir}/todo376-${theme}.png` });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await closeTabs(/./);
   });
 
@@ -11830,7 +11861,7 @@ try {
     await blur(); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
-    await field('sheetW').fill('410'); await field('sheetH').fill('140');
+    await field('sheetW').fill('41'); await field('sheetH').fill('14');
     await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     assert.equal(await t('jumbo-view-pick').isVisible(), false, 'one jumbo: no pick');
     await sw.check(); await view.waitFor();
@@ -11925,7 +11956,7 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
-    await field('sheetW').fill('410'); await field('sheetH').fill('140');
+    await field('sheetW').fill('41'); await field('sheetH').fill('14');
     await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     const ups = Number(await t('count').textContent());
     const grips = [];
@@ -12125,7 +12156,7 @@ try {
     assert.deepEqual(cells.slice(2, 5), ['2 × 3', '7 × 9', '12']);
     await sheetRows.first().locator('td').nth(5).click();
     await dlg.waitFor({ state: 'detached' });
-    const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v) * 10));
+    const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v)));
     assert.deepEqual(await panel(), { sheetW: w, sheetH: ht, gripTop: '12', gripRight: '12', gripBottom: '12', gripLeft: '12', gapX: '7', gapY: '9', rows: '3', cols: '2', fit: false, rotate: '0' });
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.screenshot({ path: `${shotDir}/todo364e2-applied.png` });
@@ -12162,14 +12193,14 @@ try {
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await uneven.getByRole('button', { name: 'Apply strip 2' }).click();
     await dlg.waitFor({ state: 'detached' });
-    const [w2, h2] = sizes[1].split(' × ').map((v) => String(Number(v) * 10));
+    const [w2, h2] = sizes[1].split(' × ').map((v) => String(Number(v)));
     assert.deepEqual([(await panel()).sheetW, (await panel()).sheetH], [w2, h2], "strip 2's print sheet");
     await page.keyboard.press('Control+z');
     assert.deepEqual(await panel(), before, 'one Undo takes strip 2 back');
     await open.click(); await dlg.waitFor(); await run();
     await sheetRows.filter({ hasText: /strip 200 cm.*strip 200 cm/ }).first().getByRole('button').press('Enter');     // by keyboard
     await dlg.waitFor({ state: 'detached' });
-    assert.deepEqual(await panel(), { ...before, sheetW: '125', sheetH: '60', rows: '1', cols: '1', fit: false, rotate: '0' });
+    assert.deepEqual(await panel(), { ...before, sheetW: '12.5', sheetH: '6', rows: '1', cols: '1', fit: false, rotate: '0' });
     await page.keyboard.press('Control+z');
     assert.deepEqual(await panel(), before, 'both strips, one Undo');
 
@@ -12251,7 +12282,7 @@ try {
   // ---- TODO 36: several parts selected; Arrange (align and distribute) ----
   /** The boxes (mm, y up) of the outlines drawn round the selected parts, in pick order. */
   const selBoxes = () => page.evaluate(() => {
-    const H = Number(document.querySelector('[data-key=sheetH]').value);
+    const H = Number(document.querySelector('[data-key=sheetH]').value) * 10;
     return [...document.querySelectorAll('[data-group=tools] .sel-multi')].map((p) => {
       const pts = p.getAttribute('points').split(' ').map((q) => q.split(',').map(Number));
       return [Math.min(...pts.map((q) => q[0])), H - Math.max(...pts.map((q) => q[1])), Math.max(...pts.map((q) => q[0])), H - Math.min(...pts.map((q) => q[1]))].map((v) => Math.round(v * 100) / 100);
@@ -13944,7 +13975,7 @@ try {
       const balloon = async () => {
         await p.locator('[data-tool=balloon]').click();
         const b = await p.locator('rect.sheet').boundingBox();
-        const scale = b.width / Number(await p.locator('[data-key=sheetW]').inputValue());
+        const scale = b.width / await sheetMm(p.locator('[data-key=sheetW]'));
         await p.mouse.click(b.x + 30 * scale, b.y + b.height - 30 * scale);
         await p.mouse.click(b.x + 45 * scale, b.y + b.height - 45 * scale);
         await p.locator('[data-tool=select]').click();
@@ -14013,7 +14044,7 @@ try {
           // A pick on the recovered sheet 1 must hit its own circle, not a line of the fresh page the pick index was built for.
           const total = (await exported()).entities.length;
           await p.locator('[data-tool=select]').click();
-          const b = await p.locator('rect.sheet').boundingBox(), scale = b.width / Number(await p.locator('[data-key=sheetW]').inputValue());
+          const b = await p.locator('rect.sheet').boundingBox(), scale = b.width / await sheetMm(p.locator('[data-key=sheetW]'));
           await p.mouse.click(b.x + 60 * scale, b.y + b.height - 65 * scale);
           await p.keyboard.press('Delete');
           assert.deepEqual(await radii(), [], 'Delete after a pick removes the recovered circle');
@@ -20898,7 +20929,7 @@ try {
         const svg = document.querySelector('.canvas > svg'), view = svg.getAttribute('viewBox').split(' ').map(Number), box = svg.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
         const m = this.getTransform(), a = m.transformPoint({ x, y }), b = m.transformPoint({ x: x + w, y: y + h });
         canvas.__backgroundRect = [view[0] + a.x / dpr * view[2] / box.width,
-          Number(document.querySelector('[data-key=sheetH]').value) - view[1] - b.y / dpr * view[3] / box.height,
+          Number(document.querySelector('[data-key=sheetH]').value) * 10 - view[1] - b.y / dpr * view[3] / box.height,
           (b.x - a.x) / dpr * view[2] / box.width, (b.y - a.y) / dpr * view[3] / box.height];
         return draw.call(this, image, x, y, w, h);
       };
@@ -20945,7 +20976,7 @@ try {
   });
 
   // ---- TODO 23: resize the sheet on a layout (R5c, right pane): select the sheet, drag a side handle, whole mm, the parts stay where they are ----
-  const sheetSize = async () => [await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), await panelControl(page, page.locator('[data-key=sheetH]')).inputValue()];
+  const sheetSize = async () => [String(await sheetMm(panelControl(page, page.locator('[data-key=sheetW]')))), String(await sheetMm(panelControl(page, page.locator('[data-key=sheetH]'))))];
   const sizeNum = async () => (await sheetSize()).map(Number);
   const near1 = (v, want, m) => assert.ok(Math.abs(v - want) <= 1.5, `${m}: ${v} is not within 1.5 of ${want}`);       // a pointer position is a pixel, and a pixel is more than a millimetre
   const handleAt = async (side) => { const b = await page.locator(`[data-sheet-handle=${side}] .ssel-h`).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -20956,7 +20987,7 @@ try {
     await page.mouse.move(b.x, b.y, { steps: 3 });
     if (!opts.hold) await page.mouse.up();
   };
-  const sizeChanged = (axis, from) => page.waitForFunction(([k, v]) => document.querySelector(`[data-key=${k}]`).value !== v, [axis, String(from)]);
+  const sizeChanged = (axis, from) => page.waitForFunction(([k, v]) => Math.abs(document.querySelector(`[data-key=${k}]`).value * 10 - v) > 0.01, [axis, from]);
   const placedXY = async () => [await page.locator('[data-testid=px]').inputValue(), await page.locator('[data-testid=py]').inputValue()];
   await step('Sheet resize: Select sheet (or a click on its edge) selects the sheet: four side handles, "Sheet selected · W × H mm", where 0,0 is; Esc or a click away deselects', async () => {
     await threeParts();
@@ -21002,7 +21033,7 @@ try {
     assert.match(await prompt(), new RegExp(`Sheet ${mw[1]} × 700 mm\\. The parts stayed where they were\\. Ctrl\\+Z takes it back$`));
     assert.equal((await histLabels()).at(-1), `Sheet ${mw[1]} × 700 mm`);
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100');
     assert.deepEqual(await placedXY(), before);
   });
 
@@ -21024,7 +21055,7 @@ try {
     assert.deepEqual((await placedXY()).map(Number), [x0 + W1 - 1000, y0 + H2 - H1]);
     assert.deepEqual((await histLabels()).slice(-3), [`Sheet 1000 × ${H1} mm`, `Sheet ${W1} × ${H1} mm`, `Sheet ${W1} × ${H2} mm`]);
     await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100' && document.querySelector('[data-key=sheetH]').value === '70');
     assert.deepEqual((await placedXY()).map(Number), [x0, y0], 'three undos put everything back');
     // Esc cancels
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
@@ -21058,8 +21089,8 @@ try {
     await sizeChanged('sheetW', 1000);
     near1((await sizeNum())[0], 1050, 'set');
     assert.equal(await page.locator('[data-testid=sheet-handle-hot]').count(), 0);
-    await layoutTab(); await panelControl(page, page.locator('[data-key=sheetW]')).fill('1000.6'); await panelControl(page, page.locator('[data-key=sheetW]')).press('Enter');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1001');
+    await layoutTab(); await panelControl(page, page.locator('[data-key=sheetW]')).fill('100.06'); await panelControl(page, page.locator('[data-key=sheetW]')).press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100.1');
     assert.match(await prompt(), /rounded to whole mm/);
     await page.keyboard.press('Escape');
   });
@@ -21101,14 +21132,14 @@ try {
     await shows('[data-testid=cmd-hist]', /^Command: STRETCH {3}Sheet W 1000 × H 440\.37 mm \(snapped to part\)/);
     await page.mouse.up();
     await sizeChanged('sheetH', 700);
-    assert.deepEqual(await sheetSize(), ['1000', '440.37']);
+    assert.deepEqual(await sheetSize(), ['1000', '440.4']);                 // 440.37 mm: the box reads 44.04 cm
     await shows('[data-key=gripTop]', '20', 'value');                        // the gripper keeps its mm
     sameOnScreen(await partsOnScreen(), screen0, 'top');
     await said(/^Sheet 1000 × 440\.37 mm\. The parts stayed where they were/);
     assert.equal((await histLabels()).length, labels0 + 1, 'one undo step');
     assert.equal((await histLabels()).at(-1), 'Sheet 1000 × 440.37 mm');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetH]').value === '70');
     // Alt: no snap, whole mm; then Esc cancels
     await page.keyboard.press('Escape');
     await sheetLineDrag([300, 680], [300, 420.6], { hold: true, alt: true });
@@ -21147,7 +21178,7 @@ try {
     assert.deepEqual((await placedXY()).map(Number), [x0 + W2 - W1, y0 + H2 - H1], 'left and bottom move the sheet positions by the change');
     for (const s of ['Top', 'Right', 'Bottom', 'Left']) await shows(`[data-key=grip${s}]`, '20', 'value');  // the grippers keep their mm
     for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100' && document.querySelector('[data-key=sheetH]').value === '70');
     // a side with gripper 0: its handle drags as before, and snaps to Plate A's right edge
     await setGrips({ Right: 0 });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
@@ -21157,7 +21188,7 @@ try {
     await shows('.ssel-whole', 'Snapped to part');
     await page.mouse.up();
     await sizeChanged('sheetW', 1000);
-    assert.deepEqual(await sheetSize(), ['800.25', '700']);
+    assert.deepEqual(await sheetSize(), ['800.3', '700']);                  // 800.25 mm: the box reads 80.03 cm
     sameOnScreen(await partsOnScreen(), screen, 'right handle');
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Escape');
@@ -21236,7 +21267,7 @@ try {
     await layoutTab(); await frames();
     assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit');
     const was = await partsOnScreen(), bal = await balloonAt();
-    const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map(String));
+    const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map((v) => String(v / 10)));
     await autoFit();
     await sized(W, H);
     assert.deepEqual(await sheetSize(), [String(W), String(H)]);
@@ -21251,7 +21282,7 @@ try {
     assert.deepEqual((await box()).slice(0, 2), [10, 140], 'the plate ends at the left gripper line');       // not (60,170): the balloon's tip is there now
     await click(310 + dw / 2, 20 + dh / 2); await partTab(); await becomes(pos, [310, 20], 'the dial ends at the bottom gripper line');
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100' && document.querySelector('[data-key=sheetH]').value === '70');
     await page.keyboard.press('Escape'); await frames();
     await click(400 + dw / 2, 300 + dh / 2); await partTab(); await becomes(pos, [400, 300], 'one Undo puts the positions back');
     await autoFit();
@@ -21306,7 +21337,7 @@ try {
     for (const end = Date.now() + 5000; String(size) !== '820,700' && Date.now() < end; size = await sheetSize()) await page.waitForTimeout(50);
     assert.deepEqual(size, ['820', '700'], `committed on a gripper side: got ${size}`);
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100');
     await setGrips({ Top: 0, Right: 0, Bottom: 0, Left: 0 });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('click then click', 'right', [803, 350], snapped(800, 700), { clicks: true });
@@ -23278,7 +23309,7 @@ try {
     await page.locator('[data-tool=balloon]').click();
     assert.equal(await t('bal-picture-only').isVisible(), true);
     // a picture tab's sheet is sized to the page: the scale is read from its height
-    const pic = async (x, y) => { const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / Number(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue()); await page.mouse.click(b.x + x * sc, b.y + b.height - y * sc); };
+    const pic = async (x, y) => { const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / await sheetMm(panelControl(page, page.locator('[data-key=sheetH]'))); await page.mouse.click(b.x + x * sc, b.y + b.height - y * sc); };
     await pic(50, 50); await pic(90, 80);
     assert.deepEqual(await balNums(), ['1']);
     await page.locator('[data-tool=select]').click();
@@ -27473,7 +27504,7 @@ try {
     await t('picker').setInputFiles('fixtures/text-only.pdf');
     await page.waitForFunction(() => document.querySelector('.tabs .dtab.on').textContent.startsWith('text-only.pdf'), null, { timeout: 60000 });
     await page.locator('[data-tool=balloon]').click();
-    const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / Number(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue());
+    const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / await sheetMm(panelControl(page, page.locator('[data-key=sheetH]')));
     for (const [x, y] of [[50, 50], [90, 80]]) await page.mouse.click(b.x + x * sc, b.y + b.height - y * sc);
     assert.deepEqual(await balNums(), ['1']);
     await page.evaluate(() => {
@@ -28571,7 +28602,7 @@ try {
     const clickPoint = async (x, y, opts = {}) => {
       const pt = await p.evaluate(([x, y]) => {
         const svg = document.querySelector('[data-testid=canvas] > svg'), v = svg.viewBox.baseVal, b = svg.getBoundingClientRect();
-        const h = +document.querySelector('[data-key=sheetH]').value;
+        const h = document.querySelector('[data-key=sheetH]').value * 10;
         return { x: b.x + (x - v.x) * b.width / v.width, y: b.y + (h - y - v.y) * b.height / v.height };
       }, [x, y]);
       await p.mouse.click(pt.x, pt.y, opts);
@@ -34255,7 +34286,7 @@ try {
       await menu('Layout', 'Add to layout');
       await p.locator('[data-ribbon-tab=Layout]').click();
       for (const key of ['sheetW', 'sheetH']) {
-        const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('2000'); await f.press('Enter');
+        const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('200'); await f.press('Enter');
       }
       await bakeLive(p);
       await p.getByTestId('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
@@ -34503,7 +34534,7 @@ try {
       await menu('Layout', 'Add to layout');
       await p.locator('.tabs .dtab').first().click(); await menu('Layout', 'Add to layout');
       await p.locator('[data-ribbon-tab=Layout]').click();
-      for (const key of ['sheetW', 'sheetH']) { const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('3000'); await f.press('Enter'); }
+      for (const key of ['sheetW', 'sheetH']) { const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('300'); await f.press('Enter'); }
       await bakeLive(p);
       await p.getByTestId('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
       const parts = p.locator('[data-group=parts] [data-i]');
@@ -35442,7 +35473,7 @@ try {
     await t('add-to-layout').click();
     await page.waitForFunction(() => /layout/.test(document.querySelector('.tabs .dtab.on .tname')?.textContent));
     await bakeLive();
-    for (const key of ['sheetW', 'sheetH']) { const c = panelControl(page, page.locator(`[data-key=${key}]`)); await layoutTab(); await c.fill('100000'); await c.blur(); }    await exercise('Layout', '0.05%');
+    for (const key of ['sheetW', 'sheetH']) { const c = panelControl(page, page.locator(`[data-key=${key}]`)); await layoutTab(); await c.fill('10000'); await c.blur(); }    await exercise('Layout', '0.05%');
     await page.locator('.zoombox').getByRole('button', { name: 'Fit', exact: true }).click(); await frames();       // the part sits at the bottom of the 100000 mm sheet
     const wf = await width();
     await typeCmd('all'); await typeCmd('zs'); assert.ok(await width() < wf, 'Zoom Selection on the placed parts zooms in from Fit');
@@ -35876,7 +35907,7 @@ try {
     // Use whole client pixels and the actual view scale, including the free-pick rounding to 0.01 mm.
     const view = await t('overlay').evaluate((el) => { const v = el.viewBox.baseVal; return { x: v.x, y: v.y, width: v.width }; });
     const canvas = await t('canvas').boundingBox(), sc = canvas.width / view.width;
-    const sheetH = Number(await page.locator('[data-key=sheetH]').inputValue());
+    const sheetH = await sheetMm(page.locator('[data-key=sheetH]'));
     const start = { x: Math.round(first.x), y: Math.round(first.y) };
     await page.keyboard.press('Escape'); await page.locator('[data-tool=line]').click();
     await page.mouse.click(start.x, start.y);

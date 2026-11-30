@@ -1,6 +1,6 @@
 // printsize.js — pure: the Print layout "Sheet size" box (no DOM) — printsize.test.mjs.
 // Print sheet and jumbo sizes in cm; part, gap and gripper in mm; areas in cm².
-import { extraMap } from './layout.js';
+import { extraMap, TOL } from './layout.js';
 
 /** One side of the print sheet: both grippers + ups × part + (ups − 1) × gap + the extra gaps between those ups (mm in, cm out). */
 export function needCm(ups, part, gap, grips, extra = []) {
@@ -12,10 +12,21 @@ export function needCm(ups, part, gap, grips, extra = []) {
 /** The smallest jumbo division /1../16 (/1 = the whole side) that still holds `need` cm: { n, cm } or null. cm is cut down to 0.01 so n of them always fit, but never below the need. */
 export function fitDivision(size, need) {
   for (let n = 16; n >= 1; n--) {
-    if (size / n >= need - 1e-9) return { n, cm: Math.max(need, Math.floor(size / n * 100 + 1e-6) / 100) };
+    // never above size / n: a need a hair over it still fits (TOL mm = TOL / 10 cm)
+    if (size / n >= need - TOL / 10) return { n, cm: Math.min(size / n, Math.max(need, Math.floor(size / n * 100 + 1e-6) / 100)) };
   }
   return null;
 }
+
+/** No turn fits the jumbo sheet: how far over the closer turn is, { mm, side: the print sheet's 'width' | 'height' }. */
+export function jumboOver({ jumboL, jumboW, needW, needH }) {
+  const turn = (l, w, sl, sw) => (l - jumboL >= w - jumboW ? [l - jumboL, sl] : [w - jumboW, sw]);
+  const a = turn(needW, needH, 'width', 'height'), b = turn(needH, needW, 'height', 'width'), [cm, side] = a[0] <= b[0] ? a : b;
+  return { mm: +(cm * 10).toFixed(2), side };
+}
+
+/** No turn fits across the roll: mm over for the narrower side. */
+export const rollOver = ({ rollW, needW, needH }) => +((Math.min(needW, needH) - rollW) * 10).toFixed(2);
 
 /** A roll length, rounded up to the next 0.5 cm. */
 export const roundUpHalf = (cm) => Math.ceil(cm * 2 - 1e-6) / 2;
