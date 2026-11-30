@@ -384,6 +384,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .jv-draw .jv-cut { fill: var(--sheet); stroke: none; }
 .jv-draw .jv-piece { stroke: var(--sheetline); stroke-dasharray: 4 3; }
 .jv-draw .jv-part { stroke-width: .7; }
+.jv-draw .jv-strip { stroke: var(--accent); stroke-width: 2; }
 .jv-label { fill: var(--text); font: 13px var(--mono); }
 .size-strip { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .size-strip[hidden] { display: none; }

@@ -598,18 +598,20 @@ function drawJumbo(v, p) {
   const rect = (x, y, w, h) => page.rect(ox + x * s, oy + (v.W - y - h) * s, w * s, h * s);
   page.dash([]); page.lineWidth(0.2); page.strokeColor(BLACK);
   page.fillColor([0.85, 0.85, 0.85]); rect(0, 0, v.L, v.W); page.fill();
-  if (v.count) { page.fillColor(WHITE); rect(0, 0, v.nL * v.step[0], v.nW * v.step[1]); page.fill(); }
-  v.at.forEach(([x, y], i) => {
-    rect(x, y, ...v.step); page.strokeColor([0.65, 0.65, 0.65]); page.stroke();
-    page.strokeColor(BLACK); rect(x, y, ...v.size); page.stroke();
+  if (v.count) { page.fillColor(WHITE); for (const c of v.cuts || [[0, 0, v.nL * v.step[0], v.nW * v.step[1]]]) { rect(...c); page.fill(); } }
+  v.at.forEach(([x, y, n], i) => {
+    const one = v.shapes?.[n] || v;
+    rect(x, y, ...one.step); page.strokeColor([0.65, 0.65, 0.65]); page.stroke();
+    page.strokeColor(BLACK); rect(x, y, ...one.size); page.stroke();
     if (i >= v.partSheets) return;
-    for (const poly of v.parts) {
+    for (const poly of one.parts) {
       poly.forEach(([u, w], k) => { const q = mapply(M, x + u, y + w); if (k) page.lineTo(q[0], q[1]); else page.moveTo(q[0], q[1]); });
       page.close();
     }
-    if (v.parts.length) page.stroke();
+    if (one.parts.length) page.stroke();
   });
   rect(0, 0, v.L, v.W); page.stroke();
+  if (v.strips) { page.lineWidth(0.6); for (const c of v.strips) { rect(...c); page.stroke(); } page.lineWidth(0.2); }
   page.fillColor(BLACK);
   v.text.forEach((line, i) => textAt(page, I, line, mg.left, p.h - mg.top - 4 - i * 6, 4));
   const cm = (n) => `${Number(n.toFixed(2))} cm`, high = textWidthEm(winAnsi(cm(v.W))) * 3.5;

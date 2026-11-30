@@ -12161,13 +12161,14 @@ try {
     await becomes(count, '200 combinations');
     await t('ap-upsAlong-max').fill('5');
     await becomes(count, '100 combinations');
-    await t('ap-split').check();
+    await t('ap-multi').check();
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=ap-count]').textContent.replace(/\D/g, '')) > 100, null, { timeout: 10000 });
-    assert.ok(Number((await count()).replace(/\D/g, '')) > 100, 'split adds the strips');
+    assert.ok(Number((await count()).replace(/\D/g, '')) > 100, 'multiple print sizes adds the strips');
+    await t('ap-more').locator('summary').click();
     await t('ap-stripStep').fill('0.5');
     await says('ap-warn', /^Strip step: 1 cm or more$/);
     assert.equal(await t('ap-run').isDisabled(), true);
-    await t('ap-split').uncheck(); await t('ap-upsAlong-max').fill('10');
+    await t('ap-multi').uncheck(); await t('ap-upsAlong-max').fill('10');
 
     const rows = (kind) => t('ap-table').locator(`tbody tr[data-kind=${kind}]`).count();
     const done = (text) => page.waitForFunction((want) => document.querySelector('[data-testid=ap-status]').textContent === want, text, { timeout: 60000 });
@@ -12187,11 +12188,11 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
 
-    // split: a plan that cuts the jumbo has a line per strip
-    await t('ap-split').check(); await t('ap-stripStep').fill('5'); await t('ap-run').click(); await done('Done');
-    await t('ap-table').locator('td', { hasText: /[LW] strip [\d.]+ cm: / }).first().waitFor();
+    // multiple print sizes: a plan that cuts the jumbo into different sizes says how many of each
+    await t('ap-multi').check(); await t('ap-stripStep').fill('5'); await t('ap-run').click(); await done('Done');
+    await t('ap-table').locator('td', { hasText: /^[\d.]+x[\d.]+ x[\d.]+ \+ / }).first().waitFor();
     await page.screenshot({ path: `${shotDir}/todo364e1-split.png` });
-    await t('ap-split').uncheck();
+    await t('ap-multi').uncheck();
 
     // above a million: a warning, and Run asks once; Stop keeps what was found
     for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('200');
@@ -12268,9 +12269,10 @@ try {
 
     // split: strips that differ have an Apply each (strip 2 here); strips alike go on in one step
     await type({ upsAcross: '1', upsAlong: '1', gapX: '5', gapY: '5', grip: '0', extraY: '0' });
-    await t('ap-split').check(); await run();
-    const uneven = sheetRows.filter({ hasText: 'strip 160 cm' }).first();
-    const sizes = (await uneven.locator('td').nth(1).locator('div').allTextContents()).map((v) => v.split(': ')[1]);
+    await t('ap-multi').check(); await run();
+    const uneven = sheetRows.filter({ hasText: /x\d+ \+ / }).first();
+    await uneven.waitFor();
+    const sizes = (await uneven.locator('td').nth(1).locator('div').allTextContents())[0].split(' + ').map((v) => v.split(' x')[0].split('x').join(' × '));
     assert.notEqual(sizes[0], sizes[1]);
     await uneven.locator('td').nth(2).click();     // the row itself applies nothing
     assert.equal(await dlg.count(), 1);
@@ -12291,7 +12293,7 @@ try {
     await page.keyboard.press('Control+z');
     assert.deepEqual(await panel(), before, 'one Undo takes strip 2 back');
     await open.click(); await dlg.waitFor(); await run();
-    await sheetRows.filter({ hasText: /strip 200 cm.*strip 200 cm/ }).first().getByRole('button').press('Enter');     // by keyboard
+    await sheetRows.filter({ hasText: '12.5 × 6.0' }).filter({ hasText: '= 112 + 112 sheets' }).first().getByRole('button').press('Enter');     // by keyboard
     await dlg.waitFor({ state: 'detached' });
     assert.deepEqual(await panel(), { ...before, sheetW: '12.5', sheetH: '6', rows: '1', cols: '1', fit: false, rotate: '0' });
     await page.keyboard.press('Control+z');
@@ -12306,10 +12308,10 @@ try {
       await t('ptab-step').click(); await open.click(); await dlg.waitFor();
     };
     await reopen('ap-saved.dxf', saved.text);
-    await holds('ap-upsAcross-max', '1'); await holds('ap-gapX-min', '5'); await holds('ap-split', true);
+    await holds('ap-upsAcross-max', '1'); await holds('ap-gapX-min', '5'); await holds('ap-multi', true);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await reopen('ap-old.dxf', old.text);
-    await holds('ap-upsAcross-max', '10'); await holds('ap-gapX-min', '5'); await holds('ap-split', false);
+    await holds('ap-upsAcross-max', '10'); await holds('ap-gapX-min', '5'); await holds('ap-multi', false);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });

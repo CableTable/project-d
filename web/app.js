@@ -2275,7 +2275,7 @@ function jumboData() {
     return poly.map(([u, v]) => [p.x + co * u - si * v, p.y + si * u + co * v]);
   });
   return jumboView({ kind: c.sheet && c.roll ? curDoc().jumboKind || 'sheet' : c.sheet ? 'sheet' : 'roll', jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW, rollLen: st.rollLen,
-    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts });
+    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts, cut: st.stripCut });
 }
 
 /** What the PDF dialog's Print data box reads live from the open Layout tab (pdf-export.js printDataTexts), or null (not a layout). */
@@ -2307,11 +2307,13 @@ function renderJumboView() {
   if (!(k > 0)) { ui.jumboDraw.replaceChildren(); return; }
   const x0 = (width - v.L * k) / 2, y0 = (height - v.W * k) / 2, cm = (n) => `${Number(n.toFixed(2))} cm`;
   const rect = (cls, [x, y], [w, ht]) => s('rect', { class: cls, x: x0 + x * k, y: y0 + y * k, width: w * k, height: ht * k });
-  const sheets = v.at.map(([x, y], i) => s('g', { class: 'jv-one' }, rect('jv-piece', [x, y], v.step), rect('jv-sheet', [x, y], v.size),
-    i < v.partSheets && v.parts.map((poly) => s('polygon', { class: 'jv-part', points: poly.map(([u, w]) => `${x0 + (x + u) * k},${y0 + (y + w) * k}`).join(' ') }))));
+  const sheets = v.at.map(([x, y, n], i) => { const one = v.shapes?.[n] || v; return s('g', { class: 'jv-one' }, rect('jv-piece', [x, y], one.step), rect('jv-sheet', [x, y], one.size),
+    i < v.partSheets && one.parts.map((poly) => s('polygon', { class: 'jv-part', points: poly.map(([u, w]) => `${x0 + (x + u) * k},${y0 + (y + w) * k}`).join(' ') }))); });
+  const cuts = v.cuts || [[0, 0, v.nL * v.step[0], v.nW * v.step[1]]];
   const side = x0 - 12, mid = y0 + v.W * k / 2;
   ui.jumboDraw.replaceChildren(s('svg', { role: 'img', 'aria-label': `Jumbo ${cm(v.L)} by ${cm(v.W)}. ${v.text.join('. ')}` },
-    rect('jv-waste', [0, 0], [v.L, v.W]), v.count > 0 && rect('jv-cut', [0, 0], [v.nL * v.step[0], v.nW * v.step[1]]), sheets, rect('jv-edge', [0, 0], [v.L, v.W]),
+    rect('jv-waste', [0, 0], [v.L, v.W]), v.count > 0 && cuts.map(([x, y, w, ht]) => rect('jv-cut', [x, y], [w, ht])), sheets, rect('jv-edge', [0, 0], [v.L, v.W]),
+    (v.strips || []).map(([x, y, w, ht]) => rect('jv-strip', [x, y], [w, ht])),
     s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-l', x: x0 + v.L * k / 2, y: y0 - 8, 'text-anchor': 'middle' }, cm(v.L)),
     s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-w', x: side, y: mid, 'text-anchor': 'middle', transform: `rotate(-90 ${side} ${mid})` }, cm(v.W))));
 }
@@ -2382,6 +2384,7 @@ function openAutoPlanDialog(onSkip) {
     },
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
     onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part),
+    onApplyAll: (list, partId) => applyAllStrips(d, list, parts.find((p) => p.id === partId)?.part),
     onApplyMany: (placements, set) => applyAutoPlanMany(d, placements, set, parts) });
 }
 
@@ -2396,7 +2399,7 @@ function applyAutoPlanMany(d, placements, set, parts) {
   if (set) {
     lay.placed = lay.placed.filter((p) => lay.parts[p.partId]?.obj);
     lay.s.gridPart = null;
-    Object.assign(lay.s, set);
+    Object.assign(lay.s, set, { stripCut: null });
   } else bakeLiveGrid(lay);
   const n = addPacked(lay, placements, (id) => parts.find((p) => p.id === id)?.part);
   state.gapSel = null; gapSig = '';
@@ -2410,9 +2413,33 @@ function applyAutoPlan(d, set, part) {
   pushLay(d, null, '', 'Auto plan');
   if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
   Object.assign(d.lay.s, set);
+  if (set.stripCut) d.jumboKind = set.stripCut.kind;     // the Jumbo view shows the jumbo that was cut
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
   touch(); syncFields(); update();
   note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${set.cols} × ${set.rows} ups. Ctrl+Z takes it back`);
+}
+
+/**
+ * "Apply all strips": strip 1 on this tab, strip k on the Layout tab "<name> - strip k" (made, or its contents replaced), with this tab's
+ * jumbo and other settings and the same part; one undo step on each tab. This tab stays in front.
+ */
+function applyAllStrips(d, [first, ...rest], part) {
+  if (curDoc() !== d) return;
+  applyAutoPlan(d, first.set, part);
+  const made = rest.map(({ k, set }) => {
+    const name = `${d.name} - strip ${k + 1}`;
+    let t = state.docs.find((x) => x.lay && x.name === name);
+    if (!t) { t = { name, path: null, dirty: false, lay: LD.newLayout(name) }; state.docs.push(t); thumbWanted.add(t); }
+    pushLay(t, null, '', 'Auto plan');
+    const from = d.lay, id = from.s.gridPart;
+    Object.assign(t.lay, { placed: [], grids: {}, parts: id ? { [id]: { ...from.parts[id] } } : {} });
+    t.lay.s = { ...structuredClone(from.s), ...set };
+    t.jumboKind = d.jumboKind;
+    t.dirty = true;
+    return name;
+  });
+  renderTabs();
+  if (made.length) note(`Auto plan: strip 1 here, ${made.join(', ')} for the others. Ctrl+Z on each tab takes it back`);
 }
 
 /** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */

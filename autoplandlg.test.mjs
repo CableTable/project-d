@@ -2,10 +2,11 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
-import { newLayout, layoutRaw, layoutFromRaw } from './web/layoutdoc.js';
+import { jumboView } from './web/printsize.js';
+import { newLayout, layoutRaw, layoutFromRaw, cleanSettings } from './web/layoutdoc.js';
 import { writeDxf } from './web/dxf-write.js';
 import { readDxf } from './web/drawing.js';
 
@@ -13,10 +14,10 @@ const BASE = { partL: 215, partW: 24.76, partArea: 53.2, jumboL: 123, jumboW: 42
 const typed = (over = {}) => ({ ...autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), ...over });
 const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
 
-test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no machine max, split off, strip step 5', () => {
+test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no machine max, multiple print sizes off, strip step 5', () => {
   const t = typed();
   assert.deepEqual([t.upsAcross, t.upsAlong, t.gapX, t.grip, t.extraY], [r(1, 10), r(1, 10), r(8), r(15), r(0)]);
-  assert.deepEqual([t.machineL, t.machineW, t.split, t.strips, t.stripStep], ['', '', false, '2', '5']);
+  assert.deepEqual([t.machineL, t.machineW, t.multi, t.strips, t.stripStep], ['', '', false, '2', '5']);
   const { input, total } = autoPlanInput(BASE, t);
   assert.equal(total, 200);                                      // 100 combinations on the sheet and on the roll
   assert.deepEqual([input.machineL, input.machineW, input.gapX], [0, 0, { min: 8, max: 8, step: 1 }]);
@@ -28,17 +29,17 @@ test('an empty or refused field gives the reason', () => {
   bad({ upsAcross: r(3, 2) }, 'Ups across: min is more than max');
   bad({ machineL: 'abc', machineW: '40' }, 'Machine max: a size in cm, or leave both empty');
   bad({ machineL: '50' }, 'Machine max needs both a length and a width');
-  bad({ split: true, strips: '5' }, 'Strips per side: 2, 3 or 4');
-  bad({ split: true, stripStep: '0.5' }, 'Strip step: 1 cm or more');
+  bad({ multi: true, strips: '5' }, 'Strips per side: 2, 3 or 4');
+  bad({ multi: true, stripStep: '0.5' }, 'Strip step: 1 cm or more');
 });
 
-test('split: more combinations; a cut list too long to count is refused before it is built', () => {
-  const on = typed({ split: true });
+test('multi: more combinations; a cut list too long to count is refused before it is built', () => {
+  const on = typed({ multi: true });
   assert.ok(autoPlanInput(BASE, on).total > autoPlanInput(BASE, typed()).total);
   assert.throws(() => autoPlanInput({ ...BASE, jumboL: 10000 }, { ...on, strips: '4', stripStep: '1' }), { message: /Too many cuts/ });
 });
 
-test("planCells: the engine's own sheet and roll plans, split strips a line each", () => {
+test("planCells: the engine's own sheet and roll plans; strips of different sizes say how many of each", () => {
   const { input } = autoPlanInput(BASE, typed({ upsAcross: r(2), upsAlong: r(8), extraY: r(7) }));
   const { sheet, roll } = autoPlan(input);
   const s = planCells('sheet', sheet[0]), ro = planCells('roll', roll[0]);
@@ -50,10 +51,62 @@ test("planCells: the engine's own sheet and roll plans, split strips a line each
   assert.match(ro[5][0], /^\d+\.\d per m$/);
   assert.match(ro[6][0], /^\d+\.\d %$/);
 
-  const cut = autoPlan({ ...input, split: true, strips: 2, stripStep: 5 }).sheet.find((p) => p.strips.length === 2);
+  const cut = autoPlan({ ...input, multi: true, strips: 2, stripStep: 5 }).sheet.find((p) => p.sizes === 2);
   const c = planCells('sheet', cut);
-  assert.equal(c[1].length, 2);
-  assert.match(c[1][0], /^[LW] strip [\d.]+ cm: \d+\.\d × \d+\.\d$/);
+  assert.equal(c[1].length, 1);
+  assert.match(c[1][0], /^[\d.]+x[\d.]+ x\d+ \+ [\d.]+x[\d.]+ x\d+$/);
+  assert.equal(c[2].length, 2);
+});
+
+// TODO 374: 600 x 400 mm part, 1 up, no gaps: the print sheet is 60 x 40 cm
+const oneSize = (jumbo, w = 600, h = 400) => {
+  const one = r(1), base = { partL: w, partW: h, jumboL: 0, jumboW: 0, rollW: 0, ...jumbo };
+  return { base, ...autoPlan(autoPlanInput(base, typed({ upsAcross: one, upsAlong: one, gapX: r(0), gapY: r(0), grip: r(0) })).input) };
+};
+
+test('TODO 374: a one-size cut row says the print size once and the sheets per jumbo with the split; no strip buttons', () => {
+  const { sheet } = oneSize({ jumboL: 100, jumboW: 200 });
+  const c = planCells('sheet', sheet[0]);
+  assert.deepEqual([c[1], c[5]], [['60.0 × 40.0'], ['8 per jumbo', '8 = 5 + 3 sheets']]);
+  assert.equal(stripsDiffer(sheet[0]), false);
+  const [p] = oneSize({ rollW: 100 }, 400, 600).roll;
+  assert.deepEqual(planCells('roll', p)[5], ['4.2 per m', '4.17 = 2.5 + 1.67 sheets per m']);
+});
+
+test('TODO 374: a turned print sheet is the same print size; another grid is not', () => {
+  const s = { w: 60, h: 40, grip: 0, gapX: 0, gapY: 0, cols: 1, rows: 1, extraCols: [], extraRows: [] };
+  assert.equal(stripsDiffer({ strips: [s, { ...s, w: 40, h: 60 }] }), false);
+  assert.equal(stripsDiffer({ strips: [s, { ...s, w: 40, h: 60, cols: 2 }] }), true);
+  assert.deepEqual(stripLayouts({ strips: [s, { ...s, w: 50 }, { ...s, w: 40, h: 60 }, { ...s, w: 50 }] }).map((x) => [x.k, x.set.sheetW]), [[0, 600], [1, 500]]);
+});
+
+test('TODO 374: the strip cut kept in the layout is saved, reopened and drawn on the Jumbo view; a changed jumbo or sheet draws as before', () => {
+  const { base, sheet } = oneSize({ jumboL: 100, jumboW: 200 });
+  const cut = stripCutOf('sheet', sheet[0], base);
+  assert.deepEqual(cut.strips, [{ size: 60, w: 60, h: 40, turned: false, ups: 1, nL: 1, nW: 5 }, { size: 40, w: 60, h: 40, turned: true, ups: 1, nL: 1, nW: 3 }]);
+  const lay = newLayout('L');
+  Object.assign(lay.s, { jumboL: 100, jumboW: 200, sheetW: 600, sheetH: 400, stripCut: cut });
+  const back = layoutFromRaw(readDxf(writeDxf(layoutRaw(lay))), 'L').s;
+  assert.deepEqual(back.stripCut, cut);
+  assert.equal(cleanSettings({ stripCut: { ...cut, strips: [{ ...cut.strips[0], size: '<b>' }, cut.strips[1]] } }).stripCut, null);
+  assert.equal(cleanSettings({}).stripCut, null);
+
+  const poly = [[0, 0], [600, 0], [600, 400]];                     // sheet mm, y up
+  const opts = { kind: 'sheet', jumboL: 100, jumboW: 200, sheetW: 600, sheetH: 400, perSheet: 1, partArea: 2400, parts: [poly], cut: back.stripCut };
+  const v = jumboView(opts);
+  assert.deepEqual([v.count, v.strips, v.cuts], [8, [[0, 0, 60, 200], [60, 0, 40, 200]], [[0, 0, 60, 200], [60, 0, 40, 180]]]);
+  assert.deepEqual(v.at, [0, 40, 80, 120, 160].map((y) => [0, y, 0]).concat([0, 60, 120].map((y) => [60, y, 1])));
+  assert.deepEqual(v.shapes.map((x) => x.size), [[60, 40], [40, 60]]);
+  assert.deepEqual(v.shapes.map((x) => x.parts), [[[[0, 40], [60, 40], [60, 0]]], [[[0, 0], [0, 60], [40, 60]]]]);     // the second turned a quarter
+  assert.deepEqual(v.text, ['8 sheets (5 + 3) · Part use 96.0 % · wastage 800 cm²']);
+  for (const change of [{ jumboW: 210 }, { sheetW: 500 }, { cut: null }]) assert.equal(jumboView({ ...opts, ...change }).strips, undefined);
+
+  const roll = oneSize({ rollW: 100 }, 400, 600), rollCut = stripCutOf('roll', roll.roll[0], roll.base);
+  const o = { kind: 'roll', rollW: 100, sheetW: 400, sheetH: 600, perSheet: 1, partArea: 2400, cut: rollCut };
+  const per = jumboView(o);
+  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [60, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 100.0 % · wastage 0 cm²']);
+  assert.equal(jumboView({ ...o, rollLen: 120 }).count, 5);        // 3 of the 60 cm strip's, 2 of the 40 cm one's
+  assert.equal(stripCutOf('sheet', { side: null, strips: [{}] }, base), null);
 });
 
 test('planSettings: a row sets sheet, grippers, gaps, ups, extra gaps and Rotate 0, and its grid fits that sheet', () => {
@@ -72,7 +125,7 @@ test('planSettings: a need with decimals is rounded up, never under; a step-buil
 
 test('planSettings: strips alike give one set; strips that differ give each its own; too many ups says why not', () => {
   const one = r(1);
-  const { input } = autoPlanInput({ partL: 100, partW: 60, jumboL: 400, jumboW: 42, rollW: 0 }, typed({ upsAcross: one, upsAlong: one, gapX: r(5), gapY: r(5), grip: r(0), split: true }));
+  const { input } = autoPlanInput({ partL: 100, partW: 60, jumboL: 400, jumboW: 42, rollW: 0 }, typed({ upsAcross: one, upsAlong: one, gapX: r(5), gapY: r(5), grip: r(0), multi: true }));
   const { sheet } = autoPlan(input);
   const alike = sheet.find((p) => p.strips.length === 2 && p.sizes === 1), uneven = sheet.find((p) => p.sizes === 2);
   assert.deepEqual([planSettings(alike).sheetW, planSettings(alike).sheetH], [125, 60]);
@@ -83,7 +136,7 @@ test('planSettings: strips alike give one set; strips that differ give each its 
 });
 
 test('TODO 372: the run is saved with the layout and read back; an old file or a damaged run gives none', () => {
-  const { input } = autoPlanInput(BASE, typed({ split: true }));
+  const { input } = autoPlanInput(BASE, typed({ multi: true }));
   const { sheet, roll } = autoPlan(input);
   const run = { base: BASE, sheet, roll, pct: 100, status: 'Done', on: { kind: 'sheet', i: 1 } };
   const lay = newLayout('L');
@@ -138,8 +191,8 @@ test('TODO 373a: print size ranges and Max sets go to the search; blank = no lim
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {
   const d = autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 });
   assert.deepEqual(autoPlanTyped(d, undefined), d);
-  const got = autoPlanTyped(d, { split: true, strips: 3, machineL: '90', upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
-  assert.deepEqual(got, { ...d, split: true, machineL: '90', upsAcross: { ...d.upsAcross, min: '2' } });
+  const got = autoPlanTyped(d, { multi: true, split: true, strips: 3, machineL: '90', upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
+  assert.deepEqual(got, { ...d, multi: true, machineL: '90', upsAcross: { ...d.upsAcross, min: '2' } });
 });
 
 test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {

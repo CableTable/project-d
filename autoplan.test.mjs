@@ -35,8 +35,34 @@ test('TODO 372 (376 Low): a size a hair over the machine max still fits: 65.0004
   assert.deepEqual(sizes({ machineL: 64.99, machineW: 40 }), []);
 });
 
+// TODO 374: one print size, cut both ways. 600 x 400 mm part, 1 up, no gaps: the print sheet is 60 x 40 cm
+const ONE = { partL: 600, partW: 400, upsAcross: r(1), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0) };
+
+test('TODO 374: 100 x 200 at 60 x 40 cuts into 60 and 40 cm strips of the same size, 5 + 3 = 8 sheets (plain: 6)', () => {
+  const [p] = autoPlan({ ...ONE, jumboL: 100, jumboW: 200 }).sheet;
+  assert.deepEqual([p.parts, p.sizes, p.side], [8, 1, 'L']);
+  assert.deepEqual(p.strips.map((s) => [s.size, s.w, s.h, s.turned, s.nL, s.nW, s.sheets]), [[60, 60, 40, false, 1, 5, 5], [40, 60, 40, true, 1, 3, 3]]);
+  close(p.waste, 100 * 200 - 8 * 60 * 40);                              // 40 x 20 cm
+});
+
+test('TODO 374: a roll of 100 at 40 x 60 slits into 40 and 60 cm, per metre', () => {
+  const [p] = autoPlan({ ...ONE, partL: 400, partW: 600, rollW: 100 }).roll;
+  assert.deepEqual(p.strips.map((s) => [s.size, s.w, s.h, s.n, s.along]).sort((a, b) => a[0] - b[0]), [[40, 40, 60, 1, 60], [60, 40, 60, 1, 40]]);
+  close(p.perMetre, 100 / 60 + 100 / 40);                                // plain: 2 across, 3.33 per metre
+});
+
+test('TODO 374: a cut that only ties the plain cut is not used', () => {
+  const { sheet } = autoPlan({ ...ONE, jumboL: 120, jumboW: 80 });         // 2 x 2 plain; no cut holds more than 4
+  assert.ok(sheet.length > 0 && sheet.every((p) => p.strips.length === 1 && p.side === null));
+});
+
+test('TODO 374: the 16 sheets a side limit is no reason to cut', () => {
+  const { sheet } = autoPlan({ ...ONE, partL: 100, partW: 100, jumboL: 400, jumboW: 40 });     // 10 x 10 cm: 16 x 4 plain
+  assert.ok(sheet.every((p) => p.strips.length === 1));
+});
+
 test('TODO 372: a strip a hair under the narrowest print sheet is still cut (5 cm + 7 cm of 12 cm, narrowest 5.0005)', () => {
-  const o = (part) => ({ partL: part, partW: part, upsAcross: r(1), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 12, jumboW: 3, split: true, strips: 2, stripStep: 5 });
+  const o = (part) => ({ partL: part, partW: part, upsAcross: r(1), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 12, jumboW: 3, multi: true, strips: 2, stripStep: 5 });
   assert.equal(countCombos(o(50.005)), countCombos(o(50)));
 });
 
@@ -71,11 +97,16 @@ test('both lists: the 10 best print sizes of every combination, one plan per siz
   const round = (list) => list.map((x) => x.map((v) => v.toFixed(4)));
   for (const [kind, list, got] of [['sheet', sheet, sheet.map((p) => [p.parts, p.waste])], ['roll', roll, roll.map((p) => [p.perMetre, p.unusedPct])]]) {
     assert.equal(list.length, 10, kind);
-    assert.deepEqual(round(got), round([...all[kind].values()].sort(order).slice(0, 10)), kind);
     assert.equal(new Set(list.map(keyOf)).size, 10, `${kind}: a print size twice`);
+    // plain plans are exactly the brute force's; the cuts into strips (TODO 374) sit among them
+    list.forEach((p, i) => {
+      if (p.strips.length === 1) assert.deepEqual(round([got[i]]), round([all[kind].get(keyOf(p))]), kind);
+      if (i) assert.ok(order(got[i - 1], got[i]) <= 0, `${kind}: out of order`);
+    });
+    for (const [size, x] of all[kind]) if (order(x, got[9]) < 0) assert.ok(list.some((p) => keyOf(p) === size), `${kind}: ${size} is missing`);
   }
   assert.equal(sheet[0].parts, 60);
-  close(roll[0].perMetre, 66 / 69.5 * 100);                              // 3 x 11 ups, 2 across the roll, 69.5 cm long
+  assert.ok(roll[0].perMetre >= 66 / 69.5 * 100 - 1e-6);                 // 3 x 11 ups, 2 across the roll, 69.5 cm long
 });
 
 test('dedup: the same print size keeps only its best plan', () => {
@@ -83,9 +114,9 @@ test('dedup: the same print size keeps only its best plan', () => {
   assert.deepEqual(sheet.map((p) => [p.parts, p.strips[0].cols, p.strips[0].w, p.strips[0].h]), [[3, 3, 30, 10]]);
 });
 
-test('split off: one print size on the whole jumbo; split on: up to `strips` strips, each its own print size', () => {
-  const off = autoPlan(MANY), on = autoPlan({ ...MANY, split: true });
-  for (const p of [...off.sheet, ...off.roll]) assert.deepEqual([p.strips.length, p.sizes, p.side], [1, 1, null]);
+test('multi off: one print size a plan; multi on: up to `strips` strips, each its own print size', () => {
+  const off = autoPlan(MANY), on = autoPlan({ ...MANY, multi: true });
+  for (const p of [...off.sheet, ...off.roll]) assert.equal(p.sizes, 1);
   assert.ok(on.sheet[0].parts >= off.sheet[0].parts && on.roll[0].perMetre >= off.roll[0].perMetre - 1e-9);
   assert.ok(on.sheet.some((p) => p.sizes === 2) && on.roll.some((p) => p.sizes === 2));
   for (const [kind, list] of [['sheet', on.sheet], ['roll', on.roll]]) {
@@ -97,9 +128,9 @@ test('split off: one print size on the whole jumbo; split on: up to `strips` str
       const side = kind === 'roll' ? 74 : p.side === 'L' ? 123 : 42;
       close(p.strips.reduce((a, s) => a + s.size, 0), side, 'the strips add up to the side');
       const [a, b] = p.strips.map((s) => s.size);
-      assert.ok(a === b || a % 5 === 0 || b % 5 === 0, `cut off the 5 cm step: ${a} + ${b}`);
-      // each strip is printsize.js on that strip alone
-      for (const s of p.strips) {
+      assert.ok(p.sizes === 1 || a === b || a % 5 === 0 || b % 5 === 0, `cut off the 5 cm step: ${a} + ${b}`);
+      // each strip of a plan with different sizes is printsize.js on that strip alone
+      for (const s of p.sizes === 1 ? [] : p.strips) {
         const o = { needW: needCm(s.cols, 215, s.gapX, [s.grip, s.grip], s.extraCols), needH: needCm(s.rows, 24.76, s.gapY, [s.grip, s.grip], s.extraRows), perSheet: s.cols * s.rows, partArea: 1 };
         const plans = kind === 'roll' ? rollPlans({ ...o, rollW: s.size }) : sheetPlans({ ...o, jumboL: p.side === 'L' ? s.size : 123, jumboW: p.side === 'W' ? s.size : 42 });
         assert.ok(plans.some((q) => q.turned === s.turned && q.w === s.w && q.h === s.h && q.parts === s.parts));
@@ -119,16 +150,16 @@ test('split off: one print size on the whole jumbo; split on: up to `strips` str
   });
   // 41 cm per part: only 41 + 41 + 41 holds all three (MANY's top 10 now fills up with 2-strip ties)
   assert.ok(autoPlan({ ...CUT, partL: 410, strips: 3 }).sheet.some((p) => p.strips.length === 3));
-  assert.deepEqual(autoPlan({ ...MANY, split: true, strips: 1 }), off);
+  assert.deepEqual(autoPlan({ ...MANY, multi: true, strips: 1 }), off);
 });
 
 // a 600 x 100 mm part: only strips of 60 cm or more hold it, so 123 cm cuts as 60 + 63 or 61.5 + 61.5
-const CUT = { partL: 600, partW: 100, upsAcross: r(1), upsAlong: r(1, 2), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 123, jumboW: 20, split: true };
+const CUT = { partL: 600, partW: 100, upsAcross: r(1), upsAlong: r(1, 2), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 123, jumboW: 20, multi: true };
 
-test('uneven strips: 123 cm, 2 strips, step 5 has uneven plans and the equal one; stripStep >= the sides: no split plans', () => {
+test('uneven strips: 123 cm, 2 strips, step 5 has uneven plans and the equal one; stripStep >= the sides: no step-grid plans', () => {
   const cuts = autoPlan(CUT).sheet.filter((p) => p.side === 'L').map((p) => p.strips.map((s) => s.size).join(' + '));
   assert.deepEqual([...new Set(cuts)].sort(), ['60 + 63', '61.5 + 61.5']);
-  const off = { ...CUT, split: false };
+  const off = { ...CUT, multi: false };
   assert.deepEqual(autoPlan({ ...CUT, stripStep: 123 }), autoPlan(off));
   assert.equal(countCombos({ ...CUT, stripStep: 200 }), countCombos(off));
   assert.ok(countCombos({ ...CUT, strips: 3 }) > countCombos(CUT));
@@ -138,8 +169,8 @@ test('uneven strips: 123 cm, 2 strips, step 5 has uneven plans and the equal one
 test('a strip too narrow for one print sheet of one part is not a choice', () => {
   // 10 x 100 mm part, no grippers: 1 cm is the narrowest strip; 6 cm of grippers each side make it 13 cm
   const input = { ...CUT, partL: 100, partW: 10, jumboL: 20, jumboW: 1 };
-  assert.ok(countCombos(input) > countCombos({ ...input, split: false }));
-  assert.equal(countCombos({ ...input, grip: r(60) }), countCombos({ ...input, split: false }));
+  assert.ok(countCombos(input) > countCombos({ ...input, multi: false }));
+  assert.equal(countCombos({ ...input, grip: r(60) }), countCombos({ ...input, multi: false }));
 });
 
 test('machine max drops a print size only when neither turn fits', () => {
@@ -162,14 +193,14 @@ test('bad input is a RangeError with a plain message', () => {
   bad({ partL: 0 }, 'The part needs a length and a width');
   bad({ jumboL: 0, rollW: 0 }, 'Give a jumbo sheet or a roll width');
   bad({ machineL: 50 }, 'Machine max needs both a length and a width');
-  bad({ split: true, strips: 0 }, 'Strips per side: a whole number from 1');
-  for (const stripStep of [0, -5, NaN]) bad({ split: true, stripStep }, 'Strip step: a number above 0');
+  bad({ multi: true, strips: 0 }, 'Strips per side: a whole number from 1');
+  for (const stripStep of [0, -5, NaN]) bad({ multi: true, stripStep }, 'Strip step: a number above 0');
 });
 
 test('count, progress and stop: above 1 million combinations stops at once; stop() is asked every 1000', () => {
   assert.equal(countCombos(EXCEL), 2);                                   // one combination: the sheet and the roll
-  assert.equal(countCombos({ ...EXCEL, split: true }), 128);             // + 45 + 13 + 25 strip widths (L, W, roll) + 23 + 7 + 13 cuts
-  const big = { ...EXCEL, upsAcross: r(1, 100), upsAlong: r(1, 100), gapX: r(0, 100), split: true };
+  assert.equal(countCombos({ ...EXCEL, multi: true }), 128);             // + 45 + 13 + 25 strip widths (L, W, roll) + 23 + 7 + 13 cuts
+  const big = { ...EXCEL, upsAcross: r(1, 100), upsAlong: r(1, 100), gapX: r(0, 100), multi: true };
   assert.equal(countCombos(big), 100 * 100 * 101 * 85 + 43);
   let asked = 0;
   assert.deepEqual(autoPlan(big, { stop: () => ++asked > 0 }), { sheet: [], roll: [] });

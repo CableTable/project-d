@@ -23,7 +23,7 @@ export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   const print = () => ({ min: '0', max: '' });
   return { mode: 'fill', maxSets: '', turns: 'all', turnStep: '90', upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
-    printL: print(), printW: print(), machineL: '', machineW: '', split: false, strips: '2', stripStep: '5' };
+    printL: print(), printW: print(), machineL: '', machineW: '', multi: false, strips: '2', stripStep: '5' };
 }
 
 /** The - / + rule of a dialog box (TODO 371): Min / Max go by their row's Step, a Step box by 0.5 (Ups: whole, as the search wants), the rest by 1. part: min | max | step, none for the single boxes. */
@@ -53,7 +53,7 @@ export function autoPlanRun(saved) {
   const list = (a, max, ok) => Array.isArray(a) && a.length <= max && a.every((x) => !!x && ok(x));
   const extra = (a) => list(a, MAX_LINE, (e) => from(e.after) && from(e.mm));
   const strip = (s) => from(s.w, 0.1) && from(s.h, 0.1) && [s.gapX, s.gapY, s.grip].every((v) => from(v))      // 0.1 cm: a sheet of 1 mm or more
-    && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && (s.size === undefined || from(s.size)) && extra(s.extraCols) && extra(s.extraRows);
+    && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && [s.size, s.sheets, s.n, s.along, s.nL, s.nW].every((v) => v === undefined || from(v)) && extra(s.extraCols) && extra(s.extraRows);
   const rows = (a, keys) => list(a, 10, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
   if (!saved || !rows(saved.sheet, ['parts', 'waste']) || !rows(saved.roll, ['perMetre', 'unusedPct'])) return null;
   const { base, sheet, roll, on, partId } = saved;
@@ -112,8 +112,27 @@ const stripSettings = (s) => {
     fit: false, rows: s.rows, cols: s.cols, extraRows: extra(s.extraRows), extraCols: extra(s.extraCols), rotate: '0' };     // the search lays the part as it is
 };
 
-/** A split plan whose strips need different print sheets or grids: a layout holds one, so each strip is applied on its own. */
-export const stripsDiffer = (plan) => new Set(plan.strips.map((s) => JSON.stringify(stripSettings(s)))).size > 1;
+/** One print sheet and grid, whichever way it is turned on the jumbo. */
+const sheetKey = (set) => JSON.stringify({ ...set, sheetW: Math.min(set.sheetW, set.sheetH), sheetH: Math.max(set.sheetW, set.sheetH) });
+
+/** A cut plan whose strips need different print sheets or grids: a layout holds one, so each is applied on its own. */
+export const stripsDiffer = (plan) => new Set(plan.strips.map((s) => sheetKey(stripSettings(s)))).size > 1;
+
+/** What the layout keeps of a cut plan (s.stripCut, drawn by printsize.js jumboView), or null. kind: 'sheet' | 'roll'; base: the jumbo searched, cm. */
+export function stripCutOf(kind, plan, base) {
+  if (!plan.side || plan.strips.length < 2) return null;
+  const roll = kind === 'roll';
+  return { kind, side: plan.side, jumboL: base?.jumboL || 0, jumboW: base?.jumboW || 0, rollW: base?.rollW || 0,
+    strips: plan.strips.map((s) => ({ size: s.size, w: s.w, h: s.h, turned: roll ? !s.turned : !!s.turned,     // turned: down the Jumbo view
+      ups: s.cols * s.rows, nL: roll ? 0 : s.nL, nW: roll ? s.n : s.nW })) };
+}
+
+/** The strips of a cut plan that need a layout each: strip 1, then every other print size. → [{ k, set }] */
+export function stripLayouts(plan) {
+  const seen = new Map();
+  plan.strips.forEach((_, k) => { const set = planSettings(plan, k), key = sheetKey(set); if (!seen.has(key)) seen.set(key, { k, set }); });
+  return [...seen.values()];
+}
 
 /** The layout settings strip i of a plan sets (layoutdoc.js keys, mm). RangeError when a layout cannot hold it. */
 export function planSettings(plan, i = 0) {
@@ -198,13 +217,13 @@ export function manyCells(mode, row, names) {
 
 /** The typed fields → autoplan.js's input and how many combinations it is. base: part and jumbo. RangeError with the reason. */
 export function autoPlanInput(base, typed) {
-  const input = { ...base, split: typed.split };
+  const input = { ...base, multi: typed.multi };
   for (const [key] of RANGES) input[key] = { min: num(typed[key].min), max: num(typed[key].max), step: num(typed[key].step) };
   Object.assign(input, sizeLimits(typed));
   // Sets of one part: the grid search, with the ups on one print sheet capped (grill-373 F3)
   const most = maxSetsOf(typed);
   if (most) input.maxUps = most;
-  if (typed.split) {
+  if (typed.multi) {
     const strips = num(typed.strips), stripStep = num(typed.stripStep);
     if (![2, 3, 4].includes(strips)) bad('Strips per side: 2, 3 or 4');
     if (!(stripStep >= 1)) bad('Strip step: 1 cm or more');
@@ -219,17 +238,26 @@ export function autoPlanInput(base, typed) {
 const size = (v) => v.toFixed(1);
 const n = (v) => String(Math.round(v * 100) / 100);
 
-/** One plan as the table's cells; a split plan has one line per strip in a cell. kind: 'sheet' | 'roll'. */
+/**
+ * One plan as the table's cells. One print size cut into strips says it once, with the sheets per jumbo (roll: per metre) of each strip;
+ * strips that differ give "60x40 x5 + 50x35 x4" and a line each for the grid. kind: 'sheet' | 'roll'.
+ */
 export function planCells(kind, plan) {
-  const lines = (f) => plan.strips.map(f);
+  const differ = stripsDiffer(plan), per = (s) => (kind === 'roll' ? s.n * 100 / s.along : s.sheets);
+  const lines = (f) => (differ ? plan.strips : plan.strips.slice(0, 1)).map(f);
   const gap = (extra) => (extra.length ? ` + ${extra.map((e) => n(e.mm)).join(', ')}` : '');
+  const parts = [kind === 'roll' ? `${size(plan.perMetre)} per m` : `${plan.parts} per jumbo`];
+  if (!differ && plan.strips.length > 1) {
+    const each = plan.strips.map(per);
+    parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${kind === 'roll' ? ' per m' : ''}`);
+  }
   return [
     [kind === 'roll' ? 'Roll' : 'Sheet'],
-    lines((s) => (s.size ? `${plan.side} strip ${n(s.size)} cm: ` : '') + `${size(s.w)} × ${size(s.h)}`),   // side: the jumbo side that is cut
+    differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`),
     lines((s) => `${s.cols} × ${s.rows}`),
     lines((s) => `${n(s.gapX)}${gap(s.extraCols)} × ${n(s.gapY)}${gap(s.extraRows)}`),
     lines((s) => n(s.grip)),
-    [kind === 'roll' ? `${size(plan.perMetre)} per m` : `${plan.parts} per jumbo`],
+    parts,
     [kind === 'roll' ? `${size(plan.unusedPct)} %` : `${Math.round(plan.waste)} cm²`],
   ];
 }
@@ -241,7 +269,7 @@ const manyHeads = (mode) => ['Print size, cm', mode === 'sets' ? 'Sets placed' :
  * cfg: { layName, parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
  * thisSheet() → { w, h, area, fixed } (mm) of the layout's sheet, or null when the grippers leave no room, title: the title block's outline (sheet mm) or null,
  * saved (the fields the layout holds, and the last runs as .run and .many), onTyped(all of it, to save), onApply(planSettings of the clicked row,
- * the run's part id), onApplyMany(the row's placements, manySettings of it) }
+ * the run's part id), onApplyAll(stripLayouts of the row, the run's part id), onApplyMany(the row's placements, manySettings of it) }
  */
 export function openAutoPlan(cfg) {
   if (document.querySelector('.autoplandlg')) return;
@@ -276,15 +304,15 @@ export function openAutoPlan(cfg) {
   const ranges = h('div', { class: 'aprange' });
   const one = (key, label) => field(key, label, () => typed[key], (v) => { typed[key] = v; }, () => autoPlanRule(key));
   const named = (text, box) => h('div', { class: 'field' }, h('span', null, text), box);       // the box has its own aria-label
-  const split = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'ap-split', 'aria-label': 'Split the jumbo into strips' });
-  const splitRow = h('div', { class: 'grid2', hidden: true },
+  const multi = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'ap-multi', 'aria-label': 'Multiple print sizes' });
+  const more = h('details', { 'data-testid': 'ap-more' }, h('summary', null, 'More'), h('div', { class: 'grid2' },
     named('Strips per side (max 4)', one('strips', 'Strips per side')),
-    named('Strip step, cm', one('stripStep', 'Strip step, cm')));
-  split.checked = typed.split;
-  splitRow.hidden = !typed.split;
-  split.addEventListener('change', () => { typed.split = split.checked; splitRow.hidden = !split.checked; count(); save(); });
+    named('Strip step, cm', one('stripStep', 'Strip step, cm'))));
+  multi.checked = typed.multi;
+  more.hidden = !typed.multi;
+  multi.addEventListener('change', () => { typed.multi = multi.checked; more.hidden = !multi.checked; count(); save(); });
   // strips are for one part only
-  const greyStrips = () => { const off = ticked.size > 1; for (const input of [split, ...splitRow.querySelectorAll('input')]) input.disabled = off; };
+  const greyStrips = () => { const off = ticked.size > 1; for (const input of [multi, ...more.querySelectorAll('input')]) input.disabled = off; };
   const lock = (on) => {
     for (const el of dlg.querySelectorAll('.pd-body input, .apseg button')) el.disabled = on;
     if (!on) greyStrips();
@@ -337,8 +365,8 @@ export function openAutoPlan(cfg) {
     ranges,
     h('span', { class: 'lbl' }, 'Machine max print size, cm (empty = none)'),
     h('div', { class: 'grid2' }, named('L', one('machineL', 'Machine max L, cm')), named('W', one('machineW', 'Machine max W, cm'))),
-    h('label', { class: 'row swrow' }, h('span', null, 'Split into strips'), split),
-    splitRow, countText, warn, stale, none, table);
+    h('label', { class: 'row swrow' }, h('span', null, 'Multiple print sizes'), multi),
+    more, countText, warn, stale, none, table);
 
   const bar = h('div', { class: 'pbar', role: 'progressbar', 'aria-label': 'Auto plan progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', style: 'flex:1;max-width:320px' }, h('i', { style: 'width:0%' }));
   const status = h('span', { class: 'mono', 'data-testid': 'ap-status' });
@@ -446,7 +474,8 @@ export function openAutoPlan(cfg) {
     const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan, n) => {
       const each = stripsDiffer(plan), on = { kind, i: n }, here = last.on?.kind === kind && last.on.i === n;
       const mark = (t) => (each
-        ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(on, plan, k) })))]
+        ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(on, plan, k) }))),
+          h('div', null, btn('Apply all strips', { title: 'Strip 1 on this layout, each other print size on a layout of its own', onclick: () => applyAll(on, plan) }))]
         : btn(t));
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
         planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
@@ -498,14 +527,24 @@ export function openAutoPlan(cfg) {
 
   /** A row (or one strip's button) clicked. Not while the search runs: the rows change under the pointer. */
   function apply(on, plan, k) {
+    applied(on, () => ({ ...planSettings(plan, k), stripCut: stripCutOf(on.kind, plan, kept.base) }), (set) => cfg.onApply(set, kept.partId));
+  }
+
+  /** "Apply all strips": every print size of the row at once. */
+  function applyAll(on, plan) {
+    applied(on, () => stripLayouts(plan).map(({ k, set }) => ({ k, set: { ...set, stripCut: stripCutOf(on.kind, plan, kept.base) } })), (list) => cfg.onApplyAll(list, kept.partId));
+  }
+
+  /** The row's settings (or why not), the row marked and saved, the dialog closed, then handed on. */
+  function applied(on, read, hand) {
     if (worker) return;
-    let set;
-    try { set = planSettings(plan, k); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
+    let got;
+    try { got = read(); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
     kept = { ...kept, on };
     if (keptMany) keptMany = { ...keptMany, latest: false };
     save();
     close();
-    cfg.onApply(set, kept.partId);
+    hand(got);
   }
 
   /** The search is over: finished, stopped or failed. What was last posted stays in the table. */
