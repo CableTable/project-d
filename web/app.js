@@ -1,5 +1,6 @@
 // Project D — screen A: the sheet, step and repeat, layers. Layout maths is in layout.js (pure).
 import { h, icon as domIcon } from './dom.js';       // app.js has its own icon() for the ribbon's markup
+import { numStepper } from './numstep.js';
 import { attachCrosshair } from './crosshair.js';
 import { pickColour, swatches } from './colourpicker.js';
 import { recentColours, stripGroups } from './swatchstrip.js';
@@ -451,10 +452,28 @@ const SIZE_FIELDS = {
 };
 const sheetField = (key) => numField(SIZE_FIELDS[key][0], key, SIZE_FIELDS[key][1]);
 const jumboField = (label, key) => numField(label, key, { unit: 'cm', undo: 'Jumbo size', cap: () => MAX_JUMBO });
+const GRID_COUNT = { min: 1, int: true, max: 200 };       // the Rows and Columns boxes
+const stepBoxes = [];                  // every panel number box with - / + (numstep.js), greyed again after a change
+let stepHold = false;                  // a - / + press is going on: its steps are one Undo, however slow the redraws are
+const stepUndo = { onStart: () => { stepHold = true; lastPush = { key: '', t: 0, d: null }; }, onEnd: () => { stepHold = false; lastPush = { key: '', t: 0, d: null }; } };
+const canSwap = () => !!curLay() && !state.fit && state.rows !== state.cols && Math.max(state.rows, state.cols) <= GRID_COUNT.max;       // a swapped count over the max is refused, as typed
+function paintSteps() {
+  for (const box of stepBoxes) box.paint();
+  if (ui.swapBtn) ui.swapBtn.disabled = !canSwap();
+}
+function swapRowsCols() {
+  if (!canSwap()) return;
+  pushLay(curDoc(), null, '', 'Swap rows and columns');
+  [state.rows, state.cols] = [state.cols, state.rows];
+  settingChanged('rows');
+}
 function numField(label, key, opts = {}) {
   const caption = key === 'sheetW' ? 'W cm' : key === 'sheetH' ? 'H cm' : label;
-  const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', value: String(opts.value ?? boxText(key, state[key])), 'data-key': key });
   const per = BOX_PER[key] || 1, unit = opts.unit || (BOX_PER[key] ? 'cm' : 'mm');
+  // limits in the box's own unit (cm for the print sheet, 369)
+  const limits = () => (opts.int ? { lo: opts.min ?? 0, hi: opts.max || Infinity }
+    : { lo: +(Math.max(opts.floor ? opts.floor() : 0, opts.min ?? 0) / per).toFixed(6), hi: (opts.cap ? opts.cap() : Infinity) / per });
+  const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', value: String(opts.value ?? boxText(key, state[key])), 'data-key': key });
   if (opts.onEnter) {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); opts.onEnter(input.value); }
@@ -465,7 +484,7 @@ function numField(label, key, opts = {}) {
   const refusal = () => {
     const raw = input.value.trim(), v = Number(raw);
     if (!opts.int) {                      // a sheet side, gripper or gap: kept within what the sheet can hold
-      const hi = (opts.cap ? opts.cap() : Infinity) / per, lo = +(Math.max(opts.floor ? opts.floor() : 0, opts.min ?? 0) / per).toFixed(6);
+      const { lo, hi } = limits();
       if (raw === '' || !Number.isFinite(v)) return `${label} must be a number in ${unit}: ${lo} ${hi < Infinity ? 'to ' + hi : 'or more'}`;
       if (v > hi) return `${label} can be ${hi} ${unit} at most`;
       if (v < lo) return `${label} must be ${lo} ${unit} or more`;
@@ -507,7 +526,11 @@ function numField(label, key, opts = {}) {
   });
   clearInvalid(input);
   ui[key] = input;
-  return h('label', { class: 'field' }, caption, input);
+  input.id = 'nf-' + key;
+  input.classList.add('nbox');
+  const box = numStepper(input, label, limits, { ...stepUndo, caption: h('label', { for: input.id }, caption) });       // not one <label> around it all: it would name the first button
+  stepBoxes.push(box);
+  return box;
 }
 
 function select(options, value, onchange, attrs = {}) {
@@ -2412,7 +2435,8 @@ function buildPanel() {
     state.fit = ui.fit.checked; settingChanged('fit');
   });
   ui.fitText = h('span', { class: 'lbl', 'data-testid': 'fit-state' }, 'On');
-  const rowsF = numField('Rows', 'rows', { min: 1, int: true, max: 200 }), colsF = numField('Columns', 'cols', { min: 1, int: true, max: 200 });
+  const rowsF = numField('Rows', 'rows', GRID_COUNT), colsF = numField('Columns', 'cols', GRID_COUNT);
+  ui.swapBtn = h('button', { class: 'btn', type: 'button', title: 'Swap rows and columns', 'aria-label': 'Swap rows and columns', 'data-testid': 'swap-rc', onclick: swapRowsCols }, '⇄');
   ui.fitNote = h('div', { class: 'lbl warn', 'data-testid': 'fit-note', hidden: true });
   ui.stepHint = h('div', { class: 'lbl', 'data-testid': 'step-hint' });
 
@@ -2443,7 +2467,7 @@ function buildPanel() {
     ui.stepSec = h('section', { class: 'stepbox', 'data-testid': 'step-panel' },
       h('h2', { class: 'sec' }, 'Step and repeat'),
       h('label', { class: 'row swrow' }, h('span', null, 'Fit to sheet'), h('span', { class: 'row' }, ui.fitText, ui.fit)),
-      h('div', { class: 'grid2' }, rowsF, colsF),
+      h('div', { class: 'rowcol' }, rowsF, ui.swapBtn, colsF),
       h('div', { class: 'grid2' }, numField('Gap X', 'gapX', { cap: () => MAX_SHEET }), numField('Gap Y', 'gapY', { cap: () => MAX_SHEET })),
       h('span', { class: 'lbl' }, 'Grippers, mm'),
       h('div', { class: 'grid2', role: 'group', 'aria-label': 'Grippers, mm', 'data-testid': 'grippers' }, ...Object.values(GRIP_KEYS).map(sheetField)),
@@ -2637,6 +2661,7 @@ function syncFields() {
   ui.cropCheck.checked = state.crop; ui.regCheck.checked = state.reg;
   ui.rotate.value = state.rotate; ui.align.value = state.align;
   renderJumbo();
+  paintSteps();
 }
 
 // ---- layouts: a tab of their own, with their own sheet, parts and step and repeat ----
@@ -2901,7 +2926,7 @@ const layHist = (d) => d.lhist || (d.lhist = Ed.createHistory());
 /** Keeps the layout as it is now for undo; the same key within 0.8 s (arrow key held down) keeps only the first. */
 function pushLay(d, snap, key = '', label) {
   const now = Date.now();
-  if (key && lastPush.key === key && lastPush.d === d && now - lastPush.t < 800) { lastPush.t = now; return; }
+  if (key && lastPush.key === key && lastPush.d === d && (stepHold || now - lastPush.t < 800)) { lastPush.t = now; return; }
   layHist(d).push(snap || laySnap(d.lay), label);
   lastPush = { key, t: now, d };
 }
@@ -4006,6 +4031,7 @@ function renderStep() {
   ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
   ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
+  paintSteps();
   renderSizes();
   renderJumboView();
 }

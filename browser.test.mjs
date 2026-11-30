@@ -12307,6 +12307,151 @@ try {
     await reopen('ap-before.dxf', old.text);
     assert.deepEqual([await t('ap-none').textContent(), await t('ap-table').isVisible(), await stale.isVisible()], ['Press Run to search.', false, false]);
     await shut();
+  await step('TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too', async () => {
+    await closeTabs(/./);
+    const small = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0));
+    const steppers = (name) => {
+      const made = newLayout(name);
+      made.parts.grid = makePart('grid', 'Grid part', small, 1);
+      Object.assign(made.s, { sheetW: 1000, sheetH: 700, gridPart: 'grid', rows: 2, cols: 3, fit: false, gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0, gapX: 5, gapY: 5 });
+      return made;
+    };
+    const open = async (file, made) => { await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) }); await waitTab(page, file); };
+    await open('steppers.dxf', steppers('Steppers'));
+    await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), value = (k) => field(k).inputValue(), swap = t('swap-rc');
+    const btn = (name) => page.locator('aside.panel').getByRole('button', { name, exact: true });
+    const both = async () => [await value('rows'), await value('cols')];
+    const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
+    const hold = async (b, ms) => { await b.hover(); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); };
+    const looks = async (name, el, again = async () => {}) => {
+      for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await again(); await page.waitForTimeout(200);
+        await (width === 1024 ? page : el).screenshot({ path: `${shotDir}/todo371-${name}-${shot}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    assert.equal((await field('rows').boundingBox()).height, 34);
+    assert.equal((await btn('Increase Rows').boundingBox()).width, 28);
+
+    // one press, Shift x10, each press its own Undo
+    await btn('Increase Rows').click();
+    assert.equal(await value('rows'), '3');
+    assert.equal(await t('count').textContent(), '9');
+    await btn('Increase Rows').click({ modifiers: ['Shift'] });
+    assert.equal(await value('rows'), '13', 'Shift: x10');
+    await undo(); assert.equal(await value('rows'), '3', 'a press is its own Undo');
+    await undo(); assert.equal(await value('rows'), '2');
+    // hold: repeats, stops on release, one Undo
+    await hold(btn('Increase Rows'), 1200);
+    const held = Number(await value('rows'));
+    assert.ok(held >= 6, 'hold repeats: ' + held);
+    await page.waitForTimeout(300); assert.equal(await value('rows'), String(held), 'letting go stops it');
+    await undo(); assert.equal(await value('rows'), '2', 'one Undo for the whole hold');
+    // the keys, in the box
+    await field('rows').focus();
+    for (const k of ['ArrowUp', 'Shift+ArrowUp', 'ArrowDown']) await page.keyboard.press(k);
+    assert.equal(await value('rows'), '12');
+    // the limits grey the button; a hold stops there
+    await field('rows').fill('1');
+    assert.equal(await btn('Decrease Rows').isDisabled(), true, 'the floor');
+    await field('rows').fill('197');
+    await hold(btn('Increase Rows'), 1200);
+    assert.equal(await value('rows'), '200');
+    assert.equal(await btn('Increase Rows').isDisabled(), true, 'the cap');
+    await undo(); assert.equal(await value('rows'), '197');
+    await field('rows').fill('2');
+    // mm and cm boxes
+    await btn('Increase Gap X').click(); assert.equal(await value('gapX'), '6');
+    await btn('Increase Gap X').click({ modifiers: ['Shift'] }); assert.equal(await value('gapX'), '16');
+    assert.equal(await btn('Decrease Left').isDisabled(), true);
+    await field('gapY').fill('99995'); await btn('Increase Gap Y').click({ modifiers: ['Shift'] });
+    assert.equal(await value('gapY'), '100000', 'never past the cap');
+    assert.equal(await btn('Increase Gap Y').isDisabled(), true);
+    await field('gapY').fill('5');
+    await btn('Increase Width').click(); assert.equal(await value('sheetW'), '1001');
+    await btn('Increase Sheet L').click(); assert.equal(await value('jumboL'), '1');
+    await btn('Increase Roll width').click({ modifiers: ['Shift'] }); assert.equal(await value('rollW'), '10');
+    await btn('Increase Roll length').click(); assert.equal(await value('rollLen'), '1');
+
+    // ⇄
+    await field('rows').fill('2'); await field('cols').fill('3');
+    await swap.click();
+    assert.deepEqual(await both(), ['3', '2']);
+    await undo(); assert.deepEqual(await both(), ['2', '3'], 'one Undo swaps back');
+    await field('cols').fill('2'); assert.equal(await swap.isDisabled(), true, 'equal: nothing to swap');
+    await field('cols').fill('4'); assert.equal(await swap.isDisabled(), false);
+    await field('rows').fill('1');       // the picture of the mock-up: Rows 1 and Left 0 greyed, Columns up hovered
+    await page.evaluate(() => document.activeElement?.blur());
+    await field('rows').evaluate((el) => el.closest('section').scrollIntoView({ block: 'start' }));
+    await looks('panel', page.locator('aside.panel'), () => btn('Increase Columns').hover());
+    // the narrowest panel: the number keeps room in every box
+    const narrowest = () => page.evaluate(() => Math.min(...[...document.querySelectorAll('aside.panel input.nbox')].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().width)));
+    const wide = await page.locator('aside.panel').evaluate((el) => el.offsetWidth);
+    await t('panel-resize').press('Home');
+    assert.equal(await page.locator('aside.panel').evaluate((el) => el.offsetWidth), 220);
+    assert.ok(await narrowest() >= 40, 'at 220 px: ' + await narrowest());
+    await page.locator('aside.panel').screenshot({ path: `${shotDir}/todo371-panel-220.png` });
+    for (let i = 0; i < 7; i++) await t('panel-resize').press('ArrowLeft');
+    assert.ok(await narrowest() >= 40, 'at 290 px: ' + await narrowest());
+    await page.locator('aside.panel').screenshot({ path: `${shotDir}/todo371-panel-290.png` });
+    for (let i = 7; i < (wide - 220) / 10; i++) await t('panel-resize').press('ArrowLeft');
+    await t('fit-switch').check();
+    assert.equal(await btn('Increase Rows').isDisabled(), true, 'Fit to sheet works them out');
+    assert.equal(await swap.isDisabled(), true);
+    await field('sheetH').fill('30000'); await t('fit-switch').uncheck();
+    assert.ok(Number(await value('rows')) > 200 || Number(await value('cols')) > 200);
+    assert.equal(await swap.isDisabled(), true, 'a swapped count over 200 is refused, as typed');
+    await field('sheetH').fill('700');
+
+    // Auto plan: Min / Max by the row's Step, Step boxes by 0.5
+    await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('jumboW').blur();
+    await t('autoplan').click();
+    const dlg = t('ap-dialog'); await dlg.waitFor();
+    const ap = (name) => dlg.getByRole('button', { name, exact: true }), typed = (id) => t('ap-' + id).inputValue();
+    assert.equal(await typed('gapX-max'), '16');
+    await ap('Increase Gap X, mm step').click(); assert.equal(await typed('gapX-step'), '1.5');
+    await ap('Increase Gap X, mm max').click(); assert.equal(await typed('gapX-max'), '17.5');
+    await t('ap-gapX-max').press('ArrowDown'); assert.equal(await typed('gapX-max'), '16');
+    assert.equal(await ap('Decrease Ups across min').isDisabled(), true);
+    await ap('Increase Machine max L, cm').click(); assert.equal(await typed('machineL'), '1');
+    await ap('Decrease Machine max L, cm').click(); assert.equal(await typed('machineL'), '0');
+    assert.equal(await ap('Decrease Machine max L, cm').isDisabled(), true);
+    await t('ap-split').check();
+    await ap('Increase Strips per side').click({ modifiers: ['Shift'] }); assert.equal(await typed('strips'), '4');
+    assert.equal(await ap('Increase Strips per side').isDisabled(), true);
+    await ap('Increase Strip step, cm').click(); assert.equal(await typed('stripStep'), '5.5');
+    await looks('dialog', dlg);
+    await t('ap-split').uncheck();
+    for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('200');
+    await t('ap-gapX-min').fill('0'); await t('ap-gapX-step').fill('0.5');
+    await t('ap-run').click(); await t('ap-run').click();       // more than a million: asked once
+    await page.waitForSelector('[data-testid=ap-dialog][data-state=running]');
+    assert.equal(await ap('Increase Gap X, mm max').isDisabled(), true, 'greyed while it searches');
+    await t('ap-stop').click();
+    assert.equal(await ap('Increase Gap X, mm max').isDisabled(), false);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+
+    // an applied grid: a hold lays its copies once, one Undo
+    await closeTabs(/./);
+    await open('steppers-applied.dxf', bakedFile(steppers('Steppers applied')));
+    await page.locator('[data-tool=select]').click(); await page.keyboard.press('Escape');
+    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
+    await t('ptab-step').click();
+    assert.equal(await nParts(), 6);
+    await hold(btn('Increase Rows'), 900);
+    const more = Number(await value('rows'));
+    assert.ok(more > 3, 'hold repeats: ' + more);
+    await becomes(nParts, more * 3);
+    await undo(); assert.equal(await nParts(), 6, 'one Undo takes the whole hold back');
+    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
+    await swap.click();
+    assert.deepEqual(await both(), ['3', '2']);
+    await undo(); assert.equal(await nParts(), 6);
     await closeTabs(/./);
   });
 

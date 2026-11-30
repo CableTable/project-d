@@ -1,6 +1,7 @@
 // autoplandlg.js — the Auto plan dialog (TODO 364e1): ranges, the live count, Run in autoplan-worker.js, the top plans in a table;
 // a row clicked is applied to the layout (364e2). The search is autoplan.js (pure). The part name comes from a file, so it goes in as text, via h().
 import { h } from './dom.js';
+import { numStepper } from './numstep.js';
 import { countCombos } from './autoplan.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
 
@@ -15,6 +16,15 @@ const bad = (message) => { throw new RangeError(message); };
 export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   return { upsAcross: r(1, 10), upsAlong: r(1, 10), gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0), machineL: '', machineW: '', split: false, strips: '2', stripStep: '5' };
+}
+
+/** The - / + rule of a dialog box (TODO 371): Min / Max go by their row's Step, every Step box by 0.5, the rest by 1. part: min | max | step, none for the single boxes. */
+export function autoPlanRule(key, part, rowStep) {
+  if (part === 'step') return { step: 0.5, lo: 0.5 };
+  if (part) return { step: Number(rowStep) > 0 ? Number(rowStep) : 1, lo: key.startsWith('ups') ? 1 : 0 };
+  if (key === 'stripStep') return { step: 0.5, lo: 1 };
+  if (key === 'strips') return { lo: 2, hi: 4 };
+  return {};       // Machine max: 1 cm, down to 0 = none
 }
 
 /** The fields a layout file holds, over the defaults: only the ones we know, of the right type (the file is not trusted). */
@@ -116,18 +126,23 @@ export function openAutoPlan(cfg) {
   let kept = autoPlanRun(cfg.saved?.run), last = kept;          // kept: what the layout holds; last: what the table shows
   const save = () => cfg.onTyped(kept ? { ...typed, run: kept } : typed);
 
-  const field = (testid, label, get, set) => {
-    const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
+  const boxes = [];       // greyed again when the fields lock and unlock around a run
+  const field = (testid, label, get, set, rule) => {
+    const input = h('input', { class: 'fld nbox', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
     input.addEventListener('input', () => { set(input.value); count(); save(); });
-    return input;
+    const box = numStepper(input, label, rule);
+    boxes.push(box);
+    return box;
   };
   const rangeRows = RANGES.flatMap(([key, label]) => [h('span', null, label),
-    ...['min', 'max', 'step'].map((part) => field(`${key}-${part}`, `${label} ${part}`, () => typed[key][part], (v) => { typed[key][part] = v; }))]);
-  const one = (key, label) => field(key, label, () => typed[key], (v) => { typed[key] = v; });
+    ...['min', 'max', 'step'].map((part) => field(`${key}-${part}`, `${label} ${part}`, () => typed[key][part], (v) => { typed[key][part] = v; }, () => autoPlanRule(key, part, typed[key].step)))]);
+  const one = (key, label) => field(key, label, () => typed[key], (v) => { typed[key] = v; }, () => autoPlanRule(key));
+  const named = (text, box) => h('div', { class: 'field' }, h('span', null, text), box);       // the box has its own aria-label
+  const lock = (on) => { for (const input of left.querySelectorAll('input')) input.disabled = on; for (const box of boxes) box.paint(); };
   const split = h('input', { type: 'checkbox', role: 'switch', class: 'swin', 'data-testid': 'ap-split', 'aria-label': 'Split the jumbo into strips' });
   const splitRow = h('div', { class: 'grid2', hidden: true },
-    h('label', { class: 'field' }, 'Strips per side (max 4)', one('strips', 'Strips per side')),
-    h('label', { class: 'field' }, 'Strip step, cm', one('stripStep', 'Strip step, cm')));
+    named('Strips per side (max 4)', one('strips', 'Strips per side')),
+    named('Strip step, cm', one('stripStep', 'Strip step, cm')));
   split.checked = typed.split;
   splitRow.hidden = !typed.split;
   split.addEventListener('change', () => { typed.split = split.checked; splitRow.hidden = !split.checked; count(); save(); });
@@ -138,7 +153,7 @@ export function openAutoPlan(cfg) {
     h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo}`),
     h('div', { class: 'aprange' }, h('span'), h('span', { class: 'lbl' }, 'Min'), h('span', { class: 'lbl' }, 'Max'), h('span', { class: 'lbl' }, 'Step'), rangeRows),
     h('span', { class: 'lbl' }, 'Machine max print size, cm (empty = none)'),
-    h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'L', one('machineL', 'Machine max L, cm')), h('label', { class: 'field' }, 'W', one('machineW', 'Machine max W, cm'))),
+    h('div', { class: 'grid2' }, named('L', one('machineL', 'Machine max L, cm')), named('W', one('machineW', 'Machine max W, cm'))),
     h('label', { class: 'row swrow' }, h('span', null, 'Split into strips'), split),
     splitRow);
 
@@ -228,7 +243,7 @@ export function openAutoPlan(cfg) {
     worker = null;
     dlg.dataset.state = 'idle';
     stopBtn.disabled = true;
-    for (const input of left.querySelectorAll('input')) input.disabled = false;
+    lock(false);
     runBtn.disabled = !ready;
     paint();
     status.textContent = why;
@@ -266,7 +281,7 @@ export function openAutoPlan(cfg) {
     dlg.dataset.state = 'running';
     runBtn.disabled = true;
     stopBtn.disabled = false;
-    for (const input of left.querySelectorAll('input')) input.disabled = true;
+    lock(true);
     stopBtn.focus();
     worker.postMessage({ input: ready.input });
   }

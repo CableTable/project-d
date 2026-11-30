@@ -164,6 +164,7 @@
   "TODO 364e1: Auto plan on a layout with a jumbo: live count, Run fills Sheet and Roll rows, warns above a million, Stop mid-run keeps the rows; not on a drawing tab": 4,
   "TODO 364e2: an Auto plan row clicked sets the layout in one undo step, a split row all its strips or one strip at a time; the typed ranges are saved with the layout": 4,
   "TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes": 3,
+  "TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too": 10,
   "Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts": 1.85,
   "dark theme changes the body background": 0.18,
   "prefers-color-scheme: dark is followed": 0.1,

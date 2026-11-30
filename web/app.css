@@ -1073,12 +1073,12 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 :root[data-theme='dark'] { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; } }
 .btn.danger { border-color: var(--mark); color: var(--mark); font-weight: 600; }
-.autoplandlg { width: min(1100px, 100%); height: min(720px, 100%); }
-.autoplandlg .pd-left { width: 330px; gap: 8px; }
+.autoplandlg { width: min(1260px, 100%); height: min(720px, 100%); }
+.autoplandlg .pd-left { width: 490px; gap: 8px; }
 .autoplandlg .pd-left > * { flex-shrink: 0; }
 .autoplandlg .pd-right { overflow: auto; }
 .autoplandlg .ib { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: var(--r); }
-.aprange { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 56px); gap: 4px 6px; align-items: center; font-size: 12px; }
+.aprange { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 108px); gap: 4px 6px; align-items: center; font-size: 12px; }
 .aptable { border-collapse: collapse; font-size: 12px; text-align: right; background: var(--panel); }
 .aptable th, .aptable td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: top; }
 .aptable th { font-weight: 600; position: sticky; top: -18px; background: var(--panel); }
@@ -1323,3 +1323,12 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line
 .readout-box[hidden] { display: none; }
 .readout-sq { width: 34px; height: 34px; border: 1px solid var(--line2); border-radius: 3px; flex: none; }
 .readout-hex { font-weight: 700; }
+/* number boxes with - / + (TODO 371, numstep.js); the ⇄ button sits between Rows and Columns */
+.numstep { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 2px; min-width: 0; }
+.numstep > label { grid-column: 1 / -1; }
+.numstep > .btn, .rowcol > .btn { width: 28px; height: 34px; padding: 0; flex: none; justify-content: center; user-select: none; touch-action: manipulation; }
+.numstep > .fld.nbox { height: 34px; font-size: 14px; padding: 0 2px; text-align: center; }
+.rowcol { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-end; }
+/* a narrow panel (down to 220 px) puts the boxes under each other rather than squeeze the number away */
+.rowcol > .numstep, .size-strip .numstep { flex: 1 1 100px; }
+.panel .grid2:has(> .numstep) { grid-template-columns: repeat(auto-fill, minmax(max(100px, calc(50% - 4px)), 1fr)); }
