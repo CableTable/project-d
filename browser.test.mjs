@@ -12376,7 +12376,7 @@ try {
     assert.equal(await value('gapY'), '100000', 'never past the cap');
     assert.equal(await btn('Increase Gap Y').isDisabled(), true);
     await field('gapY').fill('5');
-    await btn('Increase Width').click(); assert.equal(await value('sheetW'), '1001');
+    await btn('Increase Width').click(); assert.equal(await value('sheetW'), '101');
     await btn('Increase Sheet L').click(); assert.equal(await value('jumboL'), '1');
     await btn('Increase Roll width').click({ modifiers: ['Shift'] }); assert.equal(await value('rollW'), '10');
     await btn('Increase Roll length').click(); assert.equal(await value('rollLen'), '1');
@@ -12406,10 +12406,10 @@ try {
     await t('fit-switch').check();
     assert.equal(await btn('Increase Rows').isDisabled(), true, 'Fit to sheet works them out');
     assert.equal(await swap.isDisabled(), true);
-    await field('sheetH').fill('30000'); await t('fit-switch').uncheck();
+    await field('sheetH').fill('3000'); await t('fit-switch').uncheck();
     assert.ok(Number(await value('rows')) > 200 || Number(await value('cols')) > 200);
     assert.equal(await swap.isDisabled(), true, 'a swapped count over 200 is refused, as typed');
-    await field('sheetH').fill('700');
+    await field('sheetH').fill('70');
 
     // Auto plan: Min / Max by the row's Step, Step boxes by 0.5 (Ups: whole)
     await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('jumboW').blur();
