@@ -435,6 +435,7 @@ function flagInvalid(input, bad) {
 const clearInvalid = (input) => { input.addEventListener('focus', () => flagInvalid(input, false)); };
 const SIZE_KEYS = ['sheetW', 'sheetH', ...Object.values(GRIP_KEYS)];     // sheet sizes (the strip on the right panel) and grippers (Print layout tab)
 const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW', 'rollLen'];
+const JUMBO_PAIR = 'A jumbo sheet needs both L and W';       // the New layout dialog and the panel
 const MAX_SHEET = 100000;              // mm: a sheet side above this is refused (1e308 made invalid SVG)
 const MAX_JUMBO = MAX_SHEET / 10;      // the same length in cm, for the jumbo sizes
 /** The limits of the sheet and gripper fields (grippers never add up past the sheet). */
@@ -2186,7 +2187,9 @@ function buildCanvas() {
 
 /** The divisions table under the jumbo sizes: one column per size given, /2 to /5 (or /16). */
 function renderJumbo() {
-  const sizes = [['Sheet L', state.jumboL], ['Sheet W', state.jumboW], ['Roll W', state.rollW]].filter(([, v]) => v > 0);
+  const lone = !(state.jumboL > 0) !== !(state.jumboW > 0);       // a jumbo sheet is L x W: one alone is not a size yet
+  const sizes = [['Sheet L', lone ? 0 : state.jumboL], ['Sheet W', lone ? 0 : state.jumboW], ['Roll W', state.rollW]].filter(([, v]) => v > 0);
+  ui.jumboPair.hidden = !lone;
   const columns = sizes.map(([, v]) => divisions(v, ui.moreDivs ? 16 : 5));
   ui.divBox.hidden = !sizes.length;
   ui.divTable.replaceChildren(
@@ -2203,6 +2206,7 @@ function buildJumboSection() {
     h('h2', { class: 'sec' }, 'Jumbo'),
     h('span', { class: 'lbl' }, 'Jumbo sheet, cm (0 = none)'),
     h('div', { class: 'grid2' }, jumboField('Sheet L', 'jumboL'), jumboField('Sheet W', 'jumboW')),
+    ui.jumboPair = h('span', { class: 'lbl warn', role: 'alert', hidden: true, 'data-testid': 'jumbo-pair' }, JUMBO_PAIR),
     h('span', { class: 'lbl' }, 'Jumbo roll, cm (0 = none)'),
     h('div', { class: 'grid2' }, jumboField('Roll width', 'rollW')),
     ui.divBox = h('div', { class: 'divbox' }, ui.divTable, ui.divMore));
@@ -2670,7 +2674,7 @@ function askJumbo() {
       const typed = [l, w, roll].map((i) => i.value.trim()), [jumboL, jumboW, rollW] = typed.map(Number);
       const bad = !typed.some(Boolean) ? 'Type a jumbo size, or press Skip'
         : typed.some((t) => t && !(Number(t) > 0 && Number(t) <= MAX_JUMBO)) ? `A jumbo size is more than 0 and at most ${MAX_JUMBO} cm`
-          : !typed[0] !== !typed[1] ? 'A jumbo sheet needs both L and W' : '';
+          : !typed[0] !== !typed[1] ? JUMBO_PAIR : '';
       if (bad) { err.textContent = bad; return; }
       finish({ jumboL, jumboW, rollW });                  // an empty field is Number('') = 0 = none
     };
@@ -5771,6 +5775,7 @@ function drawSheet() {
   ui.gMarks = s('g', { class: 'marks', 'data-group': 'marks' }, lay ? marks(lay) : []);
   ui.gDims = s('g', { 'data-group': 'dims' }, lay ? dimensions() : []);
   ui.gGaps = s('g', { 'data-group': 'gaps' }, gapShapes(L));
+  ui.gApplied = s('g', { 'data-group': 'applied-gaps' }, [...ui.gGaps.querySelectorAll('[data-applied]')]);       // under the parts: a part under the cursor takes the press, an applied grid's strip only the empty gap
   ui.gGuides = s('g', { 'data-group': 'guides' });
   ui.gAlignment = s('g', { 'data-group': 'alignment' });
   ui.gSheetSel = s('g', { class: 'sheetsel', 'data-group': 'sheetsel' });
@@ -5779,7 +5784,7 @@ function drawSheet() {
     s('rect', { class: 'sheet', x: 0, y: 0, width: W, height: H }),
     ...gripperBand(),
     s('rect', { class: 'printable', x: area.x, y: area.y, width: area.w, height: area.h }),
-    ui.gParts, ui.gMarks, ui.gDims, ui.gGaps, ui.gGuides, ui.gTools, ui.gAlignment, ui.gSheetSel);
+    ui.gApplied, ui.gParts, ui.gMarks, ui.gDims, ui.gGaps, ui.gGuides, ui.gTools, ui.gAlignment, ui.gSheetSel);
   drawTools();
   drawSheetSel();
   drawGuides();
@@ -5915,7 +5920,7 @@ function applyHidden() {
   ui.gParts.style.display = state.hidden.parts ? 'none' : '';
   ui.gMarks.style.display = state.hidden.marks ? 'none' : '';
   ui.gDims.style.display = state.hidden.dims ? 'none' : '';
-  ui.gGaps.style.display = state.hidden.parts ? 'none' : '';
+  ui.gGaps.style.display = ui.gApplied.style.display = state.hidden.parts ? 'none' : '';
   ui.gTools.style.display = ui.gSel.style.display = state.hidden.parts ? 'none' : '';
 }
 

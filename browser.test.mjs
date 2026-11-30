@@ -11555,6 +11555,74 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO lowD1: an applied grid gap strip wider than its gap yields to the part under the cursor (press selects, drag moves); the empty gap still picks it', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Gap under part'), small = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0));
+    made.parts.grid = makePart('grid', 'Grid part', small, 1);
+    Object.assign(made.s, { sheetW: 2000, sheetH: 1400, gridPart: 'grid', rows: 3, cols: 2, fit: false, align: 'topleft', gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0 });
+    await t('picker').setInputFiles({ name: 'gap-under.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(bakedFile(made)))) });
+    await waitTab(page, 'gap-under.dxf');
+    await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
+    const escape = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape'); };
+    await escape();
+    // the top left copy on screen, and the gap under it (sheet 2000 x 1400: the 5 mm gap is a few px, the strip 10 px)
+    const top = () => page.evaluate(() => {
+      const all = [...document.querySelectorAll('[data-group=parts] .part-hit')].map((p) => p.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left);
+      const a = all[0], under = all.find((b) => b.left === a.left && b.top > a.top);
+      return { x: (a.left + a.right) / 2, y: a.top, bottom: a.bottom, gap: under.top - a.bottom };
+    });
+    const at = await top(), sel = () => page.locator('.sel-box').count();
+    assert.ok(at.gap > 1 && at.gap < 6, 'the strip is wider than the gap: ' + at.gap);
+    await page.mouse.click(at.x, at.bottom - 2);
+    await becomes(async () => (await sel()) > 0, true, 'a press 2 px inside the copy selects it');
+    await becomes(() => page.locator('.gap-sel').count(), 0, 'and picks no gap');
+    await escape(); await becomes(sel, 0);
+    await page.mouse.move(at.x, at.bottom - 2); await page.mouse.down(); await page.mouse.move(at.x + 150, at.bottom + 148, { steps: 8 }); await page.mouse.up();
+    await becomes(async () => (await top()).y !== at.y || (await top()).x !== at.x, true, 'a drag from there moves the copy');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await becomes(async () => (await top()).y, at.y);
+    await escape(); await becomes(sel, 0);
+    await page.mouse.click(at.x, at.bottom + at.gap / 2);
+    await becomes(() => page.locator('.gap-sel').count(), 1, 'a click in the empty gap picks it');
+    await becomes(() => page.locator('[data-gap-row=r1] input').evaluate((i) => i === document.activeElement), true, 'its field has the focus');
+    await becomes(sel, 0);
+    await closeTabs(/./);
+  });
+
+  await step('TODO lowD1: one jumbo Sheet L or W alone in the panel says it needs both and adds no divisions column; light, dark, 1024 px', async () => {
+    await closeTabs(/./);
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), msg = t('jumbo-pair');
+    const head = () => t('divisions').locator('tr').first().evaluateAll((r) => [...(r[0]?.children || [])].map((c) => c.textContent).join(' '));
+    const says = async (want, lone, why) => {
+      await becomes(async () => (await msg.isVisible()) && 'lone', lone && 'lone', why);
+      await becomes(async () => ((await t('divisions').isVisible()) ? head() : ''), want, why);
+    };
+    await says('', false, 'no jumbo');
+    await field('jumboL').fill('123');
+    await says('', true, 'L alone');
+    await becomes(() => msg.textContent(), 'A jumbo sheet needs both L and W');
+    await becomes(() => field('jumboL').inputValue(), '123', 'the field keeps its value');
+    await field('rollW').fill('74');
+    await says('cm Roll W', true, 'the roll stays single');
+    for (const theme of ['light', 'dark']) {
+      await menuItem('View', 'Theme: ' + theme); await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/lowd1-jumbo-${theme}.png` });
+    }
+    await menuItem('View', 'Theme: light');
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await page.screenshot({ path: `${shotDir}/lowd1-jumbo-1024.png` });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await field('jumboW').fill('42');
+    await says('cm Sheet L Sheet W Roll W', false, 'both');
+    await field('jumboL').fill('0');
+    await says('cm Roll W', true, 'W alone');
+    await field('jumboW').fill('0'); await field('rollW').fill('0');
+    await says('', false, 'cleared');
+    await closeTabs(/./);
+  });
+
   await step('TODO 364b1: the grid is live: the first added part fills the sheet at once, one Undo per change, no Apply; Auto-nest keeps it as placed parts', async () => {
     await closeTabs(/./);
     await ensureLibraryParts();

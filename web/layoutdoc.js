@@ -26,7 +26,7 @@ import { TITLE_BLOCK, PRINT_BLOCK } from './pdf-export.js';
 import { titlePartOf, titleAuto, titleValues, withTitleValues } from './titleblock.js';
 import { colourKey, withColour, widthKey, withWidth } from './props.js';
 import { renameLayer, layerUseMap } from './objects.js';
-import { offSheet, outlinePoints, translate, r6 } from './place.js';
+import { outlinePoints, translate, r6 } from './place.js';
 
 export const LAYOUT_BLOCK = 'PD_LAYOUT';
 const CHUNK = 200;
@@ -513,10 +513,10 @@ export function usesOf(list) {
   return n;
 }
 
-/** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet. */
+/** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet (`p.off`, stored by the caller). */
 export function partCountText(lay, placed) {
   const mine = placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj);
-  const off = mine.filter((p) => offSheet(lay.parts[p.partId], p, lay.s.sheetW, lay.s.sheetH)).length;
+  const off = mine.filter((p) => p.off).length;
   return `Parts: ${mine.length}` + (off ? ` · ${off} off sheet` : '');
 }
 
