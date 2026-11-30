@@ -12341,7 +12341,7 @@ try {
     // one press, Shift x10, each press its own Undo
     await btn('Increase Rows').click();
     assert.equal(await value('rows'), '3');
-    assert.equal(await t('count').textContent(), '9');
+    await becomes(() => t('count').textContent(), '9');
     await btn('Increase Rows').click({ modifiers: ['Shift'] });
     assert.equal(await value('rows'), '13', 'Shift: x10');
     await undo(); assert.equal(await value('rows'), '3', 'a press is its own Undo');
