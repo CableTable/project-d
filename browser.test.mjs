@@ -11832,6 +11832,7 @@ try {
     await t('rotate').selectOption('0');
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.waitForFunction(() => /65\.0 × 40\.0 cm/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
+    await t('size-need').filter({ hasText: /65\.0 × 40\.0 cm/ }).waitFor();
     assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
     assert.equal(await t('fit-note').isVisible(), false);
     assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
@@ -12239,6 +12240,7 @@ try {
     const pressed = async (...ids) => Promise.all(ids.map((id) => t(id).getAttribute('aria-pressed')));
     const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
+    const shows = (id, want) => page.waitForFunction(([x, w]) => { const e = document.querySelector(`[data-testid=${x}]`); return !!e && (e.value ?? e.textContent) === w; }, [id, want], { timeout: 10000 });
     const looks = async (name) => {
       for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
         await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -12252,14 +12254,14 @@ try {
 
     await t('nest').click(); await dlg.waitFor();
     assert.equal(await t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
-    assert.equal(await tick('Plan A').isChecked(), true);
-    assert.match(await t('ap-part').textContent(), /^Part 100 × 60 mm \(Plan A\)$/);
+    await tick('Plan A').and(page.locator(':checked')).waitFor();
+    await shows('ap-part', 'Part 100 × 60 mm (Plan A)');
     assert.deepEqual(await pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'true', 'false']);
     assert.equal(await ap('Increase Max sets').isVisible(), false);
 
     // print size Min / Max: - / + by 0.5, a size outside is not listed
     await t('ap-printL-max').fill('29.5'); await ap('Increase Print size L, cm max').click();
-    assert.equal(await t('ap-printL-max').inputValue(), '30');
+    await shows('ap-printL-max', '30');
     await t('ap-printW-max').fill('30');
     await run();
     const sizes = (await cells(2)).map((c) => c.split(' × ').map(Number));
@@ -12269,7 +12271,7 @@ try {
     // Sets, one part: Max sets caps the ups
     await t('ap-mode-sets').click();
     await ap('Increase Max sets').click();
-    assert.equal(await t('ap-maxSets').inputValue(), '1');
+    await shows('ap-maxSets', '1');
     assert.equal(await ap('Decrease Max sets').isDisabled(), true);
     await run();
     assert.deepEqual([...new Set(await cells(3))], ['1 × 1']);
@@ -12277,20 +12279,20 @@ try {
 
     // two or more: one Ups row, no strips, Run only says what comes next
     await tick('Plan B').check();
-    assert.equal(await t('ap-part').textContent(), '2 parts ticked');
+    await shows('ap-part', '2 parts ticked');
     assert.deepEqual([await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
     assert.equal(await t('ap-split').isDisabled(), true);
     assert.equal(await t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
     await t('ap-run').click();
     assert.equal(await t('ap-table').locator('tbody tr').count(), 1);
-    assert.equal(await t('ap-many').textContent(), 'Many-part search comes next (373b)');
+    await shows('ap-many', 'Many-part search comes next (373b)');
     assert.equal(await dlg.getAttribute('data-state'), 'idle');
     await tick('Plan C').check();
-    assert.equal(await t('ap-part').textContent(), '3 parts ticked');
+    await shows('ap-part', '3 parts ticked');
     await t('ap-run').click();
     await looks('3-ticked');
     for (const name of ['Plan A', 'Plan B', 'Plan C']) await tick(name).uncheck();
-    assert.equal(await t('ap-warn').textContent(), 'Tick a part to plan.');
+    await shows('ap-warn', 'Tick a part to plan.');
     assert.equal(await t('ap-run').isDisabled(), true);
 
     // back to A: its rows again. B alone: they are stale; B's own run applied makes B the grid part, one Undo
@@ -12312,7 +12314,7 @@ try {
     // Mode, Turns and the print size are saved with the layout
     await t('nest').click(); await dlg.waitFor();
     assert.deepEqual(await pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
-    assert.equal(await t('ap-printL-max').inputValue(), '30');
+    await shows('ap-printL-max', '30');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
