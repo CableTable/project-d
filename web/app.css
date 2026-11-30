@@ -1073,15 +1073,22 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 :root[data-theme='dark'] { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --t1: #0696d7; --t2: #59d2a0; --t3: #fb923c; --t4: #b388f0; } }
 .btn.danger { border-color: var(--mark); color: var(--mark); font-weight: 600; }
-.autoplandlg { width: min(1260px, 100%); height: min(720px, 100%); }
-.autoplandlg .pd-left { width: 490px; gap: 8px; }
-.autoplandlg .pd-left > * { flex-shrink: 0; }
-.autoplandlg .pd-right { overflow: auto; }
+.autoplandlg { width: min(1100px, 100%); height: min(860px, 100%); }
+.autoplandlg .pd-left { width: 350px; gap: 8px; }
+.autoplandlg .pd-left > *, .autoplandlg .pd-right > * { flex-shrink: 0; }
+.autoplandlg .pd-right { overflow: auto; padding: 12px 18px; gap: 8px; }
+.autoplandlg .numstep > .btn { height: 28px; }
+.autoplandlg .numstep > .fld.nbox { height: 28px; font-size: 12px; }
+.autoplandlg .nnm { flex: 1; min-width: 0; }
+.apseg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.apseg > div { display: flex; flex-direction: column; gap: 3px; text-align: center; }
+.apseg .btn { justify-content: center; }
+.apseg .btn[aria-pressed=true] { background: var(--sel); border-color: var(--accent); font-weight: 600; }
 .autoplandlg .ib { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: var(--r); }
 .aprange { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 108px); gap: 4px 6px; align-items: center; font-size: 12px; }
 .aptable { border-collapse: collapse; font-size: 12px; text-align: right; background: var(--panel); }
 .aptable th, .aptable td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: top; }
-.aptable th { font-weight: 600; position: sticky; top: -18px; background: var(--panel); }
+.aptable th { font-weight: 600; position: sticky; top: -12px; background: var(--panel); }
 .aptable td:first-child, .aptable td:nth-child(2) { text-align: left; }
 .aptable tbody tr { cursor: pointer; }
 .aptable tbody tr.apstrips { cursor: default; }

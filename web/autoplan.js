@@ -104,11 +104,18 @@ function best(map, count) {
 }
 const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');   // either turn
 
+/** A print sheet w × h cm inside the print size L and W ranges, either turn (as Machine max). L, W: { min, max } in cm; 0 or none = no limit. */
+export function printSizeFits(w, h, L, W) {
+  const within = (v, r) => !r || (v >= (r.min || 0) - TOL && (!(r.max > 0) || v <= r.max + TOL));
+  return (within(w, L) && within(h, W)) || (within(h, L) && within(w, W));
+}
+
 /**
  * The top 10 plans for the jumbo sheet and for the roll: { sheet, roll }.
  * input: partL, partW (mm); upsAcross, upsAlong, gapX, gapY, grip (all four sides), extraX, extraY (optional) each { min, max, step };
  * jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, optional); split, strips (per side, default 2),
- * stripStep (cm between the places a side may be cut, default 5, above 0); partArea (cm², optional).
+ * stripStep (cm between the places a side may be cut, default 5, above 0); partArea (cm², optional);
+ * printL, printW (optional, printSizeFits) and maxUps (optional, ups on one print sheet) only drop plans, countCombos ignores them.
  * A split plan's strips add up to the side it cuts.
  * A plan: sheet { parts, waste } or roll { perMetre, unusedPct }, sizes (print sizes), side ('L' / 'W' cut into strips, or null) and
  * strips: [{ size (strip cm, split only), cols, rows, gapX, gapY, grip, extraCols, extraRows, ...its printsize.js plan }]
@@ -118,9 +125,9 @@ const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3))
  */
 export function autoPlan(input, { stop, progress } = {}) {
   const { ranges, pieces, cuts, combos, total, most } = setup(input);
-  const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, machineL, machineW } = input;
+  const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, machineL, machineW, printL, printW, maxUps = Infinity } = input;
   const inside = (w, h) => w <= machineL + TOL && h <= machineW + TOL;
-  const fits = (p) => !(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w);
+  const fits = (p) => (!(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w)) && printSizeFits(p.w, p.h, printL, printW);
 
   const lists = { sheet: new Map(), roll: new Map() };
   const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list
@@ -147,7 +154,7 @@ export function autoPlan(input, { stop, progress } = {}) {
       const piece = pieces[j], roll = piece.kind === 'roll';
       const plans = roll ? rollPlans({ ...o, rollW: piece.W }) : sheetPlans({ ...o, jumboL: piece.L, jumboW: piece.W });
       for (const { best: _, ...p } of plans) {
-        if (!fits(p)) continue;
+        if (!fits(p) || o.perSheet > maxUps) continue;
         const size = piece.side && { size: piece.side === 'L' ? piece.L : piece.W };
         keep(found[j], {
           rate: roll ? p.parts / p.along * 100 : p.parts,

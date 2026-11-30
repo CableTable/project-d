@@ -2,7 +2,7 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlan, countCombos } from './web/autoplan.js';
+import { autoPlan, countCombos, printSizeFits } from './web/autoplan.js';
 import { needCm, sheetPlans, rollPlans } from './web/printsize.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -184,4 +184,30 @@ test('count, progress and stop: above 1 million combinations stops at once; stop
   const part = autoPlan(input, { stop: () => ++asked > 1, progress: (done) => seen.push(done) });
   assert.deepEqual(seen, [0]);
   assert.ok(part.sheet.length > 0, 'what was found so far');
+});
+
+test('TODO 373a: print size L / W ranges drop a size that fits neither turn; min 0 and no max are no limit; the count is the same', () => {
+  assert.equal(printSizeFits(60, 40, { min: 0, max: 0 }, undefined), true);
+  assert.equal(printSizeFits(60, 40, { min: 50, max: 60 }, { min: 40, max: 40 }), true);
+  assert.equal(printSizeFits(40, 60, { min: 50, max: 60 }, { min: 40, max: 40 }), true, 'turned');
+  assert.equal(printSizeFits(60.0005, 40, { max: 60 }, { max: 40 }), true, 'the fit tolerance');
+  assert.equal(printSizeFits(61, 40, { max: 60 }, { max: 40 }), false);
+  assert.equal(printSizeFits(60, 40, { min: 61 }, undefined), false);
+  assert.equal(printSizeFits(60, 40, { min: 50 }, { min: 50 }), false, 'both ends cannot be the same side');
+
+  const all = autoPlan(MANY), L = { min: 40, max: 70 }, W = { min: 0, max: 45 };
+  const some = autoPlan({ ...MANY, printL: L, printW: W });
+  const sizes = (list) => list.flatMap((p) => p.strips);
+  assert.ok(some.sheet.length > 0 && some.roll.length > 0);
+  assert.ok(sizes([...some.sheet, ...some.roll]).every((s) => printSizeFits(s.w, s.h, L, W)));
+  assert.ok(sizes([...all.sheet, ...all.roll]).some((s) => !printSizeFits(s.w, s.h, L, W)), 'without the ranges some are outside');
+  assert.deepEqual(autoPlan({ ...MANY, printL: { min: 999, max: 0 } }), { sheet: [], roll: [] });
+  assert.equal(countCombos({ ...MANY, printL: L, printW: W }), countCombos(MANY));
+});
+
+test('TODO 373a: maxUps (Sets of one part) caps the ups on one print sheet', () => {
+  const { sheet, roll } = autoPlan({ ...MANY, maxUps: 6 });
+  assert.ok(sheet.length > 0 && roll.length > 0);
+  assert.ok([...sheet, ...roll].every((p) => p.strips.every((s) => s.cols * s.rows <= 6)));
+  assert.ok(autoPlan(MANY).sheet.some((p) => p.strips[0].cols * p.strips[0].rows > 6));
 });

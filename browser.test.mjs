@@ -227,6 +227,8 @@ try {
   const cmdLine = () => { const i = t('cmd-input'), open = async () => { if (!(await i.isVisible())) { await t('cmd-echo').click(); await i.waitFor({ state: 'visible' }); } }; return { fill: async (v) => { await open(); await i.fill(v); }, press: async (k) => { await open(); await i.press(k); }, inputValue: () => i.inputValue(), focus: open }; };
   const typeCmd = async (text) => { await cmdLine().fill(text); await cmdLine().press('Enter'); };
   const readout = async () => ({ count:Number(await t('count').textContent()), grid: await t('grid').textContent() });
+  // TODO 373a: no menu or key opens the old Auto-nest dialog (they open Auto plan); its steps open it by the app's own function
+  const openOldNest = () => page.evaluate(() => import('./app.js').then((m) => m.openNestDialog()));
 
   const shotDir = shard ? join(shotRoot, `shard-${shard.index}-of-${shard.count}`) : shotRoot;
   if (shard || process.argv.includes('--shots')) process.env.SHOTS_DIR = shotDir; // Older screenshot steps read the environment directly.
@@ -5260,9 +5262,9 @@ try {
     assert.equal(await line.getAttribute('aria-disabled'), null);
     assert.equal(await page.locator('nav.rail button.off').count(), 0, 'nothing is greyed');
     await line.click();
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 1, 'it opens the Auto-nest dialog');
+    assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 1, 'it opens the Auto plan dialog');
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 0);
+    assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 0);
     assert.ok(!(await line.getAttribute('class')).split(' ').includes('on'), 'it does not become the tool');
     for (const id of ['select', 'dimension', 'measure', 'step', 'pan']) assert.equal(await page.locator('[data-tool=' + id + ']').getAttribute('aria-disabled'), null, id + ' is built');
     await page.locator('[data-tool=select]').click();
@@ -11704,8 +11706,8 @@ try {
     await page.screenshot({ path: `${shotDir}/todo364b1-live-1024.png` });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
-    await t('nest').click(); await t('nest-run').click(); await t('nest-apply').click();
-    await copiesAre(3);                                                              // the two live copies stay and the nested part joins them
+    await openOldNest(); await t('nest-run').click(); await t('nest-apply').click();
+    await copiesAre(3);                                                             // the two live copies stay and the nested part joins them
     assert.equal(await t('count').textContent(), '0');
     await key('Control+z'); await copiesAre(2); assert.equal(await t('count').textContent(), '2', 'one Undo: the grid is live again');
     await closeTabs(/./);
@@ -12217,6 +12219,100 @@ try {
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await reopen('ap-old.dxf', old.text);
     await holds('ap-upsAcross-max', '10'); await holds('ap-gapX-min', '5'); await holds('ap-split', false);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts only say 373b; a row for another part makes it the grid part', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan parts');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    await t('picker').setInputFiles({ name: 'plan-parts.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-parts.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), ap = (name) => dlg.getByRole('button', { name, exact: true });
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const pressed = async (...ids) => Promise.all(ids.map((id) => t(id).getAttribute('aria-pressed')));
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
+    const looks = async (name) => {
+      for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo373a-${name}-${shot}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    await t('nest').click(); await dlg.waitFor();
+    assert.equal(await t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
+    assert.equal(await tick('Plan A').isChecked(), true);
+    assert.match(await t('ap-part').textContent(), /^Part 100 × 60 mm \(Plan A\)$/);
+    assert.deepEqual(await pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'true', 'false']);
+    assert.equal(await ap('Increase Max sets').isVisible(), false);
+
+    // print size Min / Max: - / + by 0.5, a size outside is not listed
+    await t('ap-printL-max').fill('29.5'); await ap('Increase Print size L, cm max').click();
+    assert.equal(await t('ap-printL-max').inputValue(), '30');
+    await t('ap-printW-max').fill('30');
+    await run();
+    const sizes = (await cells(2)).map((c) => c.split(' × ').map(Number));
+    assert.ok(sizes.length > 0 && sizes.every(([w, ht]) => w <= 30 && ht <= 30), JSON.stringify(sizes));
+    await looks('1-ticked');
+
+    // Sets, one part: Max sets caps the ups
+    await t('ap-mode-sets').click();
+    await ap('Increase Max sets').click();
+    assert.equal(await t('ap-maxSets').inputValue(), '1');
+    assert.equal(await ap('Decrease Max sets').isDisabled(), true);
+    await run();
+    assert.deepEqual([...new Set(await cells(3))], ['1 × 1']);
+    await t('ap-turns-all').click();
+
+    // two or more: one Ups row, no strips, Run only says what comes next
+    await tick('Plan B').check();
+    assert.equal(await t('ap-part').textContent(), '2 parts ticked');
+    assert.deepEqual([await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
+    assert.equal(await t('ap-split').isDisabled(), true);
+    assert.equal(await t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
+    await t('ap-run').click();
+    assert.equal(await t('ap-table').locator('tbody tr').count(), 1);
+    assert.equal(await t('ap-many').textContent(), 'Many-part search comes next (373b)');
+    assert.equal(await dlg.getAttribute('data-state'), 'idle');
+    await tick('Plan C').check();
+    assert.equal(await t('ap-part').textContent(), '3 parts ticked');
+    await t('ap-run').click();
+    await looks('3-ticked');
+    for (const name of ['Plan A', 'Plan B', 'Plan C']) await tick(name).uncheck();
+    assert.equal(await t('ap-warn').textContent(), 'Tick a part to plan.');
+    assert.equal(await t('ap-run').isDisabled(), true);
+
+    // back to A: its rows again. B alone: they are stale; B's own run applied makes B the grid part, one Undo
+    await tick('Plan A').check();
+    assert.deepEqual([...new Set(await cells(3))], ['1 × 1']);
+    assert.equal(await t('ap-stale').isVisible(), false);
+    assert.equal(await t('ap-split').isDisabled(), false);
+    await tick('Plan A').uncheck(); await tick('Plan B').check();
+    assert.equal(await t('ap-stale').isVisible(), true);
+    await t('ap-mode-fill').click();
+    await run();
+    await t('ap-table').locator('tbody tr[data-kind]').first().locator('td').nth(5).click();
+    await dlg.waitFor({ state: 'detached' });
+    const gridPart = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text)).s.gridPart;
+    assert.equal(await gridPart(), 'b');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    assert.equal(await gridPart(), 'a', 'one Undo');
+
+    // Mode, Turns and the print size are saved with the layout
+    await t('nest').click(); await dlg.waitFor();
+    assert.deepEqual(await pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
+    assert.equal(await t('ap-printL-max').inputValue(), '30');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
@@ -15199,11 +15295,11 @@ try {
       assert.equal(s.lay.s.gridPart, null, 'no linked contour part became the grid part');
       await shotBoth('todo147b-step');
       await t('nest').click();
-      const nestNames = await t('nest-dialog').locator('.nnm').allTextContents();
-      assert.deepEqual(nestNames.filter((n) => / - contour/.test(n)), [], 'Auto-nest never offers linked contour parts');
+      const nestNames = await t('ap-dialog').locator('.nnm').allTextContents();
+      assert.deepEqual(nestNames.filter((n) => / - contour/.test(n)), [], 'Auto plan never offers linked contour parts');
       assert.ok(nestNames.includes('Plate F') && nestNames.includes('Block F'), 'normal parts are still offered');
-      await t('nest-cancel').click();
-      await shotBoth('todo147b-nest', () => t('nest').click(), () => t('nest-cancel').click());
+      await t('ap-close').click();
+      await shotBoth('todo147b-nest', () => t('nest').click(), () => t('ap-close').click());
       const beforeRemoval = s.lay;
       await page.keyboard.press('Escape');      // grill-282b F9: Parts hide with a selection
       await panelControl(page, page.locator('[data-part-remove="147f-a"]')).click();
@@ -26632,11 +26728,19 @@ try {
     await closeTabs(/./);
     await openGrips(modDoc(), 'mod.dxf');
     await page.locator('[data-tool=nest]').click();
-    assert.match(await prompt(), /^Auto-nest is on a layout tab/);
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 0);
+    assert.match(await prompt(), /^Auto plan is on a layout tab/);
+    assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 0);
     await nestLayout();
     const before = await sheetParts();
-    await t('nest').click();
+    // TODO 373a: the panel button, the command and N all open Auto plan, with the layout's parts ticked
+    for (const [how, press] of [['button', () => t('nest').click()], ['nest', () => typeCmd('nest')], ['n', () => typeCmd('n')]]) {
+      await press();
+      assert.equal(await t('ap-dialog').count(), 1, how + ' opens Auto plan');
+      assert.equal(await t('ap-list').locator('input:checked').count(), 2, how);
+      await page.keyboard.press('Escape');
+      assert.equal(await t('ap-dialog').count(), 0, 'Esc closes it');
+    }
+    await openOldNest();
     const dlg = page.locator('[data-testid=nest-dialog]');
     assert.equal(await dlg.getAttribute('role'), 'dialog'); assert.equal(await dlg.getAttribute('aria-label'), 'Auto-nest'); assert.equal(await dlg.getAttribute('data-state'), 'idle');
     assert.match(await t('nest-sub').textContent(), /^Layout \d+\.dxf · sheet 1000 × 700 mm · gripper 0 mm · gap 5 mm$/);       // TODO 364b1: nestLayout opens its parts from a file
@@ -26653,14 +26757,11 @@ try {
     assert.equal(await sheetParts(), before, 'the dialog does not touch the sheet');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 0, 'Esc closes it');
-    await cmdLine().fill('nest'); await page.keyboard.press('Enter');
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 1, 'the nest command opens it');
-    await t('nest-cancel').click();
   });
 
   await step('Auto-nest: Run packs a preview (not on the sheet), Cancel leaves the sheet as it was, Apply puts the parts on as one undo step, Ctrl+Z takes them off', async () => {
     const before = await sheetParts();
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 6); await nestSetCount(1, 4);
     assert.match(await t('nest-totals').textContent(), /^10 pieces from 2 parts$/);
     await nestRun();
@@ -26674,7 +26775,7 @@ try {
     await nestShot('nest');
     await t('nest-cancel').click();
     assert.equal(await sheetParts(), before, 'Cancel leaves the sheet as it was');
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 6); await nestSetCount(1, 4);
     await nestRun();
     await t('nest-again').click();                                  // Run again: the sheet is still untouched
@@ -26693,7 +26794,7 @@ try {
 
   await step('Auto-nest: too many for the sheet → left-overs listed ("N × name"); a rotations setting changes the run; the next sheet gets a layout tab with them', async () => {
     const tabsBefore = (await tabs()).length;
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 200); await nestSetCount(1, 0);
     await nestRun();
     const placed = Number((await t('nest-placed').textContent()).match(/^(\d+) of 200 placed$/)[1]);
@@ -26718,7 +26819,7 @@ try {
 
   await step('Auto-nest: Stop keeps what was placed so far; a run of 50 parts stays well under 10 s', async () => {
     await nestLayout();
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 30); await nestSetCount(1, 20);
     const t0 = Date.now();
     await t('nest-run').click(); await nestDone();
@@ -26739,7 +26840,7 @@ try {
     if (only) await nestLayout();
     const reads = (id, re) => page.waitForFunction(([i, s]) => { const e = document.querySelector(`[data-testid=${i}]`); return !!e && new RegExp(s).test('value' in e ? e.value : e.textContent); }, [id, re.source], { timeout: 10000 });   // a waited read
     const before = await sheetParts();
-    await t('nest').click();
+    await openOldNest();
     assert.equal(await t('nest-limitrow').isHidden(), true, 'the time limit shows only with Free angles');
     await t('nest-rot-free').click();
     assert.equal(await t('nest-limitrow').isVisible(), true);
@@ -26785,7 +26886,7 @@ try {
     await said(/Auto-nest: 10 parts placed/);
     await page.keyboard.press('Control+z');
     assert.equal(await sheetParts(), before, 'one undo takes them all off');
-    await t('nest').click();                                        // the choice and the limit are kept; the 3 old choices run as before
+    await openOldNest();                                            // the choice and the limit are kept; the 3 old choices run as before
     assert.equal(await t('nest-rot-free').getAttribute('aria-pressed'), 'true');
     await reads('nest-timelimit', /^5$/);
     for (const key of ['none', 'flip', 'all']) {
@@ -29865,7 +29966,7 @@ try {
   await step('TODO 156b2: on a layout, Draw tools make layout objects on the sheet; they select with a part, move with it, are saved as plain entities, reopen as objects (not parts), nest ignores them, one Undo each', async () => {
     await freshLayoutWithPlate();
     const val = (e, c) => Number(e.r.v[e.r.c.indexOf(c)]);
-    const nestRows = async () => { await t('nest').click(); const n = await page.locator('[data-testid^=nest-row-]').count(); await t('nest-cancel').click(); return n; };
+    const nestRows = async () => { await t('nest').click(); const n = await page.locator('[data-testid^=ap-row-]').count(); await t('ap-close').click(); return n; };
     const rows0 = await nestRows(), n0 = await nParts();
     assert.equal(n0, 1);
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -33328,7 +33429,7 @@ try {
       await t('fit-switch').uncheck();                                   // a 1 × 2 live grid leaves room for the nest
       await panelControl(page, page.locator('[data-key=rows]')).fill('1'); await panelControl(page, page.locator('[data-key=cols]')).fill('2');
       const runFive = async () => {
-        await t('nest').click();
+        await openOldNest();
         for (const input of await page.locator('[data-testid^=nest-count-]').all()) { await input.fill('0'); await input.press('Tab'); }
         await nestSetCount(0, 5); await t('nest-rot-none').click(); await nestRun();
         assert.equal(await t('nest-placed').textContent(), '5 of 5 placed');
@@ -37492,7 +37593,7 @@ try {
       await page.screenshot({ path: `${shotDir}/s175-${inDialog ? 'nest' : 'layout'}-${theme}.png` });
     };
     for (const inDialog of [false, true]) {
-      if (inDialog) await t('nest').click();
+      if (inDialog) await openOldNest();
       for (const theme of ['light', 'dark']) {
         await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
         await page.waitForTimeout(150);
@@ -41535,7 +41636,7 @@ try {
       await field('pa', 30);
       assert.equal(await nParts(), 1);
       await coloursWhen((n) => n >= 20, 'the moved, turned picture is drawn');
-      await t('nest').click(); assert.equal(await page.locator('[data-testid^=nest-row-]').count(), 0, 'Auto-nest has no part to move: the picture stays'); await t('nest-cancel').click();
+      await t('nest').click(); assert.equal(await page.locator('[data-testid^=ap-row-]').count(), 0, 'Auto plan has no part to move: the picture stays'); await t('ap-close').click();
       // a recovered copy keeps the pixels (the autosave copy holds the block's IMAGE)
       let n = []; for (let i = 0; i < 60 && n[0] !== 1; i++) { n = await pics(); if (n[0] !== 1) await page.waitForTimeout(150); }
       assert.deepEqual(n, [1], 'the layout copy holds the picture\'s pixels');

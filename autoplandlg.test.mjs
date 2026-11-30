@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { newLayout, layoutRaw, layoutFromRaw } from './web/layoutdoc.js';
@@ -111,6 +111,28 @@ test('TODO 372: stale only when the part or the jumbo changed, not on float nois
   assert.equal(autoPlanStale(run, { ...BASE, partL: BASE.partL + 1e-6 }), false);
   for (const key of Object.keys(BASE)) assert.equal(autoPlanStale(run, { ...BASE, [key]: BASE[key] + 1 }), true, key);
   assert.equal(autoPlanStale({}, BASE), true);
+});
+
+test('TODO 373a: print size ranges and Max sets go to the search; blank = no limit; Max sets only in Sets mode', () => {
+  const d = typed();
+  assert.deepEqual([d.mode, d.maxSets, d.turns, d.printL, d.upsAll], ['fill', '', 'free', { min: '0', max: '' }, { min: '', max: '' }]);
+  const input = (over) => autoPlanInput(BASE, typed(over)).input;
+  assert.deepEqual([input().printL, input().printW, input().maxUps], [{ min: 0, max: 0 }, { min: 0, max: 0 }, undefined]);
+  assert.deepEqual(input({ printW: { min: '', max: '45.5' } }).printW, { min: 0, max: 45.5 });
+  assert.equal(input({ mode: 'sets', maxSets: '3' }).maxUps, 3);
+  assert.equal(input({ mode: 'sets' }).maxUps, undefined);
+  assert.equal(input({ mode: 'fill', maxSets: '3' }).maxUps, undefined);
+  const bad = (over, message) => assert.throws(() => input(over), { name: 'RangeError', message });
+  bad({ printL: { min: '50', max: '40' } }, 'Print size L: min is more than max');
+  bad({ printW: { min: 'x', max: '' } }, 'Print size W: a size in cm, or leave it empty');
+  bad({ mode: 'sets', maxSets: '0' }, 'Max sets: a whole number from 1, or leave it empty');
+  const { sheet } = autoPlan(input({ mode: 'sets', maxSets: '4' }));
+  assert.ok(sheet.length > 0 && sheet.every((p) => p.strips[0].cols * p.strips[0].rows <= 4));
+  assert.deepEqual(autoPlanRule('printL', 'max'), { step: 0.5, lo: 0 });
+  assert.deepEqual(autoPlanRule('maxSets'), { step: 1, lo: 1 });
+  const run = { base: BASE, partId: 'p1', sheet: [], roll: [], pct: 100, status: 'Done' };
+  assert.equal(autoPlanRun(run).partId, 'p1');
+  assert.equal('partId' in autoPlanRun({ ...run, partId: 7 }), false);
 });
 
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {

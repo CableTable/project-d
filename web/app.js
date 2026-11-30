@@ -893,7 +893,7 @@ function ribbonButton(label, svg, action, { small = false, enabled = () => true,
 }
 function ribbonTool(id, small = false) {
   const t = TOOLS.find((t) => t.id === id);
-  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'nest' ? openNestDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
+  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'nest' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
     { small, enabled: () => id === 'step' || id === 'nest' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
   if (id === 'dimension') {
     b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, '▾'));
@@ -1931,7 +1931,7 @@ function buildRail() {
     if (t.sep) return h('div', { class: 'sep', 'aria-hidden': 'true' });
     const off = !BUILT.has(t.id);                                  // not built yet: greyed, with its name in the tooltip, and a click only says so
     const b = h('button', { class: 'tool' + (off ? ' off' : ''), type: 'button', 'aria-label': t.label, title: off ? t.label + ' · Not built yet' : commandTooltip(t.label, t.id, t.description), 'aria-disabled': off ? 'true' : null, 'data-tool': t.id }, icon(t.svg, { cap: t.cap, join: t.join }));
-    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'nest') openNestDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
+    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'nest') openAutoPlanDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
     ui.toolBtns[t.id] = b;
     if (t.id === 'dimension') dimButton(b);
     if (t.id === 'circle' || t.id === 'arc') { modeButton(b, t.id); paintModeButton(t.id); }
@@ -2366,21 +2366,23 @@ function renderSizes() {
   }
 }
 
-/** Auto plan (autoplandlg.js) on the open layout's part and jumbo. Layouts only: the button sits in Print layout. */
+/** Auto plan (autoplandlg.js) on the open layout: its parts and the library's to tick, the grid part ticked (none yet: all the layout's). */
 function openAutoPlanDialog() {
-  const c = jumboCheck();
-  if (!c) return;
-  const { s: st, part } = c, d = curDoc();
-  openAutoPlan({ layName: d.name, partName: part.name, partL: part.w, partW: part.h, partArea: partAreaCm2(part), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
-    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: d.lay.autoPlan,
+  const d = curDoc(), lay = d?.lay;
+  if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
+  const st = lay.s, list = pickableParts(lay);
+  const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part) }));
+  openAutoPlan({ layName: d.name, parts, ticked: st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
-    onApply: (set) => applyAutoPlan(d, set) });
+    onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part) });
 }
 
-/** An Auto plan row clicked: its sheet, grippers, gaps, ups and Rotate 0° go on the layout's live grid; one undo step. */
-function applyAutoPlan(d, set) {
+/** An Auto plan row clicked: its part becomes the grid part, and its sheet, grippers, gaps, ups and Rotate 0° go on the live grid; one undo step. */
+function applyAutoPlan(d, set, part) {
   if (curDoc() !== d) return;
   pushLay(d, null, '', 'Auto plan');
+  if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
   Object.assign(d.lay.s, set);
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
   touch(); syncFields(); update();
@@ -2477,7 +2479,7 @@ function buildPanel() {
       h('div', { class: 'readout' }, ui.count, h('span', null, ui.grid), ui.pctSheet),
       ui.fitNote, ui.stepHint,
       h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openNestDialog() }, 'Auto-nest…'))),
+        h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openAutoPlanDialog() }, 'Auto-nest…'))),
     ui.gapSec = h('section', { 'data-testid': 'gap-panel' },
       h('h2', { class: 'sec' }, 'Extra gaps'),
       h('span', { class: 'lbl' }, 'Click a gap between two rows or columns.'),
@@ -2837,18 +2839,26 @@ function relayShown(lay, gid, cur) {
 
 // ---- Auto-nest (nestdlg.js is the dialog, nest.js the packer): the preview is only applied by Apply, as one undo step ----
 const nestThumbs = new Map();
-/** Opens the Auto-nest dialog for the open layout. `counts` ({ partId: n }) sets how many of each (the left-overs of the sheet before); `autoRun` runs it at once. */
-function openNestDialog(counts = null, autoRun = false) {
-  const d = curDoc(), lay = d && d.lay;
-  if (!lay) { note('Auto-nest is on a layout tab: Add to layout, or New layout'); return; }
-  const s = lay.s, byId = new Map();
+/** The layout's parts, then the Parts library's others, each with a picture: what Auto plan and Auto-nest list. */
+function pickableParts(lay) {
+  const byId = new Map();
   for (const p of LD.partsForPlacement(lay)) byId.set(p.id, { part: p, thumb: (lib.items.find((r) => r.id === p.id) || {}).thumb || '', inLayout: true });
   for (const rec of lib.items) if (!byId.has(rec.id)) { const part = libPart(rec); if (part) byId.set(rec.id, { part, thumb: rec.thumb || '', inLayout: false }); }
-  const outlines = new Map(), outlineFor = (part) => { if (!outlines.has(part.id)) outlines.set(part.id, outlineOf(part).poly); return outlines.get(part.id); };
-  const parts = [...byId.values()].map(({ part, thumb, inLayout }) => {
-    if (!thumb) { if (!nestThumbs.has(part.id)) nestThumbs.set(part.id, thumbFor(part)); thumb = nestThumbs.get(part.id); }
-    return { id: part.id, name: part.name, w: part.w, h: part.h, thumb, count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) };
+  return [...byId.values()].map((p) => {
+    if (p.thumb) return p;
+    if (!nestThumbs.has(p.part.id)) nestThumbs.set(p.part.id, thumbFor(p.part));
+    return { ...p, thumb: nestThumbs.get(p.part.id) };
   });
+}
+/** Opens the Auto-nest dialog for the open layout. `counts` ({ partId: n }) sets how many of each (the left-overs of the sheet before); `autoRun` runs it at once.
+    No menu or key opens it since 373a (they open Auto plan); kept, and exported for the browser test, for 373b / 373c. */
+export function openNestDialog(counts = null, autoRun = false) {
+  const d = curDoc(), lay = d && d.lay;
+  if (!lay) { note('Auto-nest is on a layout tab: Add to layout, or New layout'); return; }
+  const s = lay.s;
+  const outlines = new Map(), outlineFor = (part) => { if (!outlines.has(part.id)) outlines.set(part.id, outlineOf(part).poly); return outlines.get(part.id); };
+  const parts = pickableParts(lay).map(({ part, thumb, inLayout }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb,
+    count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) }));
   const fixed = LD.placedAll(lay).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
   const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
   const area = { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip };
@@ -5514,7 +5524,7 @@ const DO = {
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
-  extract: () => extractPart(), nest: () => openNestDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
+  extract: () => extractPart(), nest: () => openAutoPlanDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
   weld: () => shapeSelection('weld'), shapetrim: () => shapeSelection('trim'), intersect: () => shapeSelection('intersect'),
   explode: () => explodeSelected(),
   burst: () => burstSelected(),
