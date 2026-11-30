@@ -12307,6 +12307,9 @@ try {
     await reopen('ap-before.dxf', old.text);
     assert.deepEqual([await t('ap-none').textContent(), await t('ap-table').isVisible(), await stale.isVisible()], ['Press Run to search.', false, false]);
     await shut();
+    await closeTabs(/./);
+  });
+
   await step('TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too', async () => {
     await closeTabs(/./);
     const small = newDoc(4);
