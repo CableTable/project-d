@@ -21254,8 +21254,9 @@ try {
     await tries('right handle on a gripper side, sheet edge', 'right', [803, 350], snapped(800, 700));
     // the drop commits what the readout showed: the gripper line on Plate A's right edge (800), the sheet edge its 20 mm beyond
     await dragSide('right', 823, 350);
-    await sizeChanged('sheetW', 1000);
-    assert.deepEqual(await sheetSize(), ['820', '700'], 'committed on a gripper side');
+    let size = await sheetSize();
+    for (const end = Date.now() + 5000; String(size) !== '820,700' && Date.now() < end; size = await sheetSize()) await page.waitForTimeout(50);
+    assert.deepEqual(size, ['820', '700'], `committed on a gripper side: got ${size}`);
     await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000');
     await setGrips({ Top: 0, Right: 0, Bottom: 0, Left: 0 });
