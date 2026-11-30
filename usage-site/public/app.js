@@ -362,7 +362,7 @@ function renderWork(box) {
   };
   const now = rows.filter(running), next = queueNext.map(String), done = rows.filter((row) => !running(row) && isTodayIst(row.ended));
   part('Now', 'nothing running', now.map(rowJob));
-  part('Next', 'nothing planned (no next: line in the queue)', next.map((id, i) => job(el('span', 'ud-chip muted', 'next'), '', id, todoTitle(id).slice(3) || queueNextWords[i])), queueNextFrom === 'todo' ? ' · from TODO order' : '');
+  part('Next', 'nothing planned (no next: line in the queue)', next.map((id, i) => job(el('span', 'ud-chip muted', 'next'), '', id, todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim()))), queueNextFrom === 'todo' ? ' · from TODO order' : '');
   part('Done today', 'nothing yet', done.slice(0, 5).map(rowJob), ` · ${done.length} ${done.length === 1 ? 'job' : 'jobs'}`);
   if (done.length > 5) {
     const fold = el('details', 'ud-fold'), more = el('div', 'ud-jobs');
@@ -375,8 +375,11 @@ function renderWork(box) {
 function todoTitle(base) {
   const num = base.match(/^(\d+)[a-z]?$/)?.[1]; // 273a (a sub-step) reads the title of TODO 273; one letter at most, so a sha like 280abcd stays a sha
   const todo = todoSections.flatMap((s) => s.items).find((t) => (num ? t.num === Number(num) : /^[A-Za-z]/.test(base) && t.title.startsWith(base + ':')));
-  const words = todo?.title.replace(/^[A-Za-z]+\d+[A-Za-z]*: /, '').split(/\s+/) || [];
-  return todo ? ' · ' + words.slice(0, 8).join(' ') + (words.length > 8 ? '…' : '') : '';
+  return todo ? ' · ' + cutWords(todo.title.replace(/^[A-Za-z]+\d+[A-Za-z]*: /, '')) : '';
+}
+function cutWords(text) {
+  const all = text.split(/\s+/);
+  return all.slice(0, 8).join(' ') + (all.length > 8 ? '…' : '');
 }
 
 // "Who verb item" from a queue row; every sha is cut to 7 chars.
