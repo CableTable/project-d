@@ -208,6 +208,12 @@ try {
   // TODO 364a: the Size preset list is gone; a sheet size is typed in the strip on the right panel
   const setSheet = async (w, h) => { for (const [key, v] of [['sheetW', w], ['sheetH', h]]) { const f = panelControl(page, page.locator(`[data-key=${key}]`)); await f.fill(String(v)); await f.blur(); } };
   const partTab = () => page.locator('[data-ribbon-tab=Part]').click();
+  // for a read that can run ahead of the repaint: poll until it equals `want` (5 s), then assert it
+  const becomes = async (read, want, msg) => {
+    let got = await read();
+    for (const end = Date.now() + 5000; JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end; got = await read()) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(got, want, msg);
+  };
   // Display toggles moved from the right panel to View in TODO 110b.
   const ribbonToggle = (name) => {
     const button = async () => { await page.locator('[data-ribbon-tab=View]').click(); return page.locator('.ribbon-body').getByRole('button', { name, exact: true }); };
@@ -7735,10 +7741,11 @@ try {
       assert.deepEqual(await jumbo(), ['0', '0', '74']);
       assert.deepEqual(await table(), ['cm Roll W', '/2 37.00', '/3 24.67', '/4 18.50', '/5 14.80']);
       await q('divisions-more').click();
+      await q('divisions').locator('tr').nth(15).waitFor({ state: 'attached' });
       const all = await table();
       assert.deepEqual([all.length, all.at(-1)], [16, '/16 4.63']);
       await q('divisions-more').click();
-      assert.equal((await table()).length, 5);
+      await becomes(async () => (await table()).length, 5);
 
       // sheet, from the typed command, Enter creates
       await q('cmd-echo').click(); await q('cmd-input').fill('newlayout'); await q('cmd-input').press('Enter');
@@ -7758,7 +7765,7 @@ try {
       }
       await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
       await key('rollW').fill('80');
-      assert.equal((await table())[1], '/2 61.50 21.00 40.00');
+      await becomes(async () => (await table())[1], '/2 61.50 21.00 40.00');
       await key('rollW').fill('-1'); await key('rollW').blur();
       await shows('[data-key=rollW]', '80', 'value');                        // a refused size reverts
       await p.waitForFunction(() => /Roll width must be 0 cm or more/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
@@ -11098,7 +11105,7 @@ try {
     assert.equal(await t('nudge-step').count(), 1);
     await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click(); await t('ptab-drawing').click();
     await page.locator('[data-group=parts] .part-hit').first().click({ force: true });       // TODO 364b1: the first part is the grid; the bar shows the step for a selected copy
-    assert.equal(await t('nudge-step').inputValue(), '2.5', 'remembered after a reload');
+    await becomes(() => t('nudge-step').inputValue(), '2.5', 'remembered after a reload');
     await partTab(); await t('nudge-step').fill('1'); await t('nudge-step').press('Enter');
   });
 
@@ -11496,7 +11503,7 @@ try {
     await gap('r1');
     assert.equal(await field('r1').evaluate((i) => i === document.activeElement), true, 'its field has the focus');
     await page.keyboard.type('10');
-    assert.deepEqual(await ys(), [0, 75, 140], 'the rows after row 1 moved 10 mm');
+    await becomes(ys, [0, 75, 140], 'the rows after row 1 moved 10 mm');
     assert.equal(await nParts(), 7);
     await key('Control+z'); assert.deepEqual(await ys(), [0, 65, 130], 'typing 10 is one undo step');
     await key('Control+y'); assert.deepEqual(await ys(), [0, 75, 140]);
@@ -11517,7 +11524,7 @@ try {
     await copy();
     await gap('c1');
     await page.keyboard.type('10');
-    assert.deepEqual(await xs(), [0, 115], 'the column after column 1 moved 10 mm');
+    await becomes(xs, [0, 115], 'the column after column 1 moved 10 mm');
     assert.deepEqual(await ys(), [0, 65, 130]);
     // two applied grids, nothing selected: the command line asks for a copy, and nothing changes
     // (no Apply, one live grid part per layout: the second grid comes from a file, the first already applied with its gap after column 1)
@@ -11539,8 +11546,8 @@ try {
     await copy();
     assert.deepEqual(await page.locator('[data-gap]').evaluateAll((g) => g.map((e) => e.dataset.gap)), ['r1', 'r2', 'c1']);
     await gap('r2'); await page.keyboard.type('10');
-    assert.deepEqual((await ys()).filter((y) => y === 140), [140], 'its third row moved 10 mm');
-    assert.deepEqual(await page.locator('[data-gap-row] .lbl:first-child').allTextContents(), ['After row 2: +', 'After column 1: +']);
+    await becomes(async () => (await ys()).filter((y) => y === 140), [140], 'its third row moved 10 mm');
+    await becomes(() => page.locator('[data-gap-row] .lbl:first-child').allTextContents(), ['After row 2: +', 'After column 1: +']);
     // with a copy selected the list cannot be typed in: its panel is hidden (282b1)
     await copy();
     await t('ptab-drawing').click();
@@ -11911,10 +11918,11 @@ try {
     await says('ap-part', /^Part 100 × 60 mm /);
     await says('ap-jumbo', /^Jumbo sheet 123 × 42 cm · roll 100 cm$/);
     const count = () => t('ap-count').textContent();
-    assert.equal(await count(), '200 combinations');
+    await becomes(count, '200 combinations');
     await t('ap-upsAlong-max').fill('5');
-    assert.equal(await count(), '100 combinations');
+    await becomes(count, '100 combinations');
     await t('ap-split').check();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=ap-count]').textContent.replace(/\D/g, '')) > 100, null, { timeout: 10000 });
     assert.ok(Number((await count()).replace(/\D/g, '')) > 100, 'split adds the strips');
     await t('ap-stripStep').fill('0.5');
     await says('ap-warn', /^Strip step: 1 cm or more$/);
@@ -21121,11 +21129,11 @@ try {
     const xy = await (await page.waitForFunction((want) => { const v = ['px', 'py'].map((id) => Number(document.querySelector(`[data-testid=${id}]`)?.value)); return v.join() === want && v; }, '10,140')).jsonValue();
     assert.deepEqual(xy, [10, 140]);
     assert.deepEqual((await box()).slice(0, 2), [10, 140], 'the plate ends at the left gripper line');       // not (60,170): the balloon's tip is there now
-    await click(310 + dw / 2, 20 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [310, 20], 'the dial ends at the bottom gripper line');
+    await click(310 + dw / 2, 20 + dh / 2); await partTab(); await becomes(pos, [310, 20], 'the dial ends at the bottom gripper line');
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
     await page.keyboard.press('Escape'); await frames();
-    await click(400 + dw / 2, 300 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [400, 300], 'one Undo puts the positions back');
+    await click(400 + dw / 2, 300 + dh / 2); await partTab(); await becomes(pos, [400, 300], 'one Undo puts the positions back');
     await autoFit();
     await sized(Math.ceil(dw + 25), Math.ceil(dh + 25));
     assert.deepEqual(await sheetSize(), [String(Math.ceil(dw + 25)), String(Math.ceil(dh + 25))], 'the selected dial only');
@@ -21153,11 +21161,14 @@ try {
       if (o.alt) await page.keyboard.down('Alt');
       await page.mouse.move(b.x, b.y, { steps: 3 });
       await frames();
-      const got = `${await t('sheet-readout').textContent()} / ${await page.locator('.ssel-whole').textContent()}`;
+      const read = async () => `${await t('sheet-readout').textContent()} / ${await page.locator('.ssel-whole').textContent()}`;
+      const ok = (s) => (want instanceof RegExp ? want.test(s) : s === want);
+      let got = await read();
+      for (const end = Date.now() + 5000; !ok(got) && Date.now() < end; got = await read()) await page.waitForTimeout(50);
       if (o.alt) await page.keyboard.up('Alt');
       await page.keyboard.press('Escape'); if (!o.clicks) await page.mouse.up();
       await page.waitForFunction(() => !document.querySelector('[data-testid=sheet-readout]'));
-      if (!(want instanceof RegExp ? want.test(got) : got === want)) bad.push(`${name}: ${got}`);
+      if (!ok(got)) bad.push(`${name}: ${got}`);
     };
     const snapped = (w, h) => `W ${w} × H ${h} mm / Snapped to part`;
     await setGrips({ Top: 20, Right: 20, Bottom: 20, Left: 20 });
