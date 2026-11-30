@@ -21405,7 +21405,9 @@ try {
     assert.deepEqual(await t('cmp-item').evaluateAll((rs) => rs.map((r) => r.dataset.colour)), ['red', 'blue']);
     assert.match(await t('cmd-hist').textContent(), /plate-b\.dxf \(red\)/);
     await t('cmp-lineup-centre').click();
-    assert.equal(await cmpOffX(), 0);
+    let off = await cmpOffX(), prev;
+    for (let i = 0; i < 50 && off !== prev; i++) { prev = off; await page.waitForTimeout(100); off = await cmpOffX(); }
+    assert.deepEqual([prev, off], [0, 0], `Line up Centres: X offset holds still at 0, got ${prev} then ${off}`);
     await t('cmp-lineup-manual').click();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => /X 1\.00,/.test(document.querySelector('[data-testid=cmp-hint]').textContent));
@@ -34464,8 +34466,10 @@ try {
       for (let i = 1; i <= 20; i++) { await p.mouse.move(x + i * 4, y + i * 2); await frame(); }
       assert.equal(await drawing.getAttribute('data-keep'), '1', 'a drag move uses the kept base');
       await p.mouse.up(); await frame();
-      const rose = await paints() - before;
-      assert.ok(rose >= 1 && rose <= 2, `a part drag: at most two full paints (start, drop), got ${rose}`);
+      let after = await paints(), prev;
+      for (let i = 0; i < 50 && after !== prev; i++) { prev = after; await frame(); after = await paints(); }
+      const rose = after - before;
+      assert.ok(after === prev && rose >= 1 && rose <= 2, `a part drag: at most two full paints (start, drop), got ${rose} (last two reads ${prev}, ${after})`);
       await drawing.evaluate((c) => { window.__A = c.getContext('2d').getImageData(0, 0, c.width, c.height); c.dataset.nokeep = '1'; });
       await p.evaluate(() => window.p7b2Paint()); await frame();
       const diff = await drawing.evaluate((c) => {
