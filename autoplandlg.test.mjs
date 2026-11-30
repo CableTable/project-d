@@ -2,9 +2,12 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
+import { newLayout, layoutRaw, layoutFromRaw } from './web/layoutdoc.js';
+import { writeDxf } from './web/dxf-write.js';
+import { readDxf } from './web/drawing.js';
 
 const BASE = { partL: 215, partW: 24.76, partArea: 53.2, jumboL: 123, jumboW: 42, rollW: 74 };
 const typed = (over = {}) => ({ ...autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), ...over });
@@ -77,6 +80,37 @@ test('planSettings: strips alike give one set; strips that differ give each its 
   assert.notDeepEqual(planSettings(uneven, 0), planSettings(uneven, 1));
   assert.equal(planSettings(uneven, 1).sheetW, Math.ceil(uneven.strips[1].w * 1000 - 1e-6) / 100);
   assert.throws(() => planSettings({ strips: [{ ...alike.strips[0], cols: 200, rows: 200 }] }), { name: 'RangeError', message: /Too many ups/ });
+});
+
+test('TODO 372: the run is saved with the layout and read back; an old file or a damaged run gives none', () => {
+  const { input } = autoPlanInput(BASE, typed({ split: true }));
+  const { sheet, roll } = autoPlan(input);
+  const run = { base: BASE, sheet, roll, pct: 100, status: 'Done', on: { kind: 'sheet', i: 1 } };
+  const lay = newLayout('L');
+  const open = () => layoutFromRaw(readDxf(writeDxf(layoutRaw(lay))), 'L').autoPlan;
+  lay.autoPlan = { ...typed(), run };
+  const back = autoPlanRun(open().run);
+  assert.ok(back.sheet.length > 1 && back.roll.length > 0);
+  assert.deepEqual(back, JSON.parse(JSON.stringify(run)));
+  assert.deepEqual(planCells('sheet', back.sheet[1]), planCells('sheet', sheet[1]));
+
+  assert.equal(autoPlanRun(undefined), null);                    // a layout from before
+  const broken = (change) => { const copy = JSON.parse(JSON.stringify(run)); change(copy); return autoPlanRun(copy); };
+  assert.equal(broken((c) => { delete c.roll; }), null);
+  assert.equal(broken((c) => { c.sheet[0] = null; }), null);
+  assert.equal(broken((c) => { c.sheet[0].strips = []; }), null);
+  assert.equal(broken((c) => { c.sheet[0].strips[0].w = 'wide'; }), null);
+  assert.equal(broken((c) => { c.sheet[0].strips[0].cols = 1.5; }), null);
+  assert.equal(broken((c) => { c.roll[0].strips[0].extraRows = [null]; }), null);
+  assert.equal(broken((c) => { c.sheet[0].side = '<b>'; }), null);
+});
+
+test('TODO 372: stale only when the part or the jumbo changed, not on float noise', () => {
+  const run = { base: BASE };
+  assert.equal(autoPlanStale(run, { ...BASE }), false);
+  assert.equal(autoPlanStale(run, { ...BASE, partL: BASE.partL + 1e-6 }), false);
+  for (const key of Object.keys(BASE)) assert.equal(autoPlanStale(run, { ...BASE, [key]: BASE[key] + 1 }), true, key);
+  assert.equal(autoPlanStale({}, BASE), true);
 });
 
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {

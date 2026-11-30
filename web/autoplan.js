@@ -5,6 +5,7 @@ import { needCm, sheetPlans, rollPlans } from './printsize.js';
 
 const RANGES = { upsAcross: 'Ups across', upsAlong: 'Ups along', gapX: 'Gap X', gapY: 'Gap Y', grip: 'Grippers', extraX: 'Extra gap X', extraY: 'Extra gap Y' };
 const TOP = 10;
+const TOL = 0.001;   // cm (0.01 mm): a size this far over still counts as fitting, as the panel shows it
 
 const bad = (message) => { throw new RangeError(message); };
 
@@ -21,13 +22,13 @@ function cutsOf(side, step, most, min) {
   const walk = (from, left, parts) => {
     for (let k = from; ; k++) {
       const a = round(k * step), rest = round(left - a);
-      if (rest < min - 1e-9 || rest <= 0) break;
+      if (rest < min - TOL || rest <= 0) break;
       if (!onStep || rest >= a) cuts.push([...parts, a, rest]);
       if (parts.length + 2 < most) walk(k, rest, [...parts, a]);
     }
   };
-  walk(Math.max(1, Math.ceil(min / step - 1e-9)), side, []);
-  for (let n = 2; n <= most && side / n >= min - 1e-9; n++) {
+  walk(Math.max(1, Math.ceil((min - TOL) / step)), side, []);
+  for (let n = 2; n <= most && side / n >= min - TOL; n++) {
     if (!Number.isInteger(round(side / n / step))) cuts.push(Array(n).fill(side / n));
   }
   return cuts;
@@ -118,7 +119,7 @@ const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3))
 export function autoPlan(input, { stop, progress } = {}) {
   const { ranges, pieces, cuts, combos, total, most } = setup(input);
   const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, machineL, machineW } = input;
-  const inside = (w, h) => w <= machineL + 1e-9 && h <= machineW + 1e-9;
+  const inside = (w, h) => w <= machineL + TOL && h <= machineW + TOL;
   const fits = (p) => !(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w);
 
   const lists = { sheet: new Map(), roll: new Map() };

@@ -12221,6 +12221,95 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'ap-keep-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'ap-keep-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    const field = (k) => page.locator(`[data-key=${k}]`), open = t('autoplan'), dlg = t('ap-dialog'), stale = t('ap-stale');
+    await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('rollW').fill('100'); await field('rollW').blur();
+    const old = await downloaded(() => page.keyboard.press('Control+s'));     // no run in it
+    const panel = () => page.evaluate(() => ['sheetW', 'sheetH', 'gripTop', 'gapX', 'gapY', 'rows', 'cols'].map((k) => document.querySelector(`[data-key=${k}]`).value));
+    const rowTexts = () => t('ap-table').locator('tbody tr[data-kind]').evaluateAll((trs) => trs.map((r) => [r.dataset.kind, ...[...r.cells].slice(1).map((c) => c.textContent)].join('|')));
+    const openDlg = async () => { await open.click(); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const apply = async (n) => { await t('ap-table').locator('tbody tr[data-kind]').nth(n).locator('td').nth(5).click(); await dlg.waitFor({ state: 'detached' }); };
+    // the row on top is the marked one, then the "Other plans" line, then the others in the run's order
+    const pinned = async (ranked, n, what) => {
+      assert.deepEqual(await rowTexts(), [ranked[n], ...ranked.filter((_, i) => i !== n)], what);
+      const trs = t('ap-table').locator('tbody tr');
+      await becomes(() => trs.first().locator('.aponl').textContent(), '✓ on layout', what);
+      await becomes(() => trs.nth(1).textContent(), 'Other plans', what);
+      assert.equal(await t('ap-table').locator('.aponl').count(), 1, what);
+    };
+
+    await openDlg();
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    const ranked = await rowTexts();
+    assert.ok(ranked.length > 3);
+    assert.equal(await t('ap-table').locator('.aponl').count(), 0);
+    await shut(); await openDlg();
+    assert.deepEqual(await rowTexts(), ranked, 'closed without applying: the rows are still there');
+    assert.deepEqual([await t('ap-status').textContent(), await dlg.getByRole('progressbar').getAttribute('aria-valuenow'), await stale.isVisible()], ['Done', '100', false]);
+
+    const before = await panel();
+    await apply(1);
+    const first = await panel();
+    assert.notDeepEqual(first, before);
+    await openDlg();
+    await pinned(ranked, 1, 'row 2 applied');
+    assert.equal(await stale.isVisible(), false, 'the gaps and grippers the row set are no change');
+    await apply(2);                     // on screen: row 2, row 1, then rank 3
+    assert.notDeepEqual(await panel(), first);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await panel(), first, 'one Undo takes the second row back');
+    await openDlg();
+    await pinned(ranked, 2, 'another row applied: it is the pinned one; the mark is the row applied last, Undo leaves it');
+    await shut();
+
+    const saved = await downloaded(() => page.keyboard.press('Control+s'));
+    const reopen = async (name, text) => {
+      await closeTabs(/./);
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text, 'latin1') });
+      await page.waitForFunction((n) => { const b = document.querySelector('.tabs .dtab.on'); return b && b.dataset.kind === 'layout' && b.textContent.startsWith(n); }, name);
+      await t('ptab-step').click(); await openDlg();
+    };
+    await reopen('ap-kept.dxf', saved.text);
+    await pinned(ranked, 2, 'saved and reopened');
+    assert.equal(await stale.isVisible(), false, 'the reopened part is the same part');
+    await shut();
+
+    await field('jumboW').fill('50'); await field('jumboW').blur();
+    await openDlg();
+    await becomes(() => stale.textContent(), 'Part or jumbo changed since this plan: run again');
+    assert.equal(await stale.isVisible(), true);
+    await pinned(ranked, 2, 'stale rows still show');
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo372-dialog-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await apply(3);                                                           // a stale row still applies
+    await openDlg();
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    assert.deepEqual([await stale.isVisible(), await t('ap-table').locator('.aponl').count()], [false, 0], 'a new run: not stale, no row applied yet');
+    await shut();
+
+    await reopen('ap-before.dxf', old.text);
+    assert.deepEqual([await t('ap-none').textContent(), await t('ap-table').isVisible(), await stale.isVisible()], ['Press Run to search.', false, false]);
+    await shut();
+    await closeTabs(/./);
+  });
+
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
     await freshLayoutWithPlate();
     await partTab(); await t('px').fill('200'); await t('px').press('Enter'); await partTab(); await t('py').fill('300'); await t('py').press('Enter');

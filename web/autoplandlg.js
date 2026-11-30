@@ -23,6 +23,25 @@ export function autoPlanTyped(defaults, saved) {
   return Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k, autoPlanTyped(v, saved?.[k])]));
 }
 
+/**
+ * The last run a layout file holds, { base (part and jumbo), sheet, roll (the rows), pct, status, on: { kind, i } the row applied },
+ * or null: only rows the table and planSettings can take (the file is not trusted).
+ */
+export function autoPlanRun(saved) {
+  const from = (v, min = 0) => Number.isFinite(v) && v >= min;
+  const list = (a, max, ok) => Array.isArray(a) && a.length <= max && a.every((x) => !!x && ok(x));
+  const extra = (a) => list(a, MAX_LINE, (e) => from(e.after) && from(e.mm));
+  const strip = (s) => from(s.w, 0.1) && from(s.h, 0.1) && [s.gapX, s.gapY, s.grip].every((v) => from(v))      // 0.1 cm: a sheet of 1 mm or more
+    && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && (s.size === undefined || from(s.size)) && extra(s.extraCols) && extra(s.extraRows);
+  const rows = (a, keys) => list(a, 10, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
+  if (!saved || !rows(saved.sheet, ['parts', 'waste']) || !rows(saved.roll, ['perMetre', 'unusedPct'])) return null;
+  const { base, sheet, roll, on } = saved;
+  return { base, sheet, roll, on, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
+}
+
+/** The part or the jumbo is not what that run searched (gaps and grippers do not count). 0.01: a reopened part comes back with float noise. */
+export const autoPlanStale = (run, base) => Object.keys(base).some((k) => !(Math.abs((base[k] || 0) - run.base?.[k]) <= 0.01));
+
 const tidy = (v) => Math.round(v * 1e6) / 1e6;                 // min + k × step: 8.299999999999999 is 8.3
 const upMm = (cm) => Math.ceil(cm * 1000 - 1e-6) / 100;        // cm → mm, up to 0.01: never below what the grid needs
 
@@ -86,18 +105,20 @@ const HEADS = ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, m
 
 /**
  * cfg: { layName, partName, partL, partW (mm), partArea (cm²), jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
- * saved (the fields the layout holds), onTyped(fields), onApply(planSettings of the clicked row) }
+ * saved (the fields the layout holds, and the last run as .run), onTyped(both, to save), onApply(planSettings of the clicked row) }
  */
 export function openAutoPlan(cfg) {
   if (document.querySelector('.autoplandlg')) return;
   const base = { partL: cfg.partL, partW: cfg.partW, partArea: cfg.partArea, jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW };
   const typed = autoPlanTyped(autoPlanDefaults(cfg), cfg.saved);
   const prevFocus = document.activeElement;
-  let worker = null, ready = null, asked = false, last = null, frame = 0;
+  let worker = null, ready = null, asked = false, frame = 0;
+  let kept = autoPlanRun(cfg.saved?.run), last = kept;          // kept: what the layout holds; last: what the table shows
+  const save = () => cfg.onTyped(kept ? { ...typed, run: kept } : typed);
 
   const field = (testid, label, get, set) => {
     const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
-    input.addEventListener('input', () => { set(input.value); count(); cfg.onTyped(typed); });
+    input.addEventListener('input', () => { set(input.value); count(); save(); });
     return input;
   };
   const rangeRows = RANGES.flatMap(([key, label]) => [h('span', null, label),
@@ -109,7 +130,7 @@ export function openAutoPlan(cfg) {
     h('label', { class: 'field' }, 'Strip step, cm', one('stripStep', 'Strip step, cm')));
   split.checked = typed.split;
   splitRow.hidden = !typed.split;
-  split.addEventListener('change', () => { typed.split = split.checked; splitRow.hidden = !split.checked; count(); cfg.onTyped(typed); });
+  split.addEventListener('change', () => { typed.split = split.checked; splitRow.hidden = !split.checked; count(); save(); });
 
   const jumbo = [cfg.jumboL > 0 && cfg.jumboW > 0 && `sheet ${n(cfg.jumboL)} × ${n(cfg.jumboW)} cm`, cfg.rollW > 0 && `roll ${n(cfg.rollW)} cm`].filter(Boolean).join(' · ');
   const left = h('div', { class: 'pd-left' },
@@ -127,7 +148,8 @@ export function openAutoPlan(cfg) {
   const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true },
     h('thead', null, h('tr', null, HEADS.map((t) => h('th', { scope: 'col' }, t)))), body);
   const none = h('span', { class: 'lbl', 'data-testid': 'ap-none' }, 'Press Run to search.');
-  const right = h('div', { class: 'pd-right' }, countText, warn, none, table);
+  const stale = h('span', { class: 'apstale', 'data-testid': 'ap-stale', hidden: !(kept && autoPlanStale(kept, base)) }, 'Part or jumbo changed since this plan: run again');
+  const right = h('div', { class: 'pd-right' }, countText, warn, stale, none, table);
 
   const bar = h('div', { class: 'pbar', role: 'progressbar', 'aria-label': 'Auto plan progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', style: 'flex:1;max-width:320px' }, h('i', { style: 'width:0%' }));
   const status = h('span', { class: 'mono', 'data-testid': 'ap-status' });
@@ -162,32 +184,39 @@ export function openAutoPlan(cfg) {
     cancelAnimationFrame(frame);
     frame = 0;
     if (!last) return;
-    const pct = last.total ? Math.floor(last.done / last.total * 100) : 100;
+    const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100);
     bar.firstChild.style.width = pct + '%';
     bar.setAttribute('aria-valuenow', String(pct));
     if (worker) status.textContent = `Searching… ${pct} %`;
     // the first cell is a button for the keyboard; its click reaches the row's
     const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!worker, ...more }, text);
     // strips that differ: a button each in the first cell, and the row itself applies nothing
-    const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan) => {
-      const each = stripsDiffer(plan);
+    // shortcut: "on layout" is the row applied last, not read back from the layout (Undo or typed values leave the mark)
+    let pinned = null;                                          // that row goes first, the rest keep their rank order
+    const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan, n) => {
+      const each = stripsDiffer(plan), on = { kind, i: n }, here = last.on?.kind === kind && last.on.i === n;
       const mark = (t) => (each
-        ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(plan, k) })))]
+        ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(on, plan, k) })))]
         : btn(t));
-      return h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(plan) },
-        planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))))));
+      const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
+        planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+      if (here) { tr.classList.add('on'); pinned = tr; }
+      return tr;
     }));
-    body.replaceChildren(...rows);
+    const others = rows.filter((r) => r !== pinned);
+    body.replaceChildren(...(pinned && others.length ? [pinned, h('tr', { class: 'apgap' }, h('td', { colspan: HEADS.length }, 'Other plans')), ...others] : rows));
     table.hidden = !rows.length;
     none.hidden = !!rows.length;
     none.textContent = worker ? 'Searching…' : 'No plan found.';
   }
 
   /** A row (or one strip's button) clicked. Not while the search runs: the rows change under the pointer. */
-  function apply(plan, k) {
+  function apply(on, plan, k) {
     if (worker) return;
     let set;
     try { set = planSettings(plan, k); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
+    kept = { ...kept, on };
+    save();
     close();
     cfg.onApply(set);
   }
@@ -203,6 +232,9 @@ export function openAutoPlan(cfg) {
     runBtn.disabled = !ready;
     paint();
     status.textContent = why;
+    if (!last) return;                                          // nothing came in: the layout keeps the run before
+    kept = { base, sheet: last.sheet, roll: last.roll, pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped' };
+    save();
   }
 
   function run() {
@@ -215,6 +247,7 @@ export function openAutoPlan(cfg) {
     }
     runBtn.textContent = 'Run';
     last = null;
+    stale.hidden = true;
     body.replaceChildren();
     table.hidden = true;
     none.hidden = false;
@@ -239,7 +272,7 @@ export function openAutoPlan(cfg) {
   }
 
   function close() {
-    if (worker) { worker.terminate(); worker = null; }
+    end('Stopped');                                             // closed mid-run: what was found is kept (a no-op when idle)
     cancelAnimationFrame(frame);
     document.removeEventListener('keydown', onKey, true);
     back.remove();
@@ -250,5 +283,6 @@ export function openAutoPlan(cfg) {
   document.addEventListener('keydown', onKey, true);
   document.body.append(back);
   count();
+  if (kept) { paint(); status.textContent = kept.status; }
   left.querySelector('input').focus();
 }

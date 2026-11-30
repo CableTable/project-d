@@ -27,6 +27,19 @@ test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42
   close(roll[0].unusedPct, 0);
 });
 
+test('TODO 372 (376 Low): a size a hair over the machine max still fits: 65.0004 x 40 on a 195.01 x 40 jumbo, max 65 x 40', () => {
+  const o = { partL: 307.502, partW: 120, upsAcross: r(2), upsAlong: r(3), gapX: r(5), gapY: r(5), grip: r(15), jumboL: 195.01, jumboW: 40, rollW: 0 };
+  const sizes = (more) => autoPlan({ ...o, ...more }).sheet.map((p) => [p.strips[0].w, p.strips[0].h]);
+  assert.deepEqual(sizes({}), [[65.0004, 40]]);
+  assert.deepEqual(sizes({ machineL: 65, machineW: 40 }), [[65.0004, 40]]);
+  assert.deepEqual(sizes({ machineL: 64.99, machineW: 40 }), []);
+});
+
+test('TODO 372: a strip a hair under the narrowest print sheet is still cut (5 cm + 7 cm of 12 cm, narrowest 5.0005)', () => {
+  const o = (part) => ({ partL: part, partW: part, upsAcross: r(1), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 12, jumboW: 3, split: true, strips: 2, stripStep: 5 });
+  assert.equal(countCombos(o(50.005)), countCombos(o(50)));
+});
+
 test('the extra gap goes after the middle column / row; one up has none', () => {
   const at = (cols, rows) => autoPlan({ ...EXCEL, upsAcross: r(cols), upsAlong: r(rows), extraX: r(4), rollW: 0, jumboL: 500, jumboW: 500 }).sheet[0].strips[0];
   assert.deepEqual([at(3, 5).extraCols, at(3, 5).extraRows], [[{ after: 1, mm: 4 }], [{ after: 2, mm: 7 }]]);
