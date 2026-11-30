@@ -12177,7 +12177,7 @@ try {
     assert.ok(await rows('roll') > 0 && await rows('roll') <= 10, 'Roll rows');
     const first = await t('ap-table').locator('tbody tr').first().locator('td').allTextContents();
     assert.equal(first[0], 'Sheet');
-    assert.match(first[5], /^\d+ per jumbo$/);
+    assert.match(first[5], /^\d+ per jumbo(\d+ = \d+ \+ \d+ sheets)?$/);     // TODO 374: the best row may be a strip cut
     await t('ap-table').locator('tbody tr[data-kind=roll] td').filter({ hasText: /^[\d.]+ per m$/ }).first().waitFor();
     for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
       await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -12316,6 +12316,97 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 374: an Auto plan row cuts the jumbo into strips (8 = 5 + 3), the Jumbo view draws them, a tie stays plain; Multiple print sizes: Apply all strips puts each size on its own layout, one Undo per tab', async () => {
+    await closeTabs(/./);
+    const open = async (file, w, ht, jumbo) => {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      const made = newLayout(file);
+      const id = `strip${w}`;
+      made.parts[id] = makePart(id, `Strip part ${w}`, doc, 1);       // not 'a' / 'Plan A': the library outlives the step
+      Object.assign(made.s, { gridPart: id, rows: 1, cols: 1, fit: false, ...jumbo });
+      await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, file);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
+    const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const openDlg = async () => { await t('autoplan').click(); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const jumboView = t('jumbo-view-switch');
+    const strips = page.locator('.jv-draw .jv-strip');
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        if (what === 'dialog') await sheetRows.first().scrollIntoViewIfNeeded();
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo374-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    const sheet = () => page.evaluate(() => ['sheetW', 'sheetH'].map((k) => document.querySelector(`[data-key=${k}]`).value));
+
+    // 600 x 400 mm part on a 100 x 200 cm jumbo: 60 x 40 cm sheets, 5 down one strip and 3 turned down the other
+    await open('strip-cut.dxf', 600, 400, { jumboL: 100, jumboW: 200, sheetW: 600, sheetH: 400 });
+    await openDlg();
+    await type({ upsAcross: '1', upsAlong: '1', gapX: '0', gapY: '0', grip: '0' });
+    await run();
+    await sheetRows.first().filter({ hasText: '8 per jumbo' }).filter({ hasText: '8 = 5 + 3 sheets' }).waitFor();
+    await looks('dialog');
+    await sheetRows.first().locator('td').nth(5).click();
+    await dlg.waitFor({ state: 'detached' });
+    await jumboView.check();
+    await becomes(() => strips.count(), 2);
+    await becomes(() => page.locator('.jv-draw .jv-one').count(), 8);
+    await page.locator('.jv-draw svg[aria-label*="8 sheets (5 + 3)"]').waitFor();
+    await looks('jumbo');
+
+    // a cut that only ties the plain cut is not used
+    await open('strip-tie.dxf', 600, 400, { jumboL: 120, jumboW: 80, sheetW: 600, sheetH: 400 });
+    await openDlg(); await type({ upsAcross: '1', upsAlong: '1', gapX: '0', gapY: '0', grip: '0' }); await run();
+    await sheetRows.first().filter({ hasText: '4 per jumbo' }).waitFor();
+    await becomes(() => sheetRows.filter({ hasText: ' = ' }).count(), 0);
+    await shut();
+
+    // Multiple print sizes: strip 1 here, the other size on "<name> - strip 2"
+    await open('strip-all.dxf', 100, 60, { jumboL: 400, jumboW: 42 });
+    const before = await sheet();
+    await openDlg();
+    await type({ upsAcross: '1', upsAlong: '1', gapX: '5', gapY: '5', grip: '0' });
+    await t('ap-multi').check(); await run();
+    const all = dlg.getByRole('button', { name: 'Apply all strips' });
+    await all.first().waitFor();
+    await t('ap-multi').uncheck();        // the rows of that run stay, their buttons go
+    await becomes(() => all.count(), 0);
+    await becomes(() => dlg.getByRole('button', { name: /^Apply strip / }).count(), 0);
+    await t('ap-multi').check();
+    const uneven = sheetRows.filter({ has: page.getByRole('button', { name: 'Apply all strips' }) }).first();
+    await uneven.locator('td').nth(1).filter({ hasText: / \+ / }).waitFor();
+    await all.first().click();
+    await dlg.waitFor({ state: 'detached' });
+    const names = () => page.locator('.dtab .tname').allTextContents();
+    const second = 'strip-all.dxf - strip 2';
+    await becomes(async () => (await names()).filter((n) => n.startsWith('strip-all.dxf')), ['strip-all.dxf', second]);
+    const first = await sheet();
+    assert.notDeepEqual(first, before);
+    const tab = async (name) => { await page.locator('.dtab .tname').getByText(name, { exact: true }).click(); await page.locator('.dtab.on .tname').getByText(name, { exact: true }).waitFor(); };
+    await tab(second);
+    await becomes(async () => (await nParts()) > 0, true, 'its parts are placed');
+    const other = await sheet();
+    assert.notDeepEqual(other, first);
+    await jumboView.check();
+    await becomes(async () => (await strips.count()) >= 2, true);
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await becomes(nParts, 0, 'one Undo: an empty tab');
+    await tab('strip-all.dxf');
+    assert.deepEqual(await sheet(), first, "the other tab's Undo leaves this one");
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await becomes(sheet, before);
+    await closeTabs(/./);
+  });
+
   await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan parts');
@@ -12385,7 +12476,7 @@ try {
     await tick('Plan B').check();
     await shows('ap-part', '2 parts ticked');
     await becomes(async () => [await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
-    await becomes(() => t('ap-split').isDisabled(), true);
+    await becomes(() => t('ap-multi').isDisabled(), true);
     await becomes(() => t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
     // three parts run too; narrowed to a few print sizes, then the minimums put back
     await tick('Plan C').check();
@@ -12403,7 +12494,7 @@ try {
     await tick('Plan A').check();
     await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
     await becomes(() => t('ap-stale').isVisible(), false);
-    await becomes(() => t('ap-split').isDisabled(), false);
+    await becomes(() => t('ap-multi').isDisabled(), false);
     await tick('Plan A').uncheck(); await tick('Plan B').check();
     await becomes(async () => [await t('ap-stale').isVisible(), await t('ap-table').isVisible()], [true, false]);
     await t('ap-mode-fill').click();
@@ -12891,12 +12982,13 @@ try {
     await ap('Increase Machine max L, cm').click(); assert.equal(await typed('machineL'), '1');
     await ap('Decrease Machine max L, cm').click(); assert.equal(await typed('machineL'), '0');
     assert.equal(await ap('Decrease Machine max L, cm').isDisabled(), true);
-    await t('ap-split').check();
+    await t('ap-multi').check();
+    await t('ap-more').locator('summary').click();
     await ap('Increase Strips per side').click({ modifiers: ['Shift'] }); assert.equal(await typed('strips'), '4');
     assert.equal(await ap('Increase Strips per side').isDisabled(), true);
     await ap('Increase Strip step, cm').click(); assert.equal(await typed('stripStep'), '5.5');
     await looks('dialog', dlg);
-    await t('ap-split').uncheck();
+    await t('ap-multi').uncheck();
     for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('200');
     await t('ap-gapX-min').fill('0'); await t('ap-gapX-step').fill('0.5');
     await t('ap-run').click(); await t('ap-run').click();       // more than a million: asked once

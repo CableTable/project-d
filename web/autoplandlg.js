@@ -310,7 +310,7 @@ export function openAutoPlan(cfg) {
     named('Strip step, cm', one('stripStep', 'Strip step, cm'))));
   multi.checked = typed.multi;
   more.hidden = !typed.multi;
-  multi.addEventListener('change', () => { typed.multi = multi.checked; more.hidden = !multi.checked; count(); save(); });
+  multi.addEventListener('change', () => { typed.multi = multi.checked; more.hidden = !multi.checked; count(); save(); paint(); });
   // strips are for one part only
   const greyStrips = () => { const off = ticked.size > 1; for (const input of [multi, ...more.querySelectorAll('input')]) input.disabled = off; };
   const lock = (on) => {
@@ -472,12 +472,15 @@ export function openAutoPlan(cfg) {
     // shortcut: "on layout" is the row applied last, not read back from the layout (Undo or typed values leave the mark)
     let pinned = null;                                          // that row goes first, the rest keep their rank order
     const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan, n) => {
-      const each = stripsDiffer(plan), on = { kind, i: n }, here = last.on?.kind === kind && last.on.i === n;
+      const differ = stripsDiffer(plan), each = differ && typed.multi, on = { kind, i: n }, here = last.on?.kind === kind && last.on.i === n;
+      // a row of different sizes kept from an earlier run, the toggle now off: shown, applies nothing
+      const off = differ && !typed.multi;
       const mark = (t) => (each
         ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(on, plan, k) }))),
           h('div', null, btn('Apply all strips', { title: 'Strip 1 on this layout, each other print size on a layout of its own', onclick: () => applyAll(on, plan) }))]
-        : btn(t));
-      const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
+        : btn(t, off ? { disabled: true } : undefined));
+      const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
+        : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
         planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
       if (here) { tr.classList.add('on'); pinned = tr; }
       return tr;
