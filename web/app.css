@@ -1091,7 +1091,8 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable th { font-weight: 600; position: sticky; top: -12px; background: var(--panel); }
 .aptable td:first-child, .aptable td:nth-child(2) { text-align: left; }
 .aptable tbody tr { cursor: pointer; }
-.aptable tbody tr.apstrips { cursor: default; }
+.aptable tbody tr.apstrips, .aptable tbody tr.apoff { cursor: default; }
+.aptable tbody tr.apoff:not(.on):hover td { background: none; }
 .aptable tr.apstrips .btn { white-space: nowrap; }
 .aptable tbody tr:hover td, .aptable tbody tr.on td { background: var(--sel); }
 .aponl { display: block; margin-top: 2px; font-weight: 600; color: var(--accenttext); white-space: nowrap; }

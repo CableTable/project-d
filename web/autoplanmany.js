@@ -8,6 +8,7 @@ import { roundUpHalf } from './printsize.js';
 export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
 const TOP = 10, TOL = 0.001, MAX_TRIES = 300;
 const division = (side, n) => Math.floor(side / n * 100 + 1e-6) / 100;   // cm, cut down to 0.01 as printsize.js fitDivision
+const r6 = (v) => Math.round(v * 1e6) / 1e6;
 
 function fitsLimits({ machineL, machineW, printL, printW }) {
   const inside = (w, h) => w <= machineL + TOL && h <= machineW + TOL;
@@ -41,12 +42,12 @@ const placedPoly = (parts, pl) => polyAt(parts.find((p) => p.id === pl.partId).p
  * Sets, one try on one usable area: one of each part, then the set again while it all fits (at most maxSets).
  * parts: largest first. turn: { rotations, angles (a degree per part) or null }. A try cut() ends keeps the whole sets it has.
  */
-function packSets(parts, area, gap, maxSets, { rotations, angles }, cut) {
+function packSets(parts, area, gap, maxSets, { rotations, angles, fixed }, cut) {
   const P = parts.length;
   const most = Math.max(1, Math.min(Math.floor(area.w * area.h / parts.reduce((s, p) => s + polyArea(p.poly), 0)) + 1, Math.floor(MAX_PIECES / P), maxSets || Infinity));
   // the packer numbers the pieces part by part (largest first); order takes them a set at a time
   const order = Array.from({ length: most * P }, (_, k) => (k % P) * most + Math.floor(k / P));
-  const g = packSteps({ area, gap, rotations, order, items: parts.map((p) => ({ id: p.id, count: most, poly: p.poly })),
+  const g = packSteps({ area, gap, rotations, order, fixed, items: parts.map((p) => ({ id: p.id, count: most, poly: p.poly })),
     ...(angles && { angles: angles.flatMap((deg) => Array(most).fill(deg)) }) });
   let placements = [], sets = 0;
   for (let r = g.next(); !r.done && !cut(); r = g.next()) {
@@ -63,7 +64,7 @@ function packSets(parts, area, gap, maxSets, { rotations, angles }, cut) {
  * many of the smallest as go with it. found(placements) for each combination that holds; most(): the best total so far.
  * shortcut: MAX_TRIES combinations and the size's ms budget, fewest big parts first (where the most parts are); raise them if a better mix is missed.
  */
-function packCombos(parts, area, gap, { rotations, angles }, cut, found, most) {
+function packCombos(parts, area, gap, { rotations, angles, fixed }, cut, found, most) {
   const last = parts.length - 1, areas = parts.map((p) => polyArea(p.poly)), room = area.w * area.h;
   const queue = [{ k: Array(last).fill(1), from: 0 }];
   for (let q = 0; q < queue.length && q < MAX_TRIES && !cut(); q++) {
@@ -71,7 +72,7 @@ function packCombos(parts, area, gap, { rotations, angles }, cut, found, most) {
     const big = k.reduce((s, c) => s + c, 0), small = Math.min(MAX_PIECES - big, Math.floor((room - k.reduce((s, c, i) => s + c * areas[i], 0)) / areas[last]));
     if (small < 1 || big + small < most()) continue;      // more big parts only lower this bound
     const counts = [...k, small];
-    const g = packSteps({ area, gap, rotations, items: parts.map((p, i) => ({ id: p.id, count: counts[i], poly: p.poly })),
+    const g = packSteps({ area, gap, rotations, fixed, items: parts.map((p, i) => ({ id: p.id, count: counts[i], poly: p.poly })),
       ...(angles && { angles: angles.flatMap((deg, i) => Array(counts[i]).fill(deg)) }) });
     let placements = [];
     for (let r = g.next(); !r.done; r = g.next()) {
@@ -91,7 +92,7 @@ const order = (mode) => (a, b) => (mode === 'sets' ? b.sets - a.sets : b.total -
 /** The best of one print size (a row), or null when one of each part does not go on it. end: when the whole Run is over (now()'s clock). */
 function plan(input, size, { now, budget, end }) {
   const { gap, grip, rotations, mode, parts } = input, better = order(mode);
-  const area = { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
+  const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
   const largest = [...parts].sort((a, b) => polyArea(b.poly) - polyArea(a.poly));    // the packer's own order (a stable sort)
   const free = rotations === 'free', degs = free ? Array.from({ length: 180 }, (_, i) => i) : rotations;
@@ -106,12 +107,13 @@ function plan(input, size, { now, budget, end }) {
       h = Math.min(size.h, roundUpHalf((top + grip) / 10));
     }
     const used = parts.reduce((s, p, i) => s + counts[i] * polyArea(p.poly), 0);
-    return { kind: size.kind, w: size.w, h, counts, total: placements.length, sets, waste: Math.max(0, 100 - used / (size.w * h * 100) * 100) };
+    return { kind: size.kind, w: size.w, h, counts, total: placements.length, sets, waste: Math.max(0, 100 - used / (size.w * h * 100) * 100),
+      placements: placements.map(({ partId, x, y, rot }) => ({ partId, x: r6(x), y: r6(y), rot })) };
   };
   let best = null;
   const keep = (next) => { if (next.total && (!best || better(next, best) < 0)) best = next; };
   const attempt = (angles, cut) => {
-    const turn = { rotations: free ? 'all' : rotations, angles };
+    const turn = { rotations: free ? 'all' : rotations, angles, fixed: input.sheet?.fixed };
     if (mode !== 'sets') { packCombos(largest, area, gap, turn, cut, (placements) => keep(row(placements)), () => best?.total || 0); return; }
     const r = packSets(largest, area, gap, input.maxSets, turn, cut);
     keep(row(r.placements, r.sets));
@@ -132,11 +134,14 @@ function plan(input, size, { now, budget, end }) {
  * (autoplan.js printSizeFits); gap, grip (mm); mode 'fill' | 'sets', maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for.
- * A row: { kind, w, h (cm), counts (as parts), total, sets, waste (% of the print sheet) }.
+ * No jumbo: sheet { w, h (cm), area (mm, where parts may go), fixed: [poly in sheet mm] (kept clear of) } is the only size, kind 'this';
+ * grip and the size limits are not used.
+ * A row: { kind, w, h (cm), counts (as parts), total, sets, waste (% of the print sheet), placements: [{ partId, x, y (mm), rot }] }.
  * progress(done, total, rows) after each print size; stop() true ends the search with what was found, as does a Run at `cap` ms.
  */
 export function autoPlanMany(input, { stop, progress, now = Date.now, budget = input.rotations === 'free' ? BUDGET : STEP_BUDGET, cap = CAP } = {}) {
-  const sizes = divisions(input), fits = fitsLimits(input), better = order(input.mode);
+  const { sheet } = input, better = order(input.mode);
+  const sizes = sheet ? [{ kind: 'this', w: sheet.w, h: sheet.h }] : divisions(input), fits = sheet ? () => true : fitsLimits(input);
   const end = now() + cap;
   let rows = [];
   if (!sizes.length) progress?.(0, 0, rows);          // nothing inside the limits: still say so

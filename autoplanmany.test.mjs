@@ -87,6 +87,20 @@ test('TODO 373b: Best fit turns a part to any angle (a bar that only goes on the
   assert.ok(row && row.total >= 1, 'no diagonal fit');
 });
 
+test('TODO 373c: This sheet is the only size, packed round what is on it; every row carries its placements', () => {
+  // 200 × 100 mm, all usable; the left half is taken
+  const sheet = { w: 20, h: 10, area: { x: 0, y: 0, w: 200, h: 100 }, fixed: [[[0, 0], [100, 0], [100, 100], [0, 100]]] };
+  const parts = [box('a', 50, 50), box('b', 50, 25)];
+  // print size ranges and a jumbo that would give other sizes are not looked at
+  const rows = autoPlanMany({ sheet, parts, gap: 0, mode: 'sets', maxSets: 0, rotations: [0, 90, 180, 270], jumboL: 100, jumboW: 100, printL: { min: 90, max: 0 } });
+  assert.deepEqual(rows.map((r) => [r.kind, r.w, r.h, r.counts, r.sets]), [['this', 20, 10, [2, 2], 2]]);
+  assert.equal(rows[0].placements.length, 4);
+  assert.ok(rows[0].placements.every((p) => ['a', 'b'].includes(p.partId) && p.x >= 100 && [0, 90, 180, 270].includes(p.rot)), JSON.stringify(rows[0].placements));
+  const fill = autoPlanMany({ sheet, parts, gap: 0, mode: 'fill', rotations: [0] });
+  assert.equal(fill.length, 1);
+  assert.ok(fill[0].placements.every((p) => p.x >= 100) && fill[0].counts.every((c) => c > 0), JSON.stringify(fill[0]));
+});
+
 test('TODO 373b: a roll row is cut to the length the parts use, to 0.5 cm', () => {
   const [row] = autoPlanMany({ ...base, jumboL: 0, jumboW: 0, rollW: 20, printL: undefined, printW: undefined, mode: 'sets', maxSets: 1 }).filter((r) => r.w === 20);
   assert.deepEqual([row.w, row.h], [20, 8]);

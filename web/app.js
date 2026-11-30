@@ -2374,8 +2374,32 @@ function openAutoPlanDialog() {
   const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
   openAutoPlan({ layName: d.name, parts, ticked: st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
+    thisSheet: () => {
+      const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
+      return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed } : null;
+    },
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
-    onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part) });
+    onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part),
+    onApplyMany: (placements, set) => applyAutoPlanMany(d, placements, set, parts) });
+}
+
+/**
+ * A many-part Auto plan row clicked: the packed parts become placed parts, one undo step. A print size row (set) takes the parts that were on the
+ * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" (set null) keeps them, the pack went round them.
+ */
+function applyAutoPlanMany(d, placements, set, parts) {
+  if (curDoc() !== d) return;
+  const lay = d.lay;
+  pushLay(d, null, '', 'Auto plan');
+  if (set) {
+    lay.placed = lay.placed.filter((p) => lay.parts[p.partId]?.obj);
+    lay.s.gridPart = null;
+    Object.assign(lay.s, set);
+  } else bakeLiveGrid(lay);
+  const n = addPacked(lay, placements, (id) => parts.find((p) => p.id === id)?.part);
+  state.gapSel = null; gapSig = '';
+  touch(); syncFields(); update();
+  note(`Auto plan: ${n} part${n === 1 ? '' : 's'} placed on a ${fmtSize(lay.s.sheetW)} × ${fmtSize(lay.s.sheetH)} mm sheet. Ctrl+Z takes it back`);
 }
 
 /** An Auto plan row clicked: its part becomes the grid part, and its sheet, grippers, gaps, ups and Rotate 0° go on the live grid; one undo step. */
@@ -2850,8 +2874,15 @@ function pickableParts(lay) {
     return { ...p, thumb: nestThumbs.get(p.part.id) };
   });
 }
+/** The current sheet as the packer sees it: the usable area (grippers and the title block's strip off) and the outlines of the parts already on it. */
+function nestSheet(lay, outlineFor) {
+  const s = lay.s;
+  const fixed = LD.placedAll(lay).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
+  const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
+  return { area: { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip }, fixed };
+}
 /** Opens the Auto-nest dialog for the open layout. `counts` ({ partId: n }) sets how many of each (the left-overs of the sheet before); `autoRun` runs it at once.
-    No menu or key opens it since 373a (they open Auto plan); kept, and exported for the browser test, for 373b / 373c. */
+    No menu or key opens it since 373a (they open Auto plan, which nests on this sheet itself since 373c); only the browser test calls it. */
 export function openNestDialog(counts = null, autoRun = false) {
   const d = curDoc(), lay = d && d.lay;
   if (!lay) { note('Auto-nest is on a layout tab: Add to layout, or New layout'); return; }
@@ -2859,9 +2890,7 @@ export function openNestDialog(counts = null, autoRun = false) {
   const outlines = new Map(), outlineFor = (part) => { if (!outlines.has(part.id)) outlines.set(part.id, outlineOf(part).poly); return outlines.get(part.id); };
   const parts = pickableParts(lay).map(({ part, thumb, inLayout }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb,
     count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) }));
-  const fixed = LD.placedAll(lay).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
-  const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
-  const area = { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip };
+  const { area, fixed } = nestSheet(lay, outlineFor);
   if (!(area.w > 0 && area.h > 0)) { note('Auto-nest: the grippers leave no room on the sheet'); return; }
   // no button opens it now, so a panel field may still have the focus: closing would give it back and Ctrl+Z would undo its text
   if (document.activeElement?.matches('input, textarea')) document.activeElement.blur();
@@ -2872,21 +2901,30 @@ export function openNestDialog(counts = null, autoRun = false) {
     onNextSheet: (res, left) => nextSheet(d, res, left),
   });
 }
-/** The packed parts become placed parts of the layout: one undo step, "Auto-nest"; the new parts are selected. Returns how many. */
-function applyNest(d, res) {
-  const lay = d.lay, r6 = (v) => Math.round(v * 1e6) / 1e6;
-  if (!res || !res.placed) return 0;
-  pushLay(d, null, '', 'Auto-nest');
-  const L = lay.s.gridPart && LD.gridOf(lay);       // the live grid is on the sheet (the nest packed round it): it becomes placed parts
+/** The live grid is on the sheet (the pack went round it): it becomes placed parts. */
+function bakeLiveGrid(lay) {
+  const L = lay.s.gridPart && LD.gridOf(lay);
   if (L && L.count) bakeGrid(lay, 'g' + uid(), LD.placedAll(lay, L).filter((p) => p.src === 'grid').map(placementOf), L);
   lay.s.gridPart = null;
-  const first = lay.placed.length;
-  for (const pl of res.placements) {
-    if (!lay.parts[pl.partId]) { const rec = lib.items.find((r) => r.id === pl.partId), part = rec && libPart(rec); if (!part) continue; lay.parts[pl.partId] = { ...part }; }
+}
+/** Packed placements onto the layout, selected; a part not on it yet is copied from `partOf(id)`. Returns how many. */
+function addPacked(lay, placements, partOf) {
+  const r6 = (v) => Math.round(v * 1e6) / 1e6, first = lay.placed.length;
+  for (const pl of placements) {
+    if (!lay.parts[pl.partId]) { const part = partOf(pl.partId); if (!part) continue; lay.parts[pl.partId] = { ...part }; }
     lay.placed.push(placement1(pl.partId, r6(pl.x), r6(pl.y), pl.rot));
   }
   const n = lay.placed.length - first;
   selLooseMany = Array.from({ length: n }, (_, k) => first + k);
+  return n;
+}
+/** The packed parts become placed parts of the layout: one undo step, "Auto-nest"; the new parts are selected. Returns how many. */
+function applyNest(d, res) {
+  const lay = d.lay;
+  if (!res || !res.placed) return 0;
+  pushLay(d, null, '', 'Auto-nest');
+  bakeLiveGrid(lay);
+  const n = addPacked(lay, res.placements, (id) => { const rec = lib.items.find((r) => r.id === id); return rec && libPart(rec); });
   touch(); update();
   note(`Auto-nest: ${n} part${n === 1 ? '' : 's'} placed, ${Math.round(res.usedPct)} % of the usable sheet used. Ctrl+Z takes them off again`);
   return n;

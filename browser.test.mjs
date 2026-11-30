@@ -12331,7 +12331,7 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets, a row is only selected; no jumbo says so', async () => {
+  await step('TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets; one part with no jumbo says so', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan many');
     for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
@@ -12361,9 +12361,8 @@ try {
       await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     };
 
-    // no jumbo: the reason, Run off
+    // no jumbo, one part: the reason, Run off (several parts plan on this sheet: TODO 373c)
     await t('nest').click(); await dlg.waitFor();
-    await three();
     await shows('ap-warn', 'Set a jumbo (sheet or roll) to plan.');
     await becomes(() => t('ap-run').isDisabled(), true);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
@@ -12424,11 +12423,6 @@ try {
     await becomes(async () => { const n = (await cells(2)).map((c) => parseInt(c, 10)); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
     await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
 
-    // a click only marks the row: the dialog stays, the layout keeps its sheet
-    const sheetW = () => page.locator('[data-key=sheetW]').inputValue(), before = await sheetW();
-    await rows.nth(1).locator('td').nth(2).click();
-    await becomes(async () => [await rows.nth(1).getAttribute('class'), await rows.nth(0).getAttribute('class'), await dlg.count()], ['on', '', 1]);
-    await becomes(sheetW, before);
     await rows.nth(1).scrollIntoViewIfNeeded();
     await looks('fill');
 
@@ -12443,6 +12437,134 @@ try {
     await run();
     await shows('ap-none', 'No plan found.');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan apply');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: 20 + i * 70, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    const openFile = async (name, text) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind]'), stale = t('ap-stale');
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
+    const open = async () => { await t('nest').click(); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
+    const saved = async () => { const { text } = await downloaded(() => page.keyboard.press('Control+s')); return { text, lay: layoutFromRaw(readDxf(text)) }; };
+    const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
+    const sheetIs = (want) => page.waitForFunction((w) => ['sheetW', 'sheetH'].every((k, i) => Number(document.querySelector(`[data-key=${k}]`).value) === w[i]), want, { timeout: 10000 });
+    const at = (list) => list.map((p) => [p.partId, p.x, p.y, p.rot]);
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo373c-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    await openFile('plan-apply.dxf', writeDxf(layoutRaw(made)));
+    const first = (await saved()).lay;
+    await open();
+    await tick('Plan B').check(); await tick('Plan C').check();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await shows('ap-count', '4 print sizes');
+    await run();
+    await rows.nth(1).waitFor();
+    await clickRow(1);
+    const one = (await saved()).lay, run1 = one.autoPlan.many, row = run1.rows[run1.on];
+    assert.equal(run1.on, 1);
+    const mm = (cm) => Math.ceil(cm * 1000 - 1e-6) / 100;
+    assert.deepEqual([one.s.sheetW, one.s.sheetH, one.s.gripTop, one.s.gripLeft, one.s.gapX, one.s.gridPart], [mm(row.w), mm(row.h), run1.grip, run1.grip, run1.gap, null]);
+    assert.equal(row.placements.length, row.total);
+    assert.deepEqual(at(one.placed), at(row.placements), 'the packed parts, at their x / y / angle, and no others');
+    await sheetIs([mm(row.w), mm(row.h)]);
+    await looks('sheet');
+
+    // one Undo: the sheet and the parts as they were
+    await undo();
+    await sheetIs([first.s.sheetW, first.s.sheetH]);
+    const back = (await saved()).lay;
+    assert.deepEqual([back.s.sheetW, back.s.sheetH, back.s.gripTop, back.s.gapX, back.s.gridPart, at(back.placed)],
+      [first.s.sheetW, first.s.sheetH, first.s.gripTop, first.s.gapX, 'a', at(first.placed)], 'one Undo');
+
+    // reopened: the same parts ticked, the rows there, the one applied marked and first; another row replaces the parts, none are added up
+    await open();
+    await shows('ap-part', '3 parts ticked');
+    await rows.nth(1).waitFor();
+    await rows.nth(0).locator('.aponl').waitFor();
+    await becomes(() => stale.isVisible(), false);
+    await looks('dialog');
+    await clickRow(1);
+    const two = await saved(), other = two.lay.autoPlan.many.rows[two.lay.autoPlan.many.on];
+    assert.notEqual(two.lay.autoPlan.many.on, 1);
+    assert.deepEqual(at(two.lay.placed), at(other.placements));
+
+    // in the saved file: opened again, the rows show and a click applies them
+    await closeTabs(/./);
+    await openFile('plan-apply-2.dxf', two.text);
+    await open();
+    await shows('ap-part', '3 parts ticked');
+    await rows.nth(1).waitFor();
+    await becomes(() => rows.count(), run1.rows.length);
+    // another part set: the stale line, the rows not clickable
+    await tick('Plan C').uncheck();
+    await shows('ap-part', '2 parts ticked');
+    await shows('ap-stale', 'Part or jumbo changed since this plan: run again');
+    await becomes(async () => [await stale.isVisible(), await rows.nth(1).locator('button').isDisabled()], [true, true]);
+    await rows.nth(1).locator('td').nth(2).click();
+    await becomes(() => dlg.count(), 1);
+    await tick('Plan C').check();
+    await becomes(async () => [await stale.isVisible(), await rows.nth(1).locator('button').isDisabled()], [false, false]);
+    await clickRow(1);
+    const three = (await saved()).lay;
+    assert.deepEqual(at(three.placed), at(run1.rows[1].placements));
+
+    // no jumbo: one row, This sheet, round what is on it; the print size range is not read
+    await closeTabs(/./);
+    Object.assign(made.s, { gridPart: null, jumboL: 0, jumboW: 0, rollW: 0 });
+    made.placed = ['a', 'b', 'c'].map((partId, i) => ({ partId, x: 20 + i * 120, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    await openFile('plan-this.dxf', writeDxf(layoutRaw(made)));
+    const was = (await saved()).lay;
+    await open();
+    await shows('ap-part', '3 parts ticked');
+    await shows('ap-count', 'This sheet, inside its own grippers (no jumbo set)');
+    await t('ap-printL-max').fill('1');
+    await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2');
+    await run();
+    await becomes(() => rows.count(), 1);
+    await becomes(async () => [await rows.nth(0).locator('button').textContent(), await rows.nth(0).locator('td').nth(1).textContent()], ['This sheet', '2 sets = 2 of each']);
+    await looks('this-dialog');
+    await clickRow(0);
+    const here = (await saved()).lay;
+    assert.deepEqual([here.s.sheetW, here.s.sheetH, here.s.gripTop], [was.s.sheetW, was.s.sheetH, was.s.gripTop], 'the sheet stays');
+    assert.deepEqual(at(here.placed.slice(0, 3)), at(was.placed), 'what was on it stays put');
+    assert.deepEqual(at(here.placed.slice(3)), at(here.autoPlan.many.rows[0].placements));
+    assert.equal(here.placed.length, 9);
+    await looks('this-sheet');
+    // those parts are on it now: the same row again would lie on top of them
+    await open();
+    await shows('ap-stale', 'Sheet changed since this plan: run again');
+    await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
+    await shut();
+    await undo();
+    await open();
+    await becomes(async () => [await stale.isVisible(), await rows.nth(0).locator('button').isDisabled()], [false, false]);
+    await shut();
+    assert.equal((await saved()).lay.placed.length, 3, 'one Undo');
     await closeTabs(/./);
   });
 

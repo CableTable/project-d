@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { newLayout, layoutRaw, layoutFromRaw } from './web/layoutdoc.js';
@@ -161,4 +161,45 @@ test('TODO 373b: the typed fields for several parts: the tightest gap and grippe
   const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, waste: 13.46 };
   assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
   assert.deepEqual(manyCells('sets', row, ['A', 'B'])[1], ['4 sets = 4 of each']);
+  assert.deepEqual(manyCells('fill', { ...row, kind: 'this', w: 100, h: 70 }, ['A', 'B'])[0], ['This sheet', '100.0 × 70.0']);
+});
+
+const SQUARE = [[0, 0], [10, 0], [10, 10], [0, 10]];
+const SHEET = { w: 1000, h: 700, area: { x: 10, y: 20, w: 980, h: 660 }, fixed: [SQUARE] };
+
+test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges, Machine max and Grippers are not read', () => {
+  const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, machineL: 'x', grip: r(-1) }));
+  assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed }, gap: 6, mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
+});
+
+test('TODO 373c: a print size row sets the sheet (cm to mm), grippers and gap; This sheet sets nothing', () => {
+  assert.deepEqual(manySettings({ gap: 3, grip: 10 }, { kind: 'roll', w: 24.6, h: 30.5 }), { sheetW: 246, sheetH: 305, gripTop: 10, gripRight: 10, gripBottom: 10, gripLeft: 10, gapX: 3, gapY: 3 });
+  assert.equal(manySettings({ gap: 3, grip: 0 }, { kind: 'this', w: 100, h: 70 }), null);
+});
+
+test('TODO 373c: a many-part run is saved with the layout with every placement and read back; a damaged one gives none', () => {
+  const row = { kind: 'sheet', w: 30, h: 21, counts: [1, 1], total: 2, sets: 0, waste: 41.5, placements: [{ partId: 'a', x: 10, y: 10, rot: 0 }, { partId: 'b', x: 120, y: -3.5, rot: 217 }] };
+  const run = { base: { jumboL: 123, jumboW: 42, rollW: 0 }, parts: [{ id: 'a', w: 100, h: 60 }, { id: 'b', w: 50, h: 40 }], mode: 'fill', names: ['Plan A', '<b>'], gap: 3, grip: 10,
+    rows: [row], pct: 100, status: 'Done', on: 0, latest: true };
+  const lay = newLayout('L');
+  lay.autoPlan = { ...typed(), many: run };
+  assert.deepEqual(autoPlanManyRun(layoutFromRaw(readDxf(writeDxf(layoutRaw(lay))), 'L').autoPlan.many), run);
+  assert.equal(autoPlanManyRun(undefined), null);
+  const broken = (change) => { const copy = JSON.parse(JSON.stringify(run)); change(copy); return autoPlanManyRun(copy); };
+  for (const change of [(c) => { delete c.rows; }, (c) => { c.rows = Array(11).fill(row); }, (c) => { c.rows[0] = null; }, (c) => { c.rows[0].kind = '<b>'; }, (c) => { c.rows[0].w = 0; },
+    (c) => { c.rows[0].counts = [1]; }, (c) => { c.rows[0].placements[0].partId = 'z'; }, (c) => { c.rows[0].placements[1].x = 'left'; }, (c) => { c.rows[0].placements[1] = null; },
+    (c) => { c.parts[0].w = -1; }, (c) => { c.names = ['a']; }, (c) => { c.mode = 'x'; }, (c) => { delete c.base; }, (c) => { c.gap = -1; }]) assert.equal(broken(change), null, String(change));
+  assert.equal('on' in broken((c) => { c.on = 'x'; }), false);
+});
+
+test('TODO 373c: another part set or size is not the same parts; This sheet is stale once what is on it changes', () => {
+  const saved = [{ id: 'a', w: 100, h: 60 }, { id: 'b', w: 50, h: 40 }];
+  assert.equal(sameParts(saved, [{ id: 'b', w: 50.000001, h: 40 }, { id: 'a', w: 100, h: 60 }]), true);
+  for (const chosen of [saved.slice(0, 1), [saved[0], { id: 'c', w: 50, h: 40 }], [saved[0], { id: 'b', w: 50, h: 41 }], [...saved, { id: 'c', w: 1, h: 1 }]]) assert.equal(sameParts(saved, chosen), false, JSON.stringify(chosen));
+  const run = { base: sheetBase(SHEET) }, moved = (fixed) => autoPlanStale(run, sheetBase({ ...SHEET, fixed }));
+  assert.equal(moved([SQUARE.map(([x, y]) => [x + 1e-7, y])]), false);
+  assert.equal(moved([SQUARE.map(([x, y]) => [x + 5, y])]), true);
+  assert.equal(moved([SQUARE, SQUARE]), true);
+  assert.equal(moved([]), true);
+  assert.equal(autoPlanStale(run, sheetBase({ ...SHEET, area: { ...SHEET.area, w: 900 } })), true);
 });
