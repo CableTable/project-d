@@ -12566,6 +12566,32 @@ try {
     await becomes(async () => [await stale.isVisible(), await rows.nth(0).locator('button').isDisabled()], [false, false]);
     await shut();
     assert.equal((await saved()).lay.placed.length, 3, 'one Undo');
+
+    // a title block stays where it is: a print size row packs round it, and rows packed before it moved are not clickable
+    await closeTabs(/./);
+    Object.assign(made.s, { jumboL: 123, jumboW: 42, rollW: 100, sheetW: 300, sheetH: 300 });
+    made.placed = [];
+    await openFile('plan-title.dxf', writeDxf(layoutRaw(made)));
+    await page.getByRole('button', { name: 'Title block', exact: true }).click();
+    await open();
+    await tick('Plan A').check(); await tick('Plan B').check(); await tick('Plan C').check();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await run();
+    await rows.nth(0).waitFor();
+    await clickRow(0);
+    const titled = (await saved()).lay;
+    const isTitle = (p) => !!titled.parts[p.partId].obj;
+    const boxOn = (p) => placedBox(titled.parts[p.partId], p);
+    const title = titled.placed.find(isTitle), [tx0, ty0, tx1, ty1] = boxOn(title), others = titled.placed.filter((p) => !isTitle(p));
+    assert.ok(others.length > 0 && tx0 < titled.s.sheetW && ty0 < titled.s.sheetH, 'parts placed, the title block on the print sheet');
+    assert.deepEqual(others.filter((p) => { const [x0, y0, x1, y1] = boxOn(p); return x0 < tx1 - 0.01 && x1 > tx0 + 0.01 && y0 < ty1 - 0.01 && y1 > ty0 + 0.01; }), [], 'no part on the title block');
+    title.x -= 10;
+    await closeTabs(/./);
+    await openFile('plan-title-moved.dxf', writeDxf(layoutRaw(titled)));
+    await open();
+    await shows('ap-stale', 'Title block changed since this plan: run again');
+    await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
+    await shut();
     await closeTabs(/./);
   });
 

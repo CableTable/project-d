@@ -28,6 +28,21 @@ test('TODO 373b: Fill searches the count combinations: at least one of each, the
   assert.equal(run({ minParts: row.total, maxParts: row.total }).length, 1);
 });
 
+test('TODO 373c: fixed outlines (the title block) are kept clear of on a print size, in Fill and Sets', () => {
+  const fixed = [[[100, 0], [200, 0], [200, 50], [100, 50]]], parts = [box('a', 50, 50), box('b', 30, 30)];
+  for (const mode of ['fill', 'sets']) {
+    const [row] = run({ parts, mode, fixed });
+    assert.ok(row.total > 0, mode);
+    const side = { a: 50, b: 30 };      // squares, turned by quarters: the box is the outline
+    for (const p of row.placements) {
+      const turned = p.rot * Math.PI / 180, s = side[p.partId];
+      const xs = [0, s * Math.cos(turned), -s * Math.sin(turned), s * Math.cos(turned) - s * Math.sin(turned)].map((v) => p.x + v);
+      const ys = [0, s * Math.sin(turned), s * Math.cos(turned), s * Math.sin(turned) + s * Math.cos(turned)].map((v) => p.y + v);
+      assert.ok(!(Math.max(...xs) > 100.01 && Math.min(...ys) < 49.99), `${mode}: ${JSON.stringify(p)} is on the fixed box`);
+    }
+  }
+});
+
 test('TODO 373b: Fill ties on parts go to the least wastage, with three parts too', () => {
   // 200 × 100 mm: a (100 × 100) once, then two of b or c (50 × 100). Every part is there, no area is left
   const [row] = run({ parts: [box('a', 100, 100), box('b', 50, 100), box('c', 50, 100)] });

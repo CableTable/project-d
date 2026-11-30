@@ -113,7 +113,7 @@ function plan(input, size, { now, budget, end }) {
   let best = null;
   const keep = (next) => { if (next.total && (!best || better(next, best) < 0)) best = next; };
   const attempt = (angles, cut) => {
-    const turn = { rotations: free ? 'all' : rotations, angles, fixed: input.sheet?.fixed };
+    const turn = { rotations: free ? 'all' : rotations, angles, fixed: input.sheet ? input.sheet.fixed : input.fixed };
     if (mode !== 'sets') { packCombos(largest, area, gap, turn, cut, (placements) => keep(row(placements)), () => best?.total || 0); return; }
     const r = packSets(largest, area, gap, input.maxSets, turn, cut);
     keep(row(r.placements, r.sets));
@@ -133,7 +133,7 @@ function plan(input, size, { now, budget, end }) {
  * input: parts [{ id, poly (mm, lower-left 0,0) }]; jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, 0 = none); printL, printW
  * (autoplan.js printSizeFits); gap, grip (mm); mode 'fill' | 'sets', maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
- * they are never aimed for.
+ * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
  * No jumbo: sheet { w, h (cm), area (mm, where parts may go), fixed: [poly in sheet mm] (kept clear of) } is the only size, kind 'this';
  * grip and the size limits are not used.
  * A row: { kind, w, h (cm), counts (as parts), total, sets, waste (% of the print sheet), placements: [{ partId, x, y (mm), rot }] }.

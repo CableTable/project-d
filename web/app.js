@@ -2372,7 +2372,9 @@ function openAutoPlanDialog() {
   if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
   const st = lay.s, list = pickableParts(lay);
   const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
-  openAutoPlan({ layName: d.name, parts, ticked: st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+  // the title block stays where it is whatever print size a row sets: the search packs round it
+  const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
+  openAutoPlan({ title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked: st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);

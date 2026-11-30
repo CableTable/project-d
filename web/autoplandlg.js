@@ -92,6 +92,13 @@ export function sheetBase({ w, h, area, fixed }) {
   return { sheetW: w, sheetH: h, areaX: area.x, areaY: area.y, areaW: area.w, areaH: area.h, fixed: fixed.length, x0: mean(0), y0: mean(1), x1: mean(2), y1: mean(3) };
 }
 
+/** Where the title block was (its outline, sheet mm) as a print size run keeps it; nothing without one. */
+export function titleBase(title) {
+  if (!title) return {};
+  const [titleX0, titleY0, titleX1, titleY1] = polyBox(title);
+  return { titleX0, titleY0, titleX1, titleY1 };
+}
+
 /** The part or the jumbo is not what that run searched (gaps and grippers do not count). 0.01: a reopened part comes back with float noise. */
 export const autoPlanStale = (run, base) => Object.keys(base).some((k) => !(Math.abs((base[k] || 0) - run.base?.[k]) <= 0.01));
 
@@ -232,7 +239,7 @@ const manyHeads = (mode) => ['Print size, cm', mode === 'sets' ? 'Sets placed' :
 
 /**
  * cfg: { layName, parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
- * thisSheet() → { w, h, area, fixed } (mm) of the layout's sheet, or null when the grippers leave no room,
+ * thisSheet() → { w, h, area, fixed } (mm) of the layout's sheet, or null when the grippers leave no room, title: the title block's outline (sheet mm) or null,
  * saved (the fields the layout holds, and the last runs as .run and .many), onTyped(all of it, to save), onApply(planSettings of the clicked row,
  * the run's part id), onApplyMany(the row's placements, manySettings of it) }
  */
@@ -367,7 +374,7 @@ export function openAutoPlan(cfg) {
           countText.textContent = 'This sheet, inside its own grippers (no jumbo set)';
         } else if (!part) {
           const jumboCm = { jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW }, input = manyInput(jumboCm, typed), sizes = divisions(input).length;
-          ready = { many: true, input, sizes, base: jumboCm };
+          ready = { many: true, input: { ...input, fixed: cfg.title ? [cfg.title] : [] }, sizes, base: { ...jumboCm, ...titleBase(cfg.title) } };
           countText.textContent = `${sizes} print size${sizes === 1 ? '' : 's'}`;
         } else {
           ready = autoPlanInput(base, typed);
@@ -402,8 +409,11 @@ export function openAutoPlan(cfg) {
       let sheet = null;
       try { sheet = here ? thisSheet() : null; } catch { /* an outline that cannot be read: treated as changed */ }
       const changed = here ? !sheet || autoPlanStale(last, sheetBase(sheet)) : autoPlanStale(last, { jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW });
-      locked = others || (here && changed);
+      // a print size row packed round another title block spot would land on it
+      const moved = !here && !!cfg.title && autoPlanStale(last, titleBase(cfg.title));
+      locked = others || (here && changed) || moved;
       if (others || changed) note = here && !others ? 'Sheet changed since this plan: run again' : STALE;
+      else if (moved) note = 'Title block changed since this plan: run again';
     } else if (last && (other || autoPlanStale(last, base))) note = STALE;
     stale.textContent = note;
     stale.hidden = !note;
