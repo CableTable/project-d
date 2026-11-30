@@ -1,9 +1,10 @@
 // autoplandlg.js — the Auto plan dialog (TODO 364e1, 373a): the parts ticked, ranges, the live count, Run in autoplan-worker.js, the top
-// plans in a table; a row clicked is applied to the layout (364e2). The search is autoplan.js (pure). Part names come from files, so they
-// go in as text, via h().
+// plans in a table; a row clicked is applied to the layout (364e2). The search is autoplan.js (pure), for two or more parts autoplanmany.js
+// (373b: a row there is only selected). Part names come from files, so they go in as text, via h().
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos } from './autoplan.js';
+import { divisions } from './autoplanmany.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
 
 const WARN = 1e6;
@@ -78,27 +79,62 @@ export function planSettings(plan, i = 0) {
   return set;
 }
 
+/** An empty box is 0 (no limit); anything below 0 or not a number is a RangeError with `message`. */
+const limit = (text, message) => {
+  const v = String(text).trim() === '' ? 0 : num(text);
+  if (!(v >= 0)) bad(message);
+  return v;
+};
+
+/** Machine max and the print size ranges, cm. */
+function sizeLimits(typed) {
+  const input = {};
+  for (const key of ['machineL', 'machineW']) input[key] = limit(typed[key], 'Machine max: a size in cm, or leave both empty');
+  for (const [key, name] of PRINT) {
+    const [min, max] = ['min', 'max'].map((k) => limit(typed[key][k], `${name}: a size in cm, or leave it empty`));
+    if (max > 0 && min > max) bad(`${name}: min is more than max`);
+    input[key] = { min, max };
+  }
+  return input;
+}
+
+/** Max sets in Sets mode; 0 (none) in Fill mode or when the box is empty. */
+function maxSetsOf(typed) {
+  if (typed.mode !== 'sets' || String(typed.maxSets).trim() === '') return 0;
+  const v = num(typed.maxSets);
+  if (!(Number.isInteger(v) && v >= 1)) bad('Max sets: a whole number from 1, or leave it empty');
+  return v;
+}
+
+/** The typed fields → autoplanmany.js's input, less the parts. jumbo: { jumboL, jumboW, rollW } (cm). A gap or gripper range gives its Min: the tightest packs most. */
+export function manyInput(jumbo, typed) {
+  const min = (key, name) => { const v = num(typed[key].min); if (!(v >= 0)) bad(`${name}: give a min of 0 or more`); return v; };
+  const input = { ...jumbo, ...sizeLimits(typed), gap: Math.max(min('gapX', 'Gap X'), min('gapY', 'Gap Y')), grip: min('grip', 'Grippers'), mode: typed.mode, maxSets: maxSetsOf(typed), rotations: typed.turns };
+  if ((input.machineL > 0) !== (input.machineW > 0)) bad('Machine max needs both a length and a width');
+  const [minParts, maxParts] = ['min', 'max'].map((k) => limit(typed.upsAll[k], 'Ups (all parts): a number from 1, or leave it empty'));
+  if (maxParts > 0 && minParts > maxParts) bad('Ups (all parts): min is more than max');
+  return { ...input, minParts, maxParts };
+}
+
+/** One many-part row as the table's cells, each a list of lines. names: the ticked parts', in the row's counts order. */
+export function manyCells(mode, row, names) {
+  const each = row.counts.join(' + ');
+  return [
+    [`${size(row.w)} × ${size(row.h)}`, row.kind === 'roll' ? 'Roll' : 'Sheet'],
+    mode === 'sets' ? [`${row.sets} set${row.sets === 1 ? '' : 's'} = ${row.sets} of each`] : [`${row.total} part${row.total === 1 ? '' : 's'}`, each],
+    [`${size(row.waste)} %`],
+    names.map((name, i) => `${name} ${row.counts[i]}`).join(', '),
+  ];
+}
+
 /** The typed fields → autoplan.js's input and how many combinations it is. base: part and jumbo. RangeError with the reason. */
 export function autoPlanInput(base, typed) {
   const input = { ...base, split: typed.split };
   for (const [key] of RANGES) input[key] = { min: num(typed[key].min), max: num(typed[key].max), step: num(typed[key].step) };
-  for (const key of ['machineL', 'machineW']) {
-    const v = String(typed[key]).trim() === '' ? 0 : num(typed[key]);
-    if (!(v >= 0)) bad('Machine max: a size in cm, or leave both empty');
-    input[key] = v;
-  }
-  for (const [key, name] of PRINT) {
-    const [min, max] = ['min', 'max'].map((k) => (String(typed[key][k]).trim() === '' ? 0 : num(typed[key][k])));
-    if (!(min >= 0 && max >= 0)) bad(`${name}: a size in cm, or leave it empty`);
-    if (max > 0 && min > max) bad(`${name}: min is more than max`);
-    input[key] = { min, max };
-  }
+  Object.assign(input, sizeLimits(typed));
   // Sets of one part: the grid search, with the ups on one print sheet capped (grill-373 F3)
-  if (typed.mode === 'sets' && String(typed.maxSets).trim() !== '') {
-    const v = num(typed.maxSets);
-    if (!(Number.isInteger(v) && v >= 1)) bad('Max sets: a whole number from 1, or leave it empty');
-    input.maxUps = v;
-  }
+  const most = maxSetsOf(typed);
+  if (most) input.maxUps = most;
   if (typed.split) {
     const strips = num(typed.strips), stripStep = num(typed.stripStep);
     if (![2, 3, 4].includes(strips)) bad('Strips per side: 2, 3 or 4');
@@ -130,9 +166,10 @@ export function planCells(kind, plan) {
 }
 
 const HEADS = ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', 'Wastage'];
+const manyHeads = (mode) => ['Print size, cm', mode === 'sets' ? 'Sets placed' : 'Parts placed', 'Wastage'];
 
 /**
- * cfg: { layName, parts: [{ id, name, w, h (mm), thumb, area() → cm² }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
+ * cfg: { layName, parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
  * saved (the fields the layout holds, and the last run as .run), onTyped(both, to save), onApply(planSettings of the clicked row, the run's part id) }
  */
 export function openAutoPlan(cfg) {
@@ -142,6 +179,7 @@ export function openAutoPlan(cfg) {
   const prevFocus = document.activeElement;
   let worker = null, ready = null, asked = false, frame = 0;
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
+  let chosen = [], sel = null;                                  // the ticked parts; the many-part row selected (373c applies it)
   let kept = autoPlanRun(cfg.saved?.run), last = null;          // kept: what the layout holds; last: what the table shows
   const save = () => cfg.onTyped(kept ? { ...typed, run: kept } : typed);
 
@@ -190,8 +228,8 @@ export function openAutoPlan(cfg) {
   const maxSets = named('Max sets (empty = as many as fit)', one('maxSets', 'Max sets'));
   const mode = choice('mode', 'mode', 'Mode', [['fill', 'Fill', 'Search picks how many of each'], ['sets', 'Sets', 'Most whole sets']], () => { maxSets.hidden = typed.mode !== 'sets'; });
   maxSets.hidden = typed.mode !== 'sets';
-  // shortcut: Turns is only kept for now; the one-part grid search lays the part as it is (373b reads it)
-  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)'], ['all', '90° steps']]);
+  // for two or more parts; the one-part grid search lays the part as it is
+  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', 'Whole degrees, 5 s a size'], ['all', '90° steps', 'Quicker']]);
 
   const list = cfg.parts.map((p, i) => {
     const box = h('input', { type: 'checkbox', checked: ticked.has(p.id), 'data-testid': `ap-tick-${i}`, 'aria-label': p.name });
@@ -211,8 +249,9 @@ export function openAutoPlan(cfg) {
   const countText = h('span', { 'data-testid': 'ap-count', 'aria-live': 'polite' });
   const warn = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'ap-warn' });
   const body = h('tbody');
-  const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true },
-    h('thead', null, h('tr', null, HEADS.map((t) => h('th', { scope: 'col' }, t)))), body);
+  const headRow = h('tr');
+  const setHeads = (names) => headRow.replaceChildren(...names.map((t) => h('th', { scope: 'col' }, t)));
+  const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true }, h('thead', null, headRow), body);
   const none = h('span', { class: 'lbl', 'data-testid': 'ap-none' }, 'Press Run to search.');
   const stale = h('span', { class: 'apstale', 'data-testid': 'ap-stale', hidden: true }, 'Part or jumbo changed since this plan: run again');
   const right = h('div', { class: 'pd-right' }, partText,
@@ -244,12 +283,18 @@ export function openAutoPlan(cfg) {
     countText.textContent = '';
     warn.textContent = '';
     if (!ticked.size) warn.textContent = 'Tick a part to plan.';
-    else if (!part) ready = { many: true };
+    else if (!jumbo) warn.textContent = 'Set a jumbo (sheet or roll) to plan.';
     else {
       try {
-        ready = autoPlanInput(base, typed);
-        countText.textContent = `${ready.total.toLocaleString('en-GB')} combinations`;
-        warn.textContent = ready.total > WARN ? 'More than 1,000,000 combinations: this can take a long time.' : '';
+        if (!part) {
+          const input = manyInput({ jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW }, typed), sizes = divisions(input).length;
+          ready = { many: true, input };
+          countText.textContent = `${sizes} print size${sizes === 1 ? '' : 's'}`;
+        } else {
+          ready = autoPlanInput(base, typed);
+          countText.textContent = `${ready.total.toLocaleString('en-GB')} combinations`;
+          warn.textContent = ready.total > WARN ? 'More than 1,000,000 combinations: this can take a long time.' : '';
+        }
       } catch (err) {
         warn.textContent = err.message;
       }
@@ -259,7 +304,8 @@ export function openAutoPlan(cfg) {
 
   /** The ticks changed (or the dialog opened): one part searches and shows the layout's last run; several show its other rows. */
   function pick() {
-    const chosen = cfg.parts.filter((p) => ticked.has(p.id)), many = chosen.length > 1;
+    chosen = cfg.parts.filter((p) => ticked.has(p.id));
+    const many = chosen.length > 1;
     part = chosen.length === 1 ? chosen[0] : null;
     base = part && { partL: part.w, partW: part.h, partArea: part.area(), jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW };
     partText.textContent = part ? `Part ${n(part.w)} × ${n(part.h)} mm (${part.name})` : `${chosen.length} parts ticked`;
@@ -268,7 +314,10 @@ export function openAutoPlan(cfg) {
     for (const box of boxes) box.paint();
     count();
     last = part ? kept : null;
-    stale.hidden = !(last && ((last.partId && last.partId !== part.id) || autoPlanStale(last, base)));
+    const other = !!(last?.partId && last.partId !== part.id);
+    stale.hidden = !(last && (other || autoPlanStale(last, base)));
+    if (other) last = null;                                     // another part's rows are not shown: a click would apply them to it
+    setHeads(many ? manyHeads(typed.mode) : HEADS);
     body.replaceChildren();
     table.hidden = true;
     none.hidden = false;
@@ -287,6 +336,7 @@ export function openAutoPlan(cfg) {
     bar.firstChild.style.width = pct + '%';
     bar.setAttribute('aria-valuenow', String(pct));
     if (worker) status.textContent = `Searching… ${pct} %`;
+    if (last.many) { paintMany(); return; }
     // the first cell is a button for the keyboard; its click reaches the row's
     const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!worker, ...more }, text);
     // strips that differ: a button each in the first cell, and the row itself applies nothing
@@ -304,9 +354,30 @@ export function openAutoPlan(cfg) {
     }));
     const others = rows.filter((r) => r !== pinned);
     body.replaceChildren(...(pinned && others.length ? [pinned, h('tr', { class: 'apgap' }, h('td', { colspan: HEADS.length }, 'Other plans')), ...others] : rows));
+    shown(rows);
+  }
+
+  function shown(rows) {
     table.hidden = !rows.length;
     none.hidden = !!rows.length;
     none.textContent = worker ? 'Searching…' : 'No plan found.';
+  }
+
+  /** The many-part rows. shortcut: a click only marks the row; 373c applies and saves it. */
+  function paintMany() {
+    const keyOf = (r) => `${r.kind} ${r.w} ${r.h}`;
+    const focused = body.contains(document.activeElement) ? document.activeElement.closest('tr')?.dataset.key : null;
+    const rows = last.rows.map((row) => {
+      const key = keyOf(row), [sizeCell, placed, waste, names] = manyCells(last.mode, row, last.names);
+      const pickRow = () => { sel = key; for (const tr of body.rows) { tr.classList.toggle('on', tr.dataset.key === sel); tr.querySelector('button').setAttribute('aria-pressed', String(tr.dataset.key === sel)); } };
+      return h('tr', { 'data-kind': row.kind, 'data-key': key, class: sel === key ? 'on' : '', onclick: pickRow },
+        h('td', null, h('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(sel === key) }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1])),
+        h('td', { title: names }, placed.map((t) => h('div', null, t))),
+        h('td', null, waste[0]));
+    });
+    body.replaceChildren(...rows);
+    rows.find((tr) => tr.dataset.key === focused)?.querySelector('button').focus();
+    shown(rows);
   }
 
   /** A row (or one strip's button) clicked. Not while the search runs: the rows change under the pointer. */
@@ -331,19 +402,13 @@ export function openAutoPlan(cfg) {
     runBtn.disabled = !ready;
     paint();
     status.textContent = why;
-    if (!last) return;                                          // nothing came in: the layout keeps the run before
+    if (!last || last.many) return;                             // nothing came in (many parts are not saved yet): the layout keeps the run before
     kept = { base, partId: part.id, sheet: last.sheet, roll: last.roll, pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped' };
     save();
   }
 
   function run() {
     if (!ready || worker) return;
-    if (ready.many) {                                           // 373b: the many-part search
-      body.replaceChildren(h('tr', { class: 'apgap', 'data-testid': 'ap-many' }, h('td', { colspan: HEADS.length }, 'Many-part search comes next (373b)')));
-      table.hidden = false;
-      none.hidden = true;
-      return;
-    }
     if (ready.total > WARN && !asked) {
       asked = true;
       runBtn.textContent = 'Run anyway';
@@ -352,20 +417,29 @@ export function openAutoPlan(cfg) {
     }
     runBtn.textContent = 'Run';
     last = null;
+    sel = null;
     stale.hidden = true;
     body.replaceChildren();
     table.hidden = true;
     none.hidden = false;
     none.textContent = 'Searching…';
     bar.firstChild.style.width = '0%';
+    bar.setAttribute('aria-valuenow', '0');
     status.textContent = 'Searching…';
+    // many parts: the outlines go with the input; the rows are named in the ticked order, as their counts are
+    const many = ready.many && { many: true, mode: ready.input.mode, names: chosen.map((p) => p.name) };
+    let input = ready.input;
+    if (many) {
+      setHeads(manyHeads(many.mode));
+      try { input = { ...input, parts: chosen.map((p) => ({ id: p.id, poly: p.outline() })) }; } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
+    }
     const failed = (message) => end('Auto plan failed: ' + message);
     try {
       worker = new Worker('autoplan-worker.js', { type: 'module' });
     } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     worker.onmessage = (e) => {
       const m = e.data;
-      if (m.type === 'best') { last = m; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end('Done'); else failed(m.error);
+      if (m.type === 'best') { last = { ...m, ...many }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end('Done'); else failed(m.error);
     };
     worker.onerror = (e) => failed(e.message || 'the worker did not start');
     dlg.dataset.state = 'running';
@@ -373,7 +447,7 @@ export function openAutoPlan(cfg) {
     stopBtn.disabled = false;
     lock(true);
     stopBtn.focus();
-    worker.postMessage({ input: ready.input });
+    worker.postMessage({ input });
   }
 
   function close() {

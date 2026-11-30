@@ -2371,7 +2371,7 @@ function openAutoPlanDialog() {
   const d = curDoc(), lay = d?.lay;
   if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
   const st = lay.s, list = pickableParts(lay);
-  const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part) }));
+  const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
   openAutoPlan({ layName: d.name, parts, ticked: st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step

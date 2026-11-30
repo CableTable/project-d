@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { newLayout, layoutRaw, layoutFromRaw } from './web/layoutdoc.js';
@@ -140,4 +140,19 @@ test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or o
   assert.deepEqual(autoPlanTyped(d, undefined), d);
   const got = autoPlanTyped(d, { split: true, strips: 3, machineL: '90', upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
   assert.deepEqual(got, { ...d, split: true, machineL: '90', upsAcross: { ...d.upsAcross, min: '2' } });
+});
+
+test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {
+  const jumbo = { jumboL: 123, jumboW: 42, rollW: 74 }, input = (over) => manyInput(jumbo, typed({ gapX: r(3, 9), gapY: r(5), ...over }));
+  assert.deepEqual(input(), { ...jumbo, machineL: 0, machineW: 0, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
+    mode: 'fill', maxSets: 0, rotations: 'free', minParts: 0, maxParts: 0 });
+  const sets = input({ mode: 'sets', maxSets: '2', turns: 'all', upsAll: { min: '3', max: '12' } });
+  assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'all', 3, 12]);
+  const bad = (over, message) => assert.throws(() => input(over), { name: 'RangeError', message });
+  bad({ upsAll: { min: '5', max: '4' } }, 'Ups (all parts): min is more than max');
+  bad({ grip: r(-1) }, 'Grippers: give a min of 0 or more');
+  bad({ machineL: '50' }, 'Machine max needs both a length and a width');
+  const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, waste: 13.46 };
+  assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
+  assert.deepEqual(manyCells('sets', row, ['A', 'B'])[1], ['4 sets = 4 of each']);
 });

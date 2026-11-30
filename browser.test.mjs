@@ -12224,7 +12224,7 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts only say 373b; a row for another part makes it the grid part', async () => {
+  await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan parts');
     for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
@@ -12232,6 +12232,7 @@ try {
       made.parts[id] = makePart(id, name, doc, 1);
     }
     Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));   // a saved layout keeps only parts in use
     await t('picker').setInputFiles({ name: 'plan-parts.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
     await waitTab(page, 'plan-parts.dxf');
     await t('ptab-step').click();
@@ -12253,11 +12254,11 @@ try {
     };
 
     await t('nest').click(); await dlg.waitFor();
-    assert.equal(await t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
+    await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
     await tick('Plan A').and(page.locator(':checked')).waitFor();
     await shows('ap-part', 'Part 100 × 60 mm (Plan A)');
-    assert.deepEqual(await pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'true', 'false']);
-    assert.equal(await ap('Increase Max sets').isVisible(), false);
+    await becomes(() => pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'true', 'false']);
+    await becomes(() => ap('Increase Max sets').isVisible(), false);
 
     // print size Min / Max: - / + by 0.5, a size outside is not listed
     await t('ap-printL-max').fill('29.5'); await ap('Increase Print size L, cm max').click();
@@ -12272,36 +12273,28 @@ try {
     await t('ap-mode-sets').click();
     await ap('Increase Max sets').click();
     await shows('ap-maxSets', '1');
-    assert.equal(await ap('Decrease Max sets').isDisabled(), true);
+    await becomes(() => ap('Decrease Max sets').isDisabled(), true);
     await run();
-    assert.deepEqual([...new Set(await cells(3))], ['1 × 1']);
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
     await t('ap-turns-all').click();
 
-    // two or more: one Ups row, no strips, Run only says what comes next
+    // two or more: one Ups row, no strips, the one-part rows go
     await tick('Plan B').check();
     await shows('ap-part', '2 parts ticked');
-    assert.deepEqual([await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
-    assert.equal(await t('ap-split').isDisabled(), true);
-    assert.equal(await t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
-    await t('ap-run').click();
-    assert.equal(await t('ap-table').locator('tbody tr').count(), 1);
-    await shows('ap-many', 'Many-part search comes next (373b)');
-    assert.equal(await dlg.getAttribute('data-state'), 'idle');
-    await tick('Plan C').check();
-    await shows('ap-part', '3 parts ticked');
-    await t('ap-run').click();
-    await looks('3-ticked');
-    for (const name of ['Plan A', 'Plan B', 'Plan C']) await tick(name).uncheck();
+    await becomes(async () => [await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
+    await becomes(() => t('ap-split').isDisabled(), true);
+    await becomes(() => t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
+    for (const name of ['Plan A', 'Plan B']) await tick(name).uncheck();
     await shows('ap-warn', 'Tick a part to plan.');
-    assert.equal(await t('ap-run').isDisabled(), true);
+    await becomes(() => t('ap-run').isDisabled(), true);
 
-    // back to A: its rows again. B alone: they are stale; B's own run applied makes B the grid part, one Undo
+    // back to A: its rows again. B alone: A's rows are not shown (a click would apply them to A); B's own run applied makes B the grid part, one Undo
     await tick('Plan A').check();
-    assert.deepEqual([...new Set(await cells(3))], ['1 × 1']);
-    assert.equal(await t('ap-stale').isVisible(), false);
-    assert.equal(await t('ap-split').isDisabled(), false);
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await becomes(() => t('ap-stale').isVisible(), false);
+    await becomes(() => t('ap-split').isDisabled(), false);
     await tick('Plan A').uncheck(); await tick('Plan B').check();
-    assert.equal(await t('ap-stale').isVisible(), true);
+    await becomes(async () => [await t('ap-stale').isVisible(), await t('ap-table').isVisible()], [true, false]);
     await t('ap-mode-fill').click();
     await run();
     await t('ap-table').locator('tbody tr[data-kind]').first().locator('td').nth(5).click();
@@ -12313,8 +12306,87 @@ try {
 
     // Mode, Turns and the print size are saved with the layout
     await t('nest').click(); await dlg.waitFor();
-    assert.deepEqual(await pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
+    await becomes(() => pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
     await shows('ap-printL-max', '30');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets, a row is only selected; no jumbo says so', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan many');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a' });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));   // a saved layout keeps only parts in use
+    await t('picker').setInputFiles({ name: 'plan-many.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-many.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog');
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
+    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const three = async () => { await tick('Plan B').check(); await tick('Plan C').check(); await shows('ap-part', '3 parts ticked'); };
+
+    // no jumbo: the reason, Run off
+    await t('nest').click(); await dlg.waitFor();
+    await three();
+    await shows('ap-warn', 'Set a jumbo (sheet or roll) to plan.');
+    await becomes(() => t('ap-run').isDisabled(), true);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+
+    for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
+    await t('nest').click(); await dlg.waitFor();
+    await three();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await shows('ap-count', '4 print sizes');
+
+    // Best fit takes 5 s a size: the first row shows while it runs, Stop keeps it
+    await t('ap-run').click();
+    await page.waitForSelector('[data-testid=ap-dialog][data-state=running] [data-testid=ap-table] tbody tr[data-kind]', { timeout: 30000 });
+    await t('ap-stop').click(); await shows('ap-status', 'Stopped');
+    await becomes(() => dlg.getAttribute('data-state'), 'idle');
+    await becomes(async () => (await rows.count()) > 0, true, 'Stop keeps the rows');
+    await becomes(async () => Number(await dlg.getByRole('progressbar').getAttribute('aria-valuenow')) < 100, true, 'stopped mid-run');
+
+    // Fill, 90° steps: every part on each row, most parts first, sizes inside the range
+    await t('ap-turns-all').click();
+    await run();
+    await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
+    await becomes(async () => (await cells(1)).length > 1 && (await cells(1)).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
+    await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
+    await becomes(async () => { const n = (await cells(2)).map((c) => parseInt(c, 10)); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
+    await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
+
+    // a click only marks the row: the dialog stays, the layout keeps its sheet
+    const sheetW = () => page.locator('[data-key=sheetW]').inputValue(), before = await sheetW();
+    await rows.nth(1).locator('td').nth(2).click();
+    await becomes(async () => [await rows.nth(1).getAttribute('class'), await rows.nth(0).getAttribute('class'), await dlg.count()], ['on', '', 1]);
+    await becomes(sheetW, before);
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await rows.nth(1).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo373b-fill-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+
+    // Sets: whole sets, Max sets 1 is one of each; the limit on all parts only drops rows
+    await t('ap-mode-sets').click();
+    await run();
+    await becomes(async () => (await cells(2)).every((c) => /^(\d+) sets? = \1 of each$/.test(c)), true);
+    await t('ap-maxSets').fill('1');
+    await run();
+    await becomes(async () => [...new Set(await cells(2))], ['1 set = 1 of each']);
+    await t('ap-upsAll-max').fill('2');
+    await run();
+    await shows('ap-none', 'No plan found.');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
