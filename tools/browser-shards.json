@@ -159,6 +159,7 @@
   "TODO 364b1: a part pasted on an empty layout becomes the grid": 0.52,
   "TODO 364b1: the panel on a Layout tab is 30% of the window and resizes up to 50%; a drawing tab keeps 290 and 520": 0.35,
   "TODO 364b2: the Sheet size box suggests print sheets from the jumbo and roll; a click sets the sheet size, one Undo; roll length gives cm2": 2.5,
+  "TODO 376 + 369: a grid a hair over 65 x 40 cm shows no \"Too big\" or \"Does not fit\"; the sheet boxes read cm": 0.77,
   "TODO 364c1: the Jumbo view switch draws the print sheets on the jumbo, read only; Sheet | Roll; the PDF tick adds a Jumbo view page": 2.35,
   "TODO 364c2: the Print data box prints the typed and the live layout fields on the PDF pages, per page and per field ticks, saved with the layout": 4.1,
   "TODO 364e1: Auto plan on a layout with a jumbo: live count, Run fills Sheet and Roll rows, warns above a million, Stop mid-run keeps the rows; not on a drawing tab": 4,

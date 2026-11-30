@@ -11829,7 +11829,7 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await t('rotate').selectOption('0');
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
-    assert.match(await t('size-need').textContent(), /65\.0 × 40\.0 cm/);
+    await page.waitForFunction(() => /65\.0 × 40\.0 cm/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
     assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
     assert.equal(await t('fit-note').isVisible(), false);
     assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
