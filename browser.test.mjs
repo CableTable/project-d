@@ -7734,7 +7734,7 @@ try {
       await q('ptab-step').click();
       assert.equal(await q('ptab-step').getAttribute('aria-label'), 'Print layout');
       assert.deepEqual(await jumbo(), ['0', '0', '0']);
-      assert.equal(await q('divisions').isVisible(), false);
+      assert.equal(await q('divisions').evaluate((e) => e.parentElement.hidden), true, 'no jumbo: the divisions box is hidden, not just folded away');
 
       // roll, from the File menu
       await menu('File'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click(); await q('ptab-step').click();
@@ -7799,7 +7799,7 @@ try {
       await q('picker').setInputFiles({ name: 'old-364a.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(old))) });
       await waitTab(p, 'old-364a.dxf'); await q('ptab-step').click();
       assert.deepEqual([await q('jumbo-dialog').count(), ...await jumbo()], [0, '0', '0', '0']);
-      assert.equal(await q('divisions').isVisible(), false);
+      assert.equal(await q('divisions').evaluate((e) => e.parentElement.hidden), true, 'no jumbo: the divisions box is hidden, not just folded away');
 
       // cancelled from the Start screen: still on Start
       await q('start-tab').click(); await q('start-layout').click(); await q('jumbo-cancel').click();
@@ -11719,7 +11719,7 @@ try {
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
     await says('use-sheet-1', '42.0 × 13.7 cm');
     await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
-    assert.equal(await t('size-roll').isVisible(), false);
+    assert.equal(await t('size-roll').getAttribute('hidden'), '', 'no roll: the roll box is hidden, not just folded away');
     await t('use-sheet-0').click();
     await sheetIs('410', '140', '6', false);
     await undo();
@@ -21147,6 +21147,10 @@ try {
     await marked(false, 'the marker goes when the snap lets go');
     await lineTo(420.6);
     await marked(true, 'back on the part');
+    await page.keyboard.down('Alt'); await lineTo(421);                       // still within the snap distance: only Alt stops it
+    await shows('.ssel-whole', 'Whole mm only');
+    await marked(false, 'Alt: no snap, no marker');
+    await page.keyboard.up('Alt');
     await page.keyboard.press('Escape'); await page.mouse.up();
     await marked(false, 'Esc takes the marker away');
     await page.keyboard.press('Escape');
@@ -21248,6 +21252,12 @@ try {
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('right handle on a gripper side, gripper line','right', [823, 350], snapped(820, 700));
     await tries('right handle on a gripper side, sheet edge', 'right', [803, 350], snapped(800, 700));
+    // the drop commits what the readout showed: the gripper line on Plate A's right edge (800), the sheet edge its 20 mm beyond
+    await dragSide('right', 823, 350);
+    await sizeChanged('sheetW', 1000);
+    assert.deepEqual(await sheetSize(), ['820', '700'], 'committed on a gripper side');
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000');
     await setGrips({ Top: 0, Right: 0, Bottom: 0, Left: 0 });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('click then click', 'right', [803, 350], snapped(800, 700), { clicks: true });
