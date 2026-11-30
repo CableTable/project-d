@@ -18,9 +18,9 @@ export function autoPlanDefaults({ gapX, gapY, grip }) {
   return { upsAcross: r(1, 10), upsAlong: r(1, 10), gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0), machineL: '', machineW: '', split: false, strips: '2', stripStep: '5' };
 }
 
-/** The - / + rule of a dialog box (TODO 371): Min / Max go by their row's Step, every Step box by 0.5, the rest by 1. part: min | max | step, none for the single boxes. */
+/** The - / + rule of a dialog box (TODO 371): Min / Max go by their row's Step, a Step box by 0.5 (Ups: whole, as the search wants), the rest by 1. part: min | max | step, none for the single boxes. */
 export function autoPlanRule(key, part, rowStep) {
-  if (part === 'step') return { step: 0.5, lo: 0.5 };
+  if (part === 'step') return key.startsWith('ups') ? { step: 1, lo: 1 } : { step: 0.5, lo: 0.5 };
   if (part) return { step: Number(rowStep) > 0 ? Number(rowStep) : 1, lo: key.startsWith('ups') ? 1 : 0 };
   if (key === 'stripStep') return { step: 0.5, lo: 1 };
   if (key === 'strips') return { lo: 2, hi: 4 };

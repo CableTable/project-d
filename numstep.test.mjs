@@ -26,6 +26,10 @@ test('TODO 371: the Auto plan boxes: Min / Max by the row Step, Step boxes by 0.
   assert.deepEqual(autoPlanRule('upsAcross', 'max', '2'), { step: 2, lo: 1 });
   assert.deepEqual(autoPlanRule('gapX', 'max', ''), { step: 1, lo: 0 }, 'no usable Step: 1');
   assert.deepEqual(autoPlanRule('gapX', 'step', '1'), { step: 0.5, lo: 0.5 });
+  for (const key of ['upsAcross', 'upsAlong']) {
+    assert.deepEqual(autoPlanRule(key, 'step', '1'), { step: 1, lo: 1 }, 'the search takes whole Ups only');
+    assert.equal(stepValue('1', -1, autoPlanRule(key, 'step', '1')), null);
+  }
   assert.deepEqual(autoPlanRule('stripStep'), { step: 0.5, lo: 1 });
   assert.deepEqual(autoPlanRule('strips'), { lo: 2, hi: 4 });
   assert.deepEqual(autoPlanRule('machineL'), {});

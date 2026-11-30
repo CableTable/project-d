@@ -12408,7 +12408,7 @@ try {
     assert.equal(await swap.isDisabled(), true, 'a swapped count over 200 is refused, as typed');
     await field('sheetH').fill('700');
 
-    // Auto plan: Min / Max by the row's Step, Step boxes by 0.5
+    // Auto plan: Min / Max by the row's Step, Step boxes by 0.5 (Ups: whole)
     await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('jumboW').blur();
     await t('autoplan').click();
     const dlg = t('ap-dialog'); await dlg.waitFor();
@@ -12418,6 +12418,7 @@ try {
     await ap('Increase Gap X, mm max').click(); assert.equal(await typed('gapX-max'), '17.5');
     await t('ap-gapX-max').press('ArrowDown'); assert.equal(await typed('gapX-max'), '16');
     assert.equal(await ap('Decrease Ups across min').isDisabled(), true);
+    for (const name of ['Ups across', 'Ups along']) assert.equal(await ap(`Decrease ${name} step`).isDisabled(), true, 'whole Ups: no step below 1');
     await ap('Increase Machine max L, cm').click(); assert.equal(await typed('machineL'), '1');
     await ap('Decrease Machine max L, cm').click(); assert.equal(await typed('machineL'), '0');
     assert.equal(await ap('Decrease Machine max L, cm').isDisabled(), true);
