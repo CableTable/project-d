@@ -315,4 +315,18 @@ test('TODO 364a: a jumbo side divided by 2 to 5 (or to 16), cm at 2 decimals', (
   assert.deepEqual([all[1].cm, all.at(-1).cm], [24.67, 4.63]);
 });
 
+test('TODO 376: a grid 0.004 mm over the usable area fits (typed, fitted and laid round an anchor), 0.02 mm over does not', () => {
+  // his case: 650 x 400, 2 x 3, 5 gap and 2 extra after column 1: the grid is 620.004 mm in a 620 mm area
+  const o = { sheetW: 650, sheetH: 400, gripLeft: 15, gripRight: 15, gripTop: 15, gripBottom: 15, partW: 306.502, partH: 119.85, gapX: 5, gapY: 5, rotate: '0', extraCols: [{ after: 1, mm: 2 }] };
+  const typed = stepRepeat({ ...o, fit: false, cols: 2, rows: 3 });
+  assert.ok(typed.gridW > typed.area.w, String(typed.gridW));
+  assert.deepEqual([typed.fits, typed.count], [true, 6]);
+  const fitted = stepRepeat(o);
+  assert.deepEqual([fitted.cols, fitted.rows, fitted.fits], [2, 3, true], 'Fit to sheet keeps both columns');
+  const again = stepRepeat({ ...o, at: [typed.x0, typed.y0, false] });
+  assert.deepEqual([again.cols, again.count, again.dropped], [2, 6, 0], 'no cell is dropped');
+  assert.equal(stepRepeat({ ...o, extraCols: [], gapX: 0, partW: 620.004 }).cols, 1, 'one item a hair wider than the area');
+  assert.equal(stepRepeat({ ...o, partW: 306.51, fit: false, cols: 2, rows: 3 }).fits, false);
+});
+
 console.log(n + ' tests passed');

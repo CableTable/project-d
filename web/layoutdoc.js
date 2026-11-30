@@ -26,7 +26,7 @@ import { TITLE_BLOCK, PRINT_BLOCK } from './pdf-export.js';
 import { titlePartOf, titleAuto, titleValues, withTitleValues } from './titleblock.js';
 import { colourKey, withColour, widthKey, withWidth } from './props.js';
 import { renameLayer, layerUseMap } from './objects.js';
-import { offSheet, outlinePoints, translate, r6 } from './place.js';
+import { outlinePoints, translate, r6 } from './place.js';
 
 export const LAYOUT_BLOCK = 'PD_LAYOUT';
 const CHUNK = 200;
@@ -39,6 +39,7 @@ export const DEFAULTS = Object.freeze({
   attmode: 1,
   jumboL: 0, jumboW: 0, rollW: 0,                        // the jumbo sheet (L x W) and jumbo roll (width) the print sheets are cut from, cm (0 = none)
   rollLen: 0,                                            // a typed roll length, cm: what its unused width wastes (0 = none)
+  stripCut: null,                                        // how an Auto plan row cut the jumbo into strips (printsize.js stripView), or null
 });
 export const SETTING_KEYS = Object.keys(DEFAULTS);
 
@@ -513,10 +514,10 @@ export function usesOf(list) {
   return n;
 }
 
-/** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet. */
+/** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet (`p.off`, stored by the caller). */
 export function partCountText(lay, placed) {
   const mine = placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj);
-  const off = mine.filter((p) => offSheet(lay.parts[p.partId], p, lay.s.sheetW, lay.s.sheetH)).length;
+  const off = mine.filter((p) => p.off).length;
   return `Parts: ${mine.length}` + (off ? ` · ${off} off sheet` : '');
 }
 
@@ -662,7 +663,18 @@ export function cleanSettings(s) {
     guides: cleanGuides(s.guides), guidesShow: s.guidesShow !== false, guidesLock: s.guidesLock === true,
     attmode: [0, 1, 2].includes(s.attmode) ? s.attmode : 1,
     jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0), rollLen: num(s.rollLen, 0, 0),
+    stripCut: cleanStripCut(s.stripCut),
   };
+}
+
+/** A strip cut read from a file: whole and of numbers, or none. */
+function cleanStripCut(c) {
+  const from = (v, min = 0) => Number.isFinite(v) && v >= min, whole = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_LINE;
+  const strip = (s) => !!s && [s.size, s.w, s.h].every((v) => from(v, 0.1)) && typeof s.turned === 'boolean' && from(s.ups) && [s.nL, s.nW].every(whole);
+  if (!c || !['sheet', 'roll'].includes(c.kind) || !['L', 'W'].includes(c.side) || ![c.jumboL, c.jumboW, c.rollW].every((v) => from(v))
+    || !Array.isArray(c.strips) || c.strips.length < 2 || c.strips.length > 4 || !c.strips.every(strip)) return null;
+  return { kind: c.kind, side: c.side, jumboL: c.jumboL, jumboW: c.jumboW, rollW: c.rollW,
+    strips: c.strips.map(({ size, w, h, turned, ups, nL, nW }) => ({ size, w, h, turned, ups, nL, nW })) };
 }
 
 /** The applied grids read from a file: only those a placement points to, with a part the layout has, settings cleaned, slots with numbers. */

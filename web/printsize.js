@@ -1,6 +1,6 @@
 // printsize.js — pure: the Print layout "Sheet size" box (no DOM) — printsize.test.mjs.
 // Print sheet and jumbo sizes in cm; part, gap and gripper in mm; areas in cm².
-import { extraMap } from './layout.js';
+import { extraMap, TOL } from './layout.js';
 
 /** One side of the print sheet: both grippers + ups × part + (ups − 1) × gap + the extra gaps between those ups (mm in, cm out). */
 export function needCm(ups, part, gap, grips, extra = []) {
@@ -12,10 +12,21 @@ export function needCm(ups, part, gap, grips, extra = []) {
 /** The smallest jumbo division /1../16 (/1 = the whole side) that still holds `need` cm: { n, cm } or null. cm is cut down to 0.01 so n of them always fit, but never below the need. */
 export function fitDivision(size, need) {
   for (let n = 16; n >= 1; n--) {
-    if (size / n >= need - 1e-9) return { n, cm: Math.max(need, Math.floor(size / n * 100 + 1e-6) / 100) };
+    // never above size / n: a need a hair over it still fits (TOL mm = TOL / 10 cm)
+    if (size / n >= need - TOL / 10) return { n, cm: Math.min(size / n, Math.max(need, Math.floor(size / n * 100 + 1e-6) / 100)) };
   }
   return null;
 }
+
+/** No turn fits the jumbo sheet: how far over the closer turn is, { mm, side: the print sheet's 'width' | 'height' }. */
+export function jumboOver({ jumboL, jumboW, needW, needH }) {
+  const turn = (l, w, sl, sw) => (l - jumboL >= w - jumboW ? [l - jumboL, sl] : [w - jumboW, sw]);
+  const a = turn(needW, needH, 'width', 'height'), b = turn(needH, needW, 'height', 'width'), [cm, side] = a[0] <= b[0] ? a : b;
+  return { mm: +(cm * 10).toFixed(2), side };
+}
+
+/** No turn fits across the roll: mm over for the narrower side. */
+export const rollOver = ({ rollW, needW, needH }) => +((Math.min(needW, needH) - rollW) * 10).toFixed(2);
 
 /** A roll length, rounded up to the next 0.5 cm. */
 export const roundUpHalf = (cm) => Math.ceil(cm * 2 - 1e-6) / 2;
@@ -52,8 +63,12 @@ const DRAW_SHEETS = 400, DRAW_PARTS = 20000;
  * The Jumbo view: the current print sheet (sheetW × sheetH mm) cut from the jumbo sheet or roll, in cm, 0,0 at the jumbo's top left, y down;
  * its L (a roll's length) runs along x. Counts are sheetPlans' / rollPlans' with need = the sheet itself. parts: polygons in sheet mm, y up.
  * → { L, W, nL, nW, count, step: [x, y] of one cut piece, size: [w, h] of the sheet in it, at: [[x, y]], parts, partSheets, text: [lines] }
+ * cut: the strip cut the layout holds (TODO 374), drawn instead while it still matches this jumbo and sheet; see stripView.
  */
-export function jumboView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSheet, partArea, parts = [] }) {
+export function jumboView(opts) {
+  const { kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSheet, partArea, parts = [], cut: strips } = opts;
+  const striped = strips && stripView(opts);
+  if (striped) return striped;
   const roll = kind === 'roll', w = sheetW / 10, h = sheetH / 10;
   const o = { jumboL, jumboW, rollW, needW: w, needH: h, perSheet, partArea };
   // a typed roll length ranks both turns over that length: most sheets (= most parts), then least waste (= most area cut)
@@ -77,6 +92,48 @@ export function jumboView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH
     partSheets: parts.length ? Math.floor(DRAW_PARTS / parts.length) : 0,
     text,
   };
+}
+
+/**
+ * The strip cut (cm): { kind, side: the jumbo side cut ('L' / 'W'), jumboL, jumboW, rollW, strips: [{ size (strip width), w, h (print sheet),
+ * turned (the sheet's width runs down the view), ups, nL, nW (sheets along x and y; a roll's nL is worked out from its length) }] }.
+ * → jumboView's shape plus strips and cuts ([x, y, w, h]), shapes ({ step, size, parts } per strip; at is [x, y, strip]), or null when the
+ * jumbo or the print sheet is no longer the one it was cut for. Strips of another print size are drawn without parts.
+ */
+function stripView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSheet, partArea, parts = [], cut }) {
+  const roll = kind === 'roll', near = (a, b) => Math.abs(a - b) <= 0.002, w = sheetW / 10, h = sheetH / 10;
+  const same = (s) => (near(s.w, w) && near(s.h, h)) || (near(s.w, h) && near(s.h, w));
+  if (cut.kind !== kind || !(roll ? near(cut.rollW, rollW) : near(cut.jumboL, jumboL) && near(cut.jumboW, jumboW)) || !cut.strips.some(same)) return null;
+  const foot = cut.strips.map((s) => (s.turned ? [s.h, s.w] : [s.w, s.h]));        // x, y of one sheet on the drawing
+  const given = rollLen > 0, L = !roll ? jumboL : given ? rollLen : Math.max(...foot.map((f) => f[0])), W = roll ? rollW : jumboW;
+  const across = cut.side === 'L';             // strips side by side along x
+  let off = 0;
+  const strips = [], cuts = [], shapes = [], at = [], counts = [], rates = [];
+  for (const [i, s] of cut.strips.entries()) {
+    const [x, y] = foot[i], nx = roll ? Math.floor(L / x + 1e-6) : s.nL, ny = s.nW;
+    const box = across ? [off, 0, s.size, W] : [0, off, L, s.size];
+    off += s.size;
+    if (nx * x > box[2] + 0.002 || ny * y > box[3] + 0.002 || off > (across ? L : W) + 0.002) return null;
+    strips.push(box);
+    cuts.push([box[0], box[1], nx * x, ny * y]);
+    // this tab's print on that sheet: as it is, or turned a quarter
+    const quarter = near(x, w) && near(y, h) ? false : near(x, h) && near(y, w) ? true : null;
+    shapes.push({ step: [x, y], size: [x, y], parts: quarter === null ? [] : parts.map((poly) => poly.map(([u, v]) => (quarter ? [v / 10, u / 10] : [u / 10, h - v / 10]))) });
+    for (let k = 0; k < nx * ny && at.length < DRAW_SHEETS; k++) at.push([box[0] + (k % nx) * x, box[1] + Math.floor(k / nx) * y, i]);
+    counts.push(nx * ny);
+    rates.push(ny * 100 / x);                  // a roll without a length: sheets per metre
+  }
+  const count = counts.reduce((a, n) => a + n, 0);
+  if (!count) return null;
+  const ups = (i) => (same(cut.strips[i]) ? perSheet : cut.strips[i].ups);
+  const perMetre = roll && !given, sum = (list) => list.reduce((a, v) => a + v, 0), two = (v) => Math.round(v * 100) / 100;
+  const use = perMetre ? sum(rates.map((r, i) => r / 100 * ups(i))) * partArea / W : sum(counts.map((n, i) => n * ups(i))) * partArea / (L * W);
+  // without a length the roll goes on, so only the width left over is wastage
+  const waste = perMetre ? sum(cut.strips.map((s, i) => s.size - s.nW * foot[i][1])) * L + (W - off) * L : L * W - sum(counts.map((n, i) => n * foot[i][0] * foot[i][1]));
+  const total = perMetre ? `${two(sum(rates))} sheets per m (${rates.map(two).join(' + ')})` : `${count} sheets (${counts.join(' + ')})`;
+  const text = [`${total} · Part use ${(use * 100).toFixed(1)} % · wastage ${Math.round(Math.max(0, waste))} cm²`];
+  if (perMetre) text.push('Type a roll length for the whole roll');
+  return { L, W, nL: 0, nW: 0, count, step: [0, 0], size: [0, 0], at, parts: [], strips, cuts, shapes, partSheets: parts.length ? Math.floor(DRAW_PARTS / parts.length) : 0, text };
 }
 
 /**

@@ -114,6 +114,10 @@ test('TODO 368: the point to mark on a snapped edge: on that edge, nearest the p
   near(edgePoint(parts, [p], 'x', 150, -40), 150, 100, 'end');
   near(edgePoint(parts, [p], 'y', 180, 100), 110, 180, 'end');
   assert.equal(edgePoint(parts, [p], 'x', 149, 100), null, 'no point there');
+  const q = { ...p, y: 200 };                                           // a second part on the same x edges, y 200 … 280
+  near(edgePoint(parts, [p, q], 'x', 150, 195), 150, 200, 'end');
+  near(edgePoint(parts, [p, q], 'x', 150, 185), 150, 180, 'end');
+  near(edgePoint(parts, [q, p], 'x', 150, 185), 150, 180, 'end');
 });
 
 test('TODO 346b: the line or circle under a sheet point, in sheet mm, with the placement applied', () => {

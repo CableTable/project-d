@@ -2,7 +2,7 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCm, fitDivision, roundUpHalf, sheetPlans, rollPlans, jumboView } from './web/printsize.js';
+import { needCm, fitDivision, roundUpHalf, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './web/printsize.js';
 import { planPdf } from './web/pdf-export.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -120,4 +120,20 @@ test('roll: division across, length up to 0.5 cm, unused width %, parts per shee
   close(q.unused, 100 - 9 * 11.11);
   close(q.unusedPct, 100 - 9 * 11.11);
   assert.deepEqual(rollPlans({ rollW: 20, needW: 46.8, needH: 29.108, perSheet: 16, partArea: AREA }), []);
+});
+
+test('TODO 376: a need 0.004 mm over the jumbo still fits, never as a sheet bigger than the division', () => {
+  // his case: 2 x 306.502 + 5 + 2 extra + 30 grippers = 650.004 mm on a 65 x 40 cm jumbo
+  const needW = needCm(2, 306.502, 5, [15, 15], [{ after: 1, mm: 2 }]), needH = needCm(3, 119.85, 5, [15, 15]);
+  assert.ok(needW > 65 && needW - 65 < 0.001, String(needW));
+  assert.deepEqual(fitDivision(65, needW), { n: 1, cm: 65 });
+  assert.deepEqual(sheetPlans({ jumboL: 65, jumboW: 40, needW, needH, perSheet: 6, partArea: 1 }).map((p) => [p.w, +p.h.toFixed(2), p.sheets]), [[65, 40, 1]]);
+  assert.equal(fitDivision(65, 65.002), null, '0.02 mm over is a real overflow');
+});
+
+test('TODO 376: a real overflow says by how much, for the closer turn; rolls too', () => {
+  assert.deepEqual(jumboOver({ jumboL: 65, jumboW: 40, needW: 65.03, needH: 39 }), { mm: 0.3, side: 'width' });
+  assert.deepEqual(jumboOver({ jumboL: 65, jumboW: 40, needW: 39, needH: 65.5 }), { mm: 5, side: 'height' }, 'turned is closer');
+  assert.deepEqual(jumboOver({ jumboL: 20, jumboW: 20, needW: 31, needH: 12.5 }), { mm: 110, side: 'width' });
+  assert.equal(rollOver({ rollW: 10, needW: 31, needH: 12.5 }), 25);
 });

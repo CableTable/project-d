@@ -206,8 +206,16 @@ try {
   const t =(id) => panelControl(page, page.locator(`[data-testid=${id}]`));
   const layoutTab = () => page.locator('[data-ribbon-tab=Layout]').click();
   // TODO 364a: the Size preset list is gone; a sheet size is typed in the strip on the right panel
-  const setSheet = async (w, h) => { for (const [key, v] of [['sheetW', w], ['sheetH', h]]) { const f = panelControl(page, page.locator(`[data-key=${key}]`)); await f.fill(String(v)); await f.blur(); } };
+  // TODO 369: the sheet boxes read cm; steps keep thinking in mm
+  const sheetMm = async (loc) => +(+(await loc.inputValue()) * 10).toFixed(2);
+  const setSheet = async (w, h) => { for (const [key, v] of [['sheetW', w], ['sheetH', h]]) { const f = panelControl(page, page.locator(`[data-key=${key}]`)); await f.fill(String(v / 10)); await f.blur(); } };
   const partTab = () => page.locator('[data-ribbon-tab=Part]').click();
+  // for a read that can run ahead of the repaint: poll until it equals `want` (5 s), then assert it
+  const becomes = async (read, want, msg) => {
+    let got = await read();
+    for (const end = Date.now() + 5000; JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end; got = await read()) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(got, want, msg);
+  };
   // Display toggles moved from the right panel to View in TODO 110b.
   const ribbonToggle = (name) => {
     const button = async () => { await page.locator('[data-ribbon-tab=View]').click(); return page.locator('.ribbon-body').getByRole('button', { name, exact: true }); };
@@ -219,6 +227,8 @@ try {
   const cmdLine = () => { const i = t('cmd-input'), open = async () => { if (!(await i.isVisible())) { await t('cmd-echo').click(); await i.waitFor({ state: 'visible' }); } }; return { fill: async (v) => { await open(); await i.fill(v); }, press: async (k) => { await open(); await i.press(k); }, inputValue: () => i.inputValue(), focus: open }; };
   const typeCmd = async (text) => { await cmdLine().fill(text); await cmdLine().press('Enter'); };
   const readout = async () => ({ count:Number(await t('count').textContent()), grid: await t('grid').textContent() });
+  // TODO 373a: no menu or key opens the old Auto-nest dialog (they open Auto plan); its steps open it by the app's own function
+  const openOldNest = () => page.evaluate(() => import('./app.js').then((m) => m.openNestDialog()));
 
   const shotDir = shard ? join(shotRoot, `shard-${shard.index}-of-${shard.count}`) : shotRoot;
   if (shard || process.argv.includes('--shots')) process.env.SHOTS_DIR = shotDir; // Older screenshot steps read the environment directly.
@@ -1708,7 +1718,7 @@ try {
       await q('ptab-drawing').click();
       await p.locator('[data-tool=select]').click();
       const atPoint = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
       const start = async (a, b, shift = false) => {
@@ -1838,7 +1848,7 @@ try {
       await waitTab(p, 'look-155.dxf');
       await p.locator('[data-tool=select]').click();
       const atPoint = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
       const at = async (x, y, steps = 3) => { const pt = await atPoint(x, y); await p.mouse.move(pt.x, pt.y, { steps }); return pt; };
@@ -1942,7 +1952,7 @@ try {
       await q('picker').setInputFiles({ name: 'look-157.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
       await waitTab(p, 'look-157.dxf');
       await p.locator('[data-tool=select]').click();
-      const sheet = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+      const sheet = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
       await p.mouse.click(sheet.x + 40 * sheet.width / w, sheet.y + (h - 20) * sheet.width / w);
       await p.locator('[data-testid=grip]').first().waitFor({ state: 'visible' });
       const bg = (sel) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -2076,7 +2086,7 @@ try {
       await p.locator('.or.layer[data-layer=Hidden] [data-act=vis]').click();
       await q('ptab-drawing').click(); await p.locator('[data-tool=select]').click();
       const point = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), h = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
       const pick = async (x = 150, y = 100, shift = false) => {
@@ -3575,7 +3585,7 @@ try {
       await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
       assert.equal(await q('ptab-step').isDisabled(), false);
       assert.ok((await q('size-strip').boundingBox()).y < (await p.locator('.panel-top').boundingBox()).y);
-      assert.deepEqual(await titles(), ['Properties', 'Parts on this layout', 'Extra gaps']);
+      assert.deepEqual(await titles(), ['Properties', 'Parts on this layout']);
       for (const id of ['ptab-objects', 'panel-library', 'ptab-step', 'ptab-drawing']) {
         await q(id).click(); await fit(290); await fit(220);
         assert.equal(await p.locator('.panel-title').textContent(), await q(id).textContent());
@@ -3748,8 +3758,8 @@ try {
     };
     const expected = {
       Drawing: { drawing: ['Properties', 'Select', 'Guides', 'Drawing scale', 'Outlines in this drawing', 'Tiny gaps', 'Duplicates'], objects: [], library: ['Parts'], step: null },
-      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout', 'Extra gaps'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Sheet size'] },
-      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Sheet size'] },
+      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
+      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
       Compare: { drawing: ['Properties', 'Select', 'Guides', 'Compare', 'Differences'], objects: [], library: ['Parts'], step: null },
     };
     const audit = async (kind) => {
@@ -3876,8 +3886,8 @@ try {
       lay.placed.push({ partId: 'p', x: 84, y: 151.5, rot: 0 });
       await q('picker').setInputFiles({ name: 'R19-layout.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(lay))) });
       await tab('Part').waitFor(); assert.equal(await tab('Part').getAttribute('aria-selected'), 'true');
-      await tab('Layout').click(); await p.locator('[data-key=sheetW]').fill('420'); await p.locator('[data-key=sheetH]').fill('297');
-      assert.deepEqual(await p.locator('[data-key=sheetW], [data-key=sheetH]').evaluateAll((els) => els.map((e) => e.value)), ['420', '297']);
+      await tab('Layout').click(); await p.locator('[data-key=sheetW]').fill('42'); await p.locator('[data-key=sheetH]').fill('29.7');
+      assert.deepEqual(await p.locator('[data-key=sheetW], [data-key=sheetH]').evaluateAll((els) => els.map((e) => e.value)), ['42', '29.7']);
       assert.equal(await rb.locator('[data-key=sheetW], [data-key=sheetH], [data-key^=grip]').count(), 0, 'TODO 364a: no sizes or grippers on the ribbon');
       assert.equal(await rb.getByRole('button', { name: 'Step and repeat', exact: true }).count(), 0);
       await rb.getByLabel('Guide position in mm').fill('abc');
@@ -4151,7 +4161,7 @@ try {
     const balloon = async () => {
       await p.locator('[data-tool=balloon]').click();
       const b = await p.locator('rect.sheet').boundingBox();
-      const sc = b.width / Number(await p.locator('[data-key=sheetW]').inputValue());
+      const sc = b.width / await sheetMm(p.locator('[data-key=sheetW]'));
       await p.mouse.click(b.x + 60 * sc, b.y + b.height - 60 * sc);
       await p.mouse.click(b.x + 90 * sc, b.y + b.height - 90 * sc);
       await p.locator('[data-tool=select]').click();
@@ -5029,20 +5039,20 @@ try {
     const w0 = await f('sheetW').inputValue(), h0 = await f('sheetH').inputValue();
     await layoutTab(); await f('sheetW').fill('1e308'); await f('sheetW').blur();
     assert.equal(await f('sheetW').inputValue(), w0);
-    assert.match(await t('cmd-prompt').textContent(), /Width can be 100000 mm at most/);
-    await layoutTab(); await f('sheetH').fill('100001'); await f('sheetH').blur();
+    assert.match(await t('cmd-prompt').textContent(), /Width can be 10000 cm at most/);
+    await layoutTab(); await f('sheetH').fill('10000.1'); await f('sheetH').blur();
     assert.equal(await f('sheetH').inputValue(), h0);
     const top0 = await grip('Top').inputValue();
-    await layoutTab(); await grip('Top').fill(String(Number(h0) + 1)); await grip('Top').blur();
+    await layoutTab(); await grip('Top').fill(String(Number(h0) * 10 + 1)); await grip('Top').blur();
     assert.equal(await grip('Top').inputValue(), top0);
     assert.match(await t('cmd-prompt').textContent(), /Top can be \d+ mm at most/);
     await layoutTab(); await grip('Left').fill('10'); await layoutTab(); await grip('Right').fill('10');
-    await layoutTab(); await f('sheetW').fill('15'); await f('sheetW').blur();
+    await layoutTab(); await f('sheetW').fill('1.5'); await f('sheetW').blur();
     assert.equal(await f('sheetW').inputValue(), w0, 'narrower than Left + Right: refused');
-    assert.match(await t('cmd-prompt').textContent(), /Width must be 20 mm or more/);
+    assert.match(await t('cmd-prompt').textContent(), /Width must be 2 cm or more/);
     await layoutTab(); await grip('Left').fill('0'); await layoutTab(); await grip('Right').fill('0');
-    await layoutTab(); await f('sheetW').fill('2000'); await f('sheetW').blur();
-    assert.equal(await f('sheetW').inputValue(), '2000', 'a sane side is kept');
+    await layoutTab(); await f('sheetW').fill('200'); await f('sheetW').blur();
+    assert.equal(await f('sheetW').inputValue(), '200', 'a sane side is kept');
     await layoutTab(); await f('sheetW').fill(w0); await f('sheetW').blur();
     assert.equal(await page.locator('svg [d*="e+"]').count(), 0, 'no 1e+… in a path');
   }, { needs: ['a DXF opens on a drawing tab (no sheet); Add to layout makes a layout tab and the part fills Step and repeat'] });
@@ -5057,8 +5067,8 @@ try {
       assert.match(await t('cmd-prompt').textContent(), new RegExp(`${label} can be 100000 mm at most`));
     }
     await layoutTab(); await grip('Left').fill('5.2'); await layoutTab(); await grip('Right').fill('5.2');
-    await layoutTab(); await f('sheetW').fill('10.4'); await f('sheetW').blur();
-    assert.equal(await f('sheetW').inputValue(), '11', '10.4 rounds up: 10 would be narrower than the grippers (10.4)');
+    await layoutTab(); await f('sheetW').fill('1.04'); await f('sheetW').blur();
+    assert.equal(await f('sheetW').inputValue(), '1.1', '10.4 mm rounds up: 10 would be narrower than the grippers (10.4)');
     await layoutTab(); await grip('Left').fill('0'); await layoutTab(); await grip('Right').fill('0');
     await layoutTab(); await f('sheetW').fill(w0); await f('sheetW').blur();
     assert.equal(await f('sheetW').inputValue(), w0);
@@ -5066,7 +5076,7 @@ try {
 
   await step('preset, gripper sides and top-left align: the count and the first position follow', async () => {
     await setSheet(420, 297);
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
     assert.equal((await readout()).count, stepRepeat({ ...base, gripBottom: 0, sheetW: 420, sheetH: 297 }).count);
     await setSheet(1000, 700);
     await layoutTab(); await grip('Top').fill('30'); await layoutTab(); await grip('Bottom').fill('0');
@@ -5107,25 +5117,25 @@ try {
     // TODO 364a: the strip holds the sheet size; the grippers are on the Print layout tab, next to the gaps
     assert.deepEqual(await page.locator('.size-strip input').evaluateAll((l) => l.map((i) => i.dataset.key)), ['sheetW', 'sheetH']);
     assert.deepEqual(await page.locator('[data-testid=step-panel] [data-testid=grippers] input').evaluateAll((l) => l.map((i) => i.dataset.key)), ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']);
-    assert.equal(await f('sheetW').inputValue(), '1000');
-    await f('sheetW').fill('900');
+    assert.equal(await f('sheetW').inputValue(), '100');
+    await f('sheetW').fill('90');
     assert.equal(await page.locator('rect.sheet').evaluate((r) => +r.getAttribute('width')), 900);
     await f('gripLeft').fill('12');
     assert.equal(await page.locator('.grip-band[data-edge=left]').count(), 1, 'the left gripper is drawn');
-    await f('sheetH').fill('650'); await f('gripTop').fill('7');
+    await f('sheetH').fill('65'); await f('gripTop').fill('7');
     // a gripper sum over the sheet is refused
     await f('gripTop').fill('700'); await f('gripTop').blur();
     assert.match(await prompt(), /Top can be \d+ mm at most/);
     assert.equal(await f('gripTop').inputValue(), '7', 'the field reverts');
-    await f('sheetW').fill('10'); await f('sheetW').blur();
-    assert.match(await prompt(), /Width must be \d+ mm or more/);
-    assert.equal(await f('sheetW').inputValue(), '900');
+    await f('sheetW').fill('1'); await f('sheetW').blur();
+    assert.match(await prompt(), /Width must be [\d.]+ cm or more/);
+    assert.equal(await f('sheetW').inputValue(), '90');
     // Undo puts back the typed sizes
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
     await undo();
     assert.equal(await f('gripTop').inputValue(), '0');
     for (let i = 0; i < 3; i++) await undo();
-    assert.deepEqual(await values(), ['1000', '0', '700']);
+    assert.deepEqual(await values(), ['100', '0', '70']);
     // light and dark shots; at 900 x 700 and 1024 x 700 the strip fits in the panel and the panel in the window
     for (const [name, size, theme] of [['light', [900, 700], 'light'], ['dark', [900, 700], 'dark'], ['1024', [1024, 700], 'light']]) {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
@@ -5252,9 +5262,9 @@ try {
     assert.equal(await line.getAttribute('aria-disabled'), null);
     assert.equal(await page.locator('nav.rail button.off').count(), 0, 'nothing is greyed');
     await line.click();
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 1, 'it opens the Auto-nest dialog');
+    assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 1, 'it opens the Auto plan dialog');
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 0);
+    assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 0);
     assert.ok(!(await line.getAttribute('class')).split(' ').includes('on'), 'it does not become the tool');
     for (const id of ['select', 'dimension', 'measure', 'step', 'pan']) assert.equal(await page.locator('[data-tool=' + id + ']').getAttribute('aria-disabled'), null, id + ' is built');
     await page.locator('[data-tool=select]').click();
@@ -7159,7 +7169,7 @@ try {
   // ---- editing: select an object or its connected outline, Keep only, size, Set length, undo, Save, Apply (fixtures/outline.dxf: a 100 × 60 plate)
   const sheetPx = async () => {
     const b = await page.locator('rect.sheet').boundingBox();
-    const w = Number(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue()), hh = Number(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue());
+    const w = await sheetMm(panelControl(page, page.locator('[data-key=sheetW]'))), hh = await sheetMm(panelControl(page, page.locator('[data-key=sheetH]')));
     return { b, sc: b.width / w, h: hh };
   };
   /** The client position of a drawing point (mm from the sheet's bottom-left, y up). */
@@ -7209,7 +7219,7 @@ try {
       await waitTab(p, 'select-155c.dxf');
       await p.locator('[data-tool=select]').click();
       const point = async (x, y) => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), hh = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), hh = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (hh - y) * b.width / w };
       };
       const pick = async (x, y, key) => {
@@ -7282,7 +7292,7 @@ try {
       await waitTab(p, '155c-fixes.dxf');
       await p.locator('[data-tool=select]').click();
       const pick = async (x, y, button = 'left') => {
-        const b = await p.locator('rect.sheet').boundingBox(), w = Number(await panelControl(p, p.locator('[data-key=sheetW]')).inputValue()), hh = Number(await panelControl(p, p.locator('[data-key=sheetH]')).inputValue());
+        const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), hh = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         await p.mouse.click(b.x + x * b.width / w, b.y + (hh - y) * b.width / w, { button });
       };
       const count = (n) => p.waitForFunction((n) => document.querySelector('[data-testid=sel-count]').textContent.trim() === `${n} selected`, n);
@@ -7724,33 +7734,35 @@ try {
         await shows('[data-testid=jumbo-error]', why);
       }
       await q('jumbo-skip').click();
-      assert.deepEqual([await layouts(), await key('sheetW').inputValue(), await key('sheetH').inputValue()], [1, '1000', '700'], 'Skip: a plain sheet');
+      assert.deepEqual([await layouts(), await key('sheetW').inputValue(), await key('sheetH').inputValue()], [1, '100', '70'], 'Skip: a plain sheet');
       await q('ptab-step').click();
       assert.equal(await q('ptab-step').getAttribute('aria-label'), 'Print layout');
       assert.deepEqual(await jumbo(), ['0', '0', '0']);
-      assert.equal(await q('divisions').isVisible(), false);
+      assert.equal(await q('divisions').evaluate((e) => e.parentElement.hidden), true, 'no jumbo: the divisions box is hidden, not just folded away');
 
-      // roll, from the File menu
-      await menu('File'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click(); await q('ptab-step').click();
+      // roll, from the File menu (Create opens Auto plan, TODO 370: skipped here)
+      const skipPlan = async () => { await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' }); };
+      await menu('File'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click(); await skipPlan(); await q('ptab-step').click();
       assert.deepEqual(await jumbo(), ['0', '0', '74']);
       assert.deepEqual(await table(), ['cm Roll W', '/2 37.00', '/3 24.67', '/4 18.50', '/5 14.80']);
       await q('divisions-more').click();
+      await q('divisions').locator('tr').nth(15).waitFor({ state: 'attached' });
       const all = await table();
       assert.deepEqual([all.length, all.at(-1)], [16, '/16 4.63']);
       await q('divisions-more').click();
-      assert.equal((await table()).length, 5);
+      await becomes(async () => (await table()).length, 5);
 
       // sheet, from the typed command, Enter creates
       await q('cmd-echo').click(); await q('cmd-input').fill('newlayout'); await q('cmd-input').press('Enter');
       assert.equal(await q('jumbo-l').evaluate((e) => e === document.activeElement), true, 'typed command: the L field has the focus');
       await p.keyboard.type('123'); await q('jumbo-w').fill('42'); await p.keyboard.press('Enter');
-      await q('ptab-step').click();
+      await skipPlan(); await q('ptab-step').click();
       assert.deepEqual(await jumbo(), ['123', '42', '0']);
       assert.deepEqual((await table()).slice(0, 2), ['cm Sheet L Sheet W', '/2 61.50 21.00']);
 
       // both, from the Layout menu; edit in the panel, Undo
       await menu('Layout'); await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-roll').fill('74'); await q('jumbo-ok').click();
-      await q('ptab-step').click();
+      await skipPlan(); await q('ptab-step').click();
       assert.deepEqual((await table()).slice(0, 2), ['cm Sheet L Sheet W Roll W', '/2 61.50 21.00 37.00']);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
@@ -7758,7 +7770,7 @@ try {
       }
       await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
       await key('rollW').fill('80');
-      assert.equal((await table())[1], '/2 61.50 21.00 40.00');
+      await becomes(async () => (await table())[1], '/2 61.50 21.00 40.00');
       await key('rollW').fill('-1'); await key('rollW').blur();
       await shows('[data-key=rollW]', '80', 'value');                        // a refused size reverts
       await p.waitForFunction(() => /Roll width must be 0 cm or more/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
@@ -7792,11 +7804,100 @@ try {
       await q('picker').setInputFiles({ name: 'old-364a.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(old))) });
       await waitTab(p, 'old-364a.dxf'); await q('ptab-step').click();
       assert.deepEqual([await q('jumbo-dialog').count(), ...await jumbo()], [0, '0', '0', '0']);
-      assert.equal(await q('divisions').isVisible(), false);
+      assert.equal(await q('divisions').evaluate((e) => e.parentElement.hidden), true, 'no jumbo: the divisions box is hidden, not just folded away');
 
       // cancelled from the Start screen: still on Start
       await q('start-tab').click(); await q('start-layout').click(); await q('jumbo-cancel').click();
       assert.deepEqual([await q('jumbo-dialog').count(), await q('start-screen').isVisible()], [0, true]);
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 370: New layout opens Auto plan after the jumbo sizes; a row applies; Skip on both keeps an empty layout with no undo step', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const says = (id, re) => p.waitForFunction(([x, s]) => new RegExp(s).test(document.querySelector(`[data-testid=${x}]`)?.textContent ?? ''), [id, re.source], { timeout: 10000 });
+      // layout tabs and no Auto plan open; then the Edit menu's Undo: is there a step to take back
+      const now = async (tabs, undoable) => {
+        await p.waitForFunction((n) => document.querySelectorAll('.tabs .dtab[data-kind=layout]').length === n && !document.querySelector('[data-testid=ap-dialog]'), tabs, { timeout: 10000 });
+        await p.locator('[data-menu=Edit]').click();
+        assert.equal(await p.getByRole('menuitem', { name: 'Undo', exact: true }).isEnabled(), undoable, 'an undo step');
+        await p.keyboard.press('Escape');
+      };
+      const create = async () => { await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-ok').click(); await q('ap-dialog').waitFor(); };
+      const hint = /New layout: set the sheet/;
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+
+      // Skip on the sizes: an empty layout, no Auto plan
+      await q('new-layout').click(); await q('jumbo-skip').click();
+      await says('cmd-prompt', hint); await now(1, false);
+
+      // empty library: Create opens Auto plan, its Close reads Skip; Skip, × and Escape keep the layout
+      for (const [i, leave] of [() => q('ap-close').click(), () => q('ap-dialog').getByRole('button', { name: 'Close', exact: true }).first().click(), () => p.keyboard.press('Escape')].entries()) {
+        await q('new-layout').click(); await create();
+        await says('ap-warn', /^Add parts in the Parts library, then tick one to plan\.$/);
+        await says('ap-close', /^Skip$/);
+        await leave(); await q('ap-dialog').waitFor({ state: 'detached' });
+        await says('cmd-prompt', hint); await now(i + 2, false);
+      }
+      await q('ptab-step').click();
+      await p.waitForFunction(() => document.querySelector('[data-key=jumboL]').value === '123' && document.querySelector('[data-key=jumboW]').value === '42');
+
+      // a saved layout opens without it (and puts its parts in the library)
+      const made = newLayout('Seed 370');
+      for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40]]) {
+        const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+        made.parts[id] = makePart(id, name, doc, 1);
+      }
+      made.s.gridPart = 'a';
+      made.placed = [{ partId: 'b', x: 0, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+      await q('picker').setInputFiles({ name: 'seed-370.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(p, 'seed-370.dxf'); await now(5, false);
+
+      // Create: Auto plan on the new layout, nothing ticked; a row click applies, one Undo
+      await q('new-layout').click(); await create();
+      await says('ap-warn', /^Tick a part to plan\.$/);
+      await says('ap-close', /^Skip$/);
+      await p.waitForFunction(() => { const l = [...document.querySelectorAll('[data-testid=ap-list] input')]; return l.length === 2 && !l.some((e) => e.checked); });
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await p.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await p.waitForTimeout(200);
+        await p.screenshot({ path: `${shotDir}/todo370-${name}.png` });
+      }
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await p.evaluate(() => { delete document.documentElement.dataset.theme; });
+      await q('ap-list').locator('.nrow', { hasText: 'Plan A' }).locator('input').check();
+      await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+      await q('ap-table').locator('tbody tr[data-kind=sheet]').first().locator('td').nth(5).click();
+      await q('ap-dialog').waitFor({ state: 'detached' });
+      await says('cmd-prompt', /Auto plan: sheet /);
+      await p.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 0);
+      await now(6, true);
+      await p.locator('[data-menu=Edit]').click(); await p.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+      await p.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '0');
+
+      // opened from the panel it is the usual dialog: Close, no New layout hint
+      await q('nest').click(); await q('ap-dialog').waitFor();
+      await says('ap-close', /^Close$/);
+      await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' });
+      await p.waitForFunction(() => !/New layout: set the sheet/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+
+      // the other entries: File menu, Layout menu, typed command (Enter creates), Start screen
+      for (const enter of [
+        async () => { await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'New layout', exact: true }).click(); },
+        async () => { await p.locator('[data-menu=Layout]').click(); await p.getByRole('menuitem', { name: 'New layout', exact: true }).click(); },
+        async () => { await q('cmd-echo').click(); await q('cmd-input').fill('newlayout'); await q('cmd-input').press('Enter'); },
+        async () => { await q('start-tab').click(); await q('start-layout').click(); },
+      ]) {
+        await enter(); await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-w').press('Enter');
+        await q('ap-dialog').waitFor(); await says('ap-close', /^Skip$/);
+        await p.keyboard.press('Escape'); await q('ap-dialog').waitFor({ state: 'detached' });
+      }
+      await q('start-screen').waitFor({ state: 'hidden' }); await now(10, false);
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
   });
@@ -7815,18 +7916,18 @@ try {
     assert.match(await t('step-hint').textContent(), /Add a part from the Parts library, or paste one: it is repeated over the sheet/);
     assert.equal(await t('step-foot').evaluate((e) => e.classList.contains('idle')), true, 'no grid part: only the hint');
     await setSheet(420, 297);                                                                       // this layout's own sheet
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
     await menuItem('File', 'New layout');
     assert.match((await tabNames()).at(-1), /^Layout 2$/);
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '1000', 'the new layout has its own sheet');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '100', 'the new layout has its own sheet');
     await layoutTab(); await grip('Top').fill('12');
     await page.locator('.tabs .dtab', { hasText: /^Layout 1/ }).click();
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '420');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
     assert.equal(await grip('Top').inputValue(), '0');
-    assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '297');
+    assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '29.7');
     assert.equal(await page.locator('rect.sheet').getAttribute('width'), '420');
     await page.locator('.tabs .dtab', { hasText: /^Layout 2/ }).click();
-    assert.equal(await grip('Top').inputValue(), '12'); assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '700');
+    assert.equal(await grip('Top').inputValue(), '12'); assert.equal(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue(), '70');
     assert.equal(await page.locator('rect.sheet').getAttribute('width'), '1000');
     assert.match(await t('cmd-prompt').textContent(), /./);
     await closeTabs(/^Layout \d/);
@@ -9470,7 +9571,7 @@ try {
       await p.screenshot({ path: shotDir + '/358c1-layout-pages-1024.png' });
       await p.setViewportSize({ width: 1440, height: 900 });
       // a layout object across the whole sheet reaches both pages; its layer hidden: it is left out (the layout branch passes the hidden layers)
-      const [W, H] = [await p.locator('[data-key=sheetW]').inputValue(), await p.locator('[data-key=sheetH]').inputValue()];
+      const [W, H] = [await sheetMm(p.locator('[data-key=sheetW]')), await sheetMm(p.locator('[data-key=sheetH]'))];
       await p.locator('[data-tool=line]').click();
       await typeCmd('0,0'); await typeCmd(W + ',' + H); await p.keyboard.press('Escape');
       await p.locator('[data-tool=select]').click();
@@ -10390,7 +10491,7 @@ try {
     await rows.fill('40');
     assert.equal(await t('count').textContent(), '120');
     assert.equal(await t('fit-note').isVisible(), true);
-    assert.match(await t('fit-note').textContent(), /^Does not fit: the grid is 310 × 2\d\d\d mm, the usable area 1000 × 700 mm\.$/);
+    assert.match(await t('fit-note').textContent(), /^Does not fit: [12]\d\d\d(\.\d+)? mm too tall\.$/);
     assert.match(await t('cmd-prompt').textContent(), /Does not fit the usable area/);
     await rows.fill('2');
     // rotate and an extra gap keep working
@@ -10456,7 +10557,7 @@ try {
     assert.ok(!(await tabs()).some((x) => x.includes('•')), 'just opened: no dot');
     await t('ptab-drawing').click();
     const val = (k) => panelControl(page, page.locator(`[data-key=${k}]`)).inputValue();
-    assert.deepEqual(await Promise.all(['sheetW','sheetH', 'gripTop', 'gripRight', 'gripBottom', 'gripLeft', 'gapX', 'gapY', 'rows', 'cols'].map(val)), ['420', '297', '12', '0', '0', '8', '7', '9', '2', '2']);
+    assert.deepEqual(await Promise.all(['sheetW','sheetH', 'gripTop', 'gripRight', 'gripBottom', 'gripLeft', 'gapX', 'gapY', 'rows', 'cols'].map(val)), ['42', '29.7', '12', '0', '0', '8', '7', '9', '2', '2']);
     assert.equal(await t('rotate').inputValue(), '90'); assert.equal(await t('align').inputValue(), 'topleft');
     assert.equal(await panelControl(page, page.locator('[data-key=crop]')).isChecked(), false); assert.equal(await panelControl(page, page.locator('[data-key=reg]')).isChecked(), true);
     assert.equal(await t('fit-switch').isChecked(), false);
@@ -10754,7 +10855,7 @@ try {
   await step('invalid numbers (text, negative, 0 rows) get a message naming the allowed range, a red mark on the field, and the old value back', async () => {
     if (only) await pdfLayout();
     const cases = [['rows', '0', /Rows must be 1 or more \(up to 200\)/], ['rows', 'abc', /Rows must be 1 or more/], ['gapX', 'abc', /Gap X must be a number in mm: 0 to 100000/], ['gapY', '-4', /Gap Y must be 0 mm or more/],
-      ['sheetW', 'abc', /Width must be a number in mm: \d+ to 100000/], ['sheetH', '0', /Height must be \d+ mm or more/], ['gripLeft', '-5', /Left must be 0 mm or more/]];
+      ['sheetW', 'abc', /Width must be a number in cm: [\d.]+ to 10000/], ['sheetH', '0', /Height must be [\d.]+ cm or more/],['gripLeft', '-5', /Left must be 0 mm or more/]];
     const key = (k) => panelControl(page, page.locator(`[data-key=${k}]`)).first();
     await t('fit-switch').uncheck();
     for (const [k, v, re] of cases) {
@@ -11098,7 +11199,7 @@ try {
     assert.equal(await t('nudge-step').count(), 1);
     await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click(); await t('ptab-drawing').click();
     await page.locator('[data-group=parts] .part-hit').first().click({ force: true });       // TODO 364b1: the first part is the grid; the bar shows the step for a selected copy
-    assert.equal(await t('nudge-step').inputValue(), '2.5', 'remembered after a reload');
+    await becomes(() => t('nudge-step').inputValue(), '2.5', 'remembered after a reload');
     await partTab(); await t('nudge-step').fill('1'); await t('nudge-step').press('Enter');
   });
 
@@ -11496,7 +11597,7 @@ try {
     await gap('r1');
     assert.equal(await field('r1').evaluate((i) => i === document.activeElement), true, 'its field has the focus');
     await page.keyboard.type('10');
-    assert.deepEqual(await ys(), [0, 75, 140], 'the rows after row 1 moved 10 mm');
+    await becomes(ys, [0, 75, 140], 'the rows after row 1 moved 10 mm');
     assert.equal(await nParts(), 7);
     await key('Control+z'); assert.deepEqual(await ys(), [0, 65, 130], 'typing 10 is one undo step');
     await key('Control+y'); assert.deepEqual(await ys(), [0, 75, 140]);
@@ -11517,7 +11618,7 @@ try {
     await copy();
     await gap('c1');
     await page.keyboard.type('10');
-    assert.deepEqual(await xs(), [0, 115], 'the column after column 1 moved 10 mm');
+    await becomes(xs, [0, 115], 'the column after column 1 moved 10 mm');
     assert.deepEqual(await ys(), [0, 65, 130]);
     // two applied grids, nothing selected: the command line asks for a copy, and nothing changes
     // (no Apply, one live grid part per layout: the second grid comes from a file, the first already applied with its gap after column 1)
@@ -11539,12 +11640,128 @@ try {
     await copy();
     assert.deepEqual(await page.locator('[data-gap]').evaluateAll((g) => g.map((e) => e.dataset.gap)), ['r1', 'r2', 'c1']);
     await gap('r2'); await page.keyboard.type('10');
-    assert.deepEqual((await ys()).filter((y) => y === 140), [140], 'its third row moved 10 mm');
-    assert.deepEqual(await page.locator('[data-gap-row] .lbl:first-child').allTextContents(), ['After row 2: +', 'After column 1: +']);
-    // with a copy selected the list cannot be typed in: its panel is hidden (282b1)
+    await becomes(async () => (await ys()).filter((y) => y === 140), [140], 'its third row moved 10 mm');
+    await becomes(() => page.locator('[data-gap-row] .lbl:first-child').allTextContents(), ['After row 2: +', 'After column 1: +']);
+    // with a copy selected: not in Properties; it stays on the Print layout tab (TODO 375)
     await copy();
     await t('ptab-drawing').click();
     assert.equal(await t('gap-panel').isVisible(), false);
+    await t('ptab-step').click();
+    assert.equal(await t('gap-panel').isVisible(), true);
+    await closeTabs(/./);
+  });
+
+  await step('TODO lowD1: an applied grid gap strip wider than its gap yields to the part under the cursor (press selects, drag moves); the empty gap still picks it', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Gap under part'), small = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0));
+    made.parts.grid = makePart('grid', 'Grid part', small, 1);
+    Object.assign(made.s, { sheetW: 2000, sheetH: 1400, gridPart: 'grid', rows: 3, cols: 2, fit: false, align: 'topleft', gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0 });
+    await t('picker').setInputFiles({ name: 'gap-under.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(bakedFile(made)))) });
+    await waitTab(page, 'gap-under.dxf');
+    await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
+    const escape = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape'); };
+    await escape();
+    // the top left copy on screen, and the gap under it (sheet 2000 x 1400: the 5 mm gap is a few px, the strip 10 px)
+    const top = () => page.evaluate(() => {
+      const all = [...document.querySelectorAll('[data-group=parts] .part-hit')].map((p) => p.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left);
+      const a = all[0], under = all.find((b) => b.left === a.left && b.top > a.top);
+      return { x: (a.left + a.right) / 2, y: a.top, bottom: a.bottom, gap: under.top - a.bottom };
+    });
+    const at = await top(), sel = () => page.locator('.sel-box').count();
+    assert.ok(at.gap > 1 && at.gap < 6, 'the strip is wider than the gap: ' + at.gap);
+    await page.mouse.click(at.x, at.bottom - 2);
+    await becomes(async () => (await sel()) > 0, true, 'a press 2 px inside the copy selects it');
+    await becomes(() => page.locator('.gap-sel').count(), 0, 'and picks no gap');
+    await escape(); await becomes(sel, 0);
+    await page.mouse.move(at.x, at.bottom - 2); await page.mouse.down(); await page.mouse.move(at.x + 150, at.bottom + 148, { steps: 8 }); await page.mouse.up();
+    await becomes(async () => (await top()).y !== at.y || (await top()).x !== at.x, true, 'a drag from there moves the copy');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await becomes(async () => (await top()).y, at.y);
+    await escape(); await becomes(sel, 0);
+    await page.mouse.click(at.x, at.bottom + at.gap / 2);
+    await becomes(() => page.locator('.gap-sel').count(), 1, 'a click in the empty gap picks it');
+    await becomes(() => page.locator('[data-gap-row=r1] input').evaluate((i) => i === document.activeElement), true, 'its field has the focus');
+    await becomes(sel, 0);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 375: a click on a gap opens the Print layout tab at Extra gaps with the new row focused; Properties has none; the selected part stays selected; light, dark, 1024 px', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Gap tab'), small = newDoc(4), other = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0)); addEntities(other, roundRect(0, 0, 50, 50, 0));
+    made.parts.grid = makePart('grid', 'Grid part', small, 1); made.parts.other = makePart('other', 'Other part', other, 1);
+    made.placed.push({ partId: 'other', x: 900, y: 20, rot: 0 });
+    Object.assign(made.s, { sheetW: 1000, sheetH: 700, gridPart: 'grid', rows: 4, cols: 2, fit: true, align: 'topleft', gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0 });
+    await t('picker').setInputFiles({ name: 'gap-tab.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'gap-tab.dxf');
+    await page.locator('[data-tool=select]').click(); await t('ptab-drawing').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape');
+    const gap = () => page.locator('[data-gap=r1]').click({ force: true, position: { x: 30, y: 5 } });
+    const field = page.locator('[data-gap-row=r1] input');
+    // focused, and not under the sticky foot
+    const onTop = () => field.evaluate((i) => { const r = i.getBoundingClientRect(); return i === document.activeElement && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === i; });
+    assert.equal(await page.locator('[data-docker=drawing] [data-testid=gap-panel]').count(), 0, 'Properties has no Extra gaps');
+    const n = await nParts();
+    await page.locator(`[data-group=parts] [data-i="${n - 1}"] .part-hit`).click({ force: true });       // the loose part, after the grid's copies
+    await becomes(() => t('pp-name').textContent(), 'Other part');
+    await gap();
+    assert.equal(await t('ptab-step').getAttribute('aria-selected'), 'true');
+    assert.equal(await onTop(), true, 'the new row is focused and in view');
+    assert.equal(await page.locator('.sel-box').count() > 0, true, 'the part stays selected');
+    await page.keyboard.type('200');
+    assert.ok(await nParts() < n, 'rows were dropped');
+    assert.equal(await t('pp-name').textContent(), 'Other part', 'still the same part selected');
+    assert.equal(await page.locator('.sel-box').count() > 0, true);
+    await shotBoth('375-gap-print-layout');
+    // a grid copy whose row the gap drops: nothing else gets selected in its place
+    await field.fill(''); await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape');
+    await page.locator(`[data-group=parts] [data-i="${n - 2}"] .part-hit`).click({ force: true });       // the grid's last copy
+    await becomes(() => t('pp-name').textContent(), 'Grid part');
+    await gap(); await page.keyboard.type('200');
+    assert.equal(await page.locator('.sel-box').count(), 0, 'the dropped copy leaves no selection behind');
+    // a folded section, a folded panel and a hidden panel open for it
+    await t('gap-panel').locator('.section-toggle').click(); await t('ptab-drawing').click();
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await gap();
+    assert.equal(await onTop(), true, 'folded section, 1024 px');
+    await page.screenshot({ path: `${shotDir}/s12-375-gap-print-layout-1024.png` });
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(200);
+    await t('panel-fold').click(); await gap(); assert.equal(await onTop(), true, 'folded panel');
+    await t('panel-hide').click(); await gap(); assert.equal(await onTop(), true, 'hidden panel');
+    await closeTabs(/./);
+  });
+
+  await step('TODO lowD1: one jumbo Sheet L or W alone in the panel says it needs both and adds no divisions column; light, dark, 1024 px', async () => {
+    await closeTabs(/./);
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), msg = t('jumbo-pair');
+    const head = () => t('divisions').locator('tr').first().evaluateAll((r) => [...(r[0]?.children || [])].map((c) => c.textContent).join(' '));
+    const says = async (want, lone, why) => {
+      await becomes(async () => (await msg.isVisible()) && 'lone', lone && 'lone', why);
+      await becomes(async () => ((await t('divisions').isVisible()) ? head() : ''), want, why);
+    };
+    await says('', false, 'no jumbo');
+    await field('jumboL').fill('123');
+    await says('', true, 'L alone');
+    await becomes(() => msg.textContent(), 'A jumbo sheet needs both L and W');
+    await becomes(() => field('jumboL').inputValue(), '123', 'the field keeps its value');
+    await field('rollW').fill('74');
+    await says('cm Roll W', true, 'the roll stays single');
+    for (const theme of ['light', 'dark']) {
+      await menuItem('View', 'Theme: ' + theme); await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/lowd1-jumbo-${theme}.png` });
+    }
+    await menuItem('View', 'Theme: light');
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await page.screenshot({ path: `${shotDir}/lowd1-jumbo-1024.png` });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await field('jumboW').fill('42');
+    await says('cm Sheet L Sheet W Roll W', false, 'both');
+    await field('jumboL').fill('0');
+    await says('cm Roll W', true, 'W alone');
+    await field('jumboW').fill('0'); await field('rollW').fill('0');
+    await says('', false, 'cleared');
     await closeTabs(/./);
   });
 
@@ -11579,8 +11796,8 @@ try {
     await page.screenshot({ path: `${shotDir}/todo364b1-live-1024.png` });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
-    await t('nest').click(); await t('nest-run').click(); await t('nest-apply').click();
-    await copiesAre(3);                                                              // the two live copies stay and the nested part joins them
+    await openOldNest(); await t('nest-run').click(); await t('nest-apply').click();
+    await copiesAre(3);                                                             // the two live copies stay and the nested part joins them
     assert.equal(await t('count').textContent(), '0');
     await key('Control+z'); await copiesAre(2); assert.equal(await t('count').textContent(), '2', 'one Undo: the grid is live again');
     await closeTabs(/./);
@@ -11638,27 +11855,27 @@ try {
     await has('size-msg', /Set a jumbo and add a part/);
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
-    await field('sheetW').fill('320'); await field('sheetH').fill('130');
+    await field('sheetW').fill('32'); await field('sheetH').fill('13');
     // 3 x 2 of 100 x 60, gap 5: 31 x 12.5 cm; 123 / 3 and 42 / 3 hold it, turned 31 takes the whole 42 side
     await has('size-need', /31\.0 × 12\.5 cm/);
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
     await says('use-sheet-1', '42.0 × 13.7 cm');
     await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
-    assert.equal(await t('size-roll').isVisible(), false);
+    assert.equal(await t('size-roll').getAttribute('hidden'), '', 'no roll: the roll box is hidden, not just folded away');
     await t('use-sheet-0').click();
-    await sheetIs('410', '140', '6', false);
+    await sheetIs('41', '14', '6', false);
     await undo();
-    await sheetIs('320', '130', '6', true);                                          // one Undo: size and Fit
+    await sheetIs('32', '13', '6', true);                                            // one Undo: size and Fit
 
     // a turned Best fit grid stays turned after the click
-    await field('sheetW').fill('130'); await field('sheetH').fill('320'); await t('rotate').selectOption('best');
+    await field('sheetW').fill('13'); await field('sheetH').fill('32'); await t('rotate').selectOption('best');
     await has('grid', /90°/);
     await has('size-need', /12\.5 × 31\.0 cm/);
     await says('use-sheet-1', '14.0 × 41.0 cm · best');                              // 0 is now the as-is one: 31 on the whole 42 side
     await t('use-sheet-1').click();
-    await sheetIs('140', '410', '6', false); await has('grid', /90°/);
+    await sheetIs('14', '41', '6', false); await has('grid', /90°/);
     await undo(); await undo(); await undo();                                        // the click, Rotate, the typed size (one step)
-    await sheetIs('320', '130', '6', true);
+    await sheetIs('32', '13', '6', true);
 
     // roll: the division across, the length up to 0.5 cm, and a typed roll length
     await field('gapX').fill('6'); await field('rollW').fill('100');
@@ -11684,8 +11901,38 @@ try {
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
 
     await field('jumboL').fill('20'); await field('jumboW').fill('20'); await field('rollW').fill('10');
-    await has('size-sheet', /Too big for the jumbo/);
-    await has('size-roll', /Too wide for the roll/);
+    await has('size-sheet', /Too big for the jumbo by [\d.]+ mm \((width|height)\)/);
+    await has('size-roll', /Too wide for the roll by [\d.]+ mm/);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 376 + 369: a grid a hair over 65 x 40 cm shows no "Too big" or "Does not fit"; the sheet boxes read cm', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 306.502, 119.85, 0));
+    await t('picker').setInputFiles({ name: 'his-376.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'his-376.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`);
+    await field('jumboL').fill('65'); await field('jumboW').fill('40');
+    await field('sheetW').fill('65'); await field('sheetH').fill('40');
+    for (const k of ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']) await field(k).fill('15');
+    await field('gapX').fill('7'); await field('gapY').fill('5');              // 5 + his extra 2 after column 1: 620.004 mm of 620
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await t('rotate').selectOption('0');
+    await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
+    await page.waitForFunction(() => /65\.0 × 40\.0 cm/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
+    await t('size-need').filter({ hasText: /65\.0 × 40\.0 cm/ }).waitFor();
+    assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
+    assert.equal(await t('fit-note').isVisible(), false);
+    assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
+    assert.match(await t('size-strip').innerText(), /W cm[\s\S]*H cm/);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: `${shotDir}/todo376-${theme}.png` });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await closeTabs(/./);
   });
 
@@ -11707,7 +11954,7 @@ try {
     await blur(); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
-    await field('sheetW').fill('410'); await field('sheetH').fill('140');
+    await field('sheetW').fill('41'); await field('sheetH').fill('14');
     await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     assert.equal(await t('jumbo-view-pick').isVisible(), false, 'one jumbo: no pick');
     await sw.check(); await view.waitFor();
@@ -11802,7 +12049,7 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
-    await field('sheetW').fill('410'); await field('sheetH').fill('140');
+    await field('sheetW').fill('41'); await field('sheetH').fill('14');
     await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     const ups = Number(await t('count').textContent());
     const grips = [];
@@ -11911,15 +12158,17 @@ try {
     await says('ap-part', /^Part 100 × 60 mm /);
     await says('ap-jumbo', /^Jumbo sheet 123 × 42 cm · roll 100 cm$/);
     const count = () => t('ap-count').textContent();
-    assert.equal(await count(), '200 combinations');
+    await becomes(count, '200 combinations');
     await t('ap-upsAlong-max').fill('5');
-    assert.equal(await count(), '100 combinations');
-    await t('ap-split').check();
-    assert.ok(Number((await count()).replace(/\D/g, '')) > 100, 'split adds the strips');
+    await becomes(count, '100 combinations');
+    await t('ap-multi').check();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=ap-count]').textContent.replace(/\D/g, '')) > 100, null, { timeout: 10000 });
+    assert.ok(Number((await count()).replace(/\D/g, '')) > 100, 'multiple print sizes adds the strips');
+    await t('ap-more').locator('summary').click();
     await t('ap-stripStep').fill('0.5');
     await says('ap-warn', /^Strip step: 1 cm or more$/);
     assert.equal(await t('ap-run').isDisabled(), true);
-    await t('ap-split').uncheck(); await t('ap-upsAlong-max').fill('10');
+    await t('ap-multi').uncheck(); await t('ap-upsAlong-max').fill('10');
 
     const rows = (kind) => t('ap-table').locator(`tbody tr[data-kind=${kind}]`).count();
     const done = (text) => page.waitForFunction((want) => document.querySelector('[data-testid=ap-status]').textContent === want, text, { timeout: 60000 });
@@ -11928,7 +12177,7 @@ try {
     assert.ok(await rows('roll') > 0 && await rows('roll') <= 10, 'Roll rows');
     const first = await t('ap-table').locator('tbody tr').first().locator('td').allTextContents();
     assert.equal(first[0], 'Sheet');
-    assert.match(first[5], /^\d+ per jumbo$/);
+    assert.match(first[5], /^\d+ per jumbo(\d+ = \d+ \+ \d+ sheets)?$/);     // TODO 374: the best row may be a strip cut
     await t('ap-table').locator('tbody tr[data-kind=roll] td').filter({ hasText: /^[\d.]+ per m$/ }).first().waitFor();
     for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
       await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -11939,11 +12188,11 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
 
-    // split: a plan that cuts the jumbo has a line per strip
-    await t('ap-split').check(); await t('ap-stripStep').fill('5'); await t('ap-run').click(); await done('Done');
-    await t('ap-table').locator('td', { hasText: /[LW] strip [\d.]+ cm: / }).first().waitFor();
+    // multiple print sizes: a plan that cuts the jumbo into different sizes says how many of each
+    await t('ap-multi').check(); await t('ap-stripStep').fill('5'); await t('ap-run').click(); await done('Done');
+    await t('ap-table').locator('td', { hasText: /^[\d.]+x[\d.]+ x[\d.]+ \+ / }).first().waitFor();
     await page.screenshot({ path: `${shotDir}/todo364e1-split.png` });
-    await t('ap-split').uncheck();
+    await t('ap-multi').uncheck();
 
     // above a million: a warning, and Run asks once; Stop keeps what was found
     for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('200');
@@ -12001,7 +12250,7 @@ try {
     assert.deepEqual(cells.slice(2, 5), ['2 × 3', '7 × 9', '12']);
     await sheetRows.first().locator('td').nth(5).click();
     await dlg.waitFor({ state: 'detached' });
-    const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v) * 10));
+    const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v)));
     assert.deepEqual(await panel(), { sheetW: w, sheetH: ht, gripTop: '12', gripRight: '12', gripBottom: '12', gripLeft: '12', gapX: '7', gapY: '9', rows: '3', cols: '2', fit: false, rotate: '0' });
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.screenshot({ path: `${shotDir}/todo364e2-applied.png` });
@@ -12020,9 +12269,10 @@ try {
 
     // split: strips that differ have an Apply each (strip 2 here); strips alike go on in one step
     await type({ upsAcross: '1', upsAlong: '1', gapX: '5', gapY: '5', grip: '0', extraY: '0' });
-    await t('ap-split').check(); await run();
-    const uneven = sheetRows.filter({ hasText: 'strip 160 cm' }).first();
-    const sizes = (await uneven.locator('td').nth(1).locator('div').allTextContents()).map((v) => v.split(': ')[1]);
+    await t('ap-multi').check(); await run();
+    const uneven = sheetRows.filter({ hasText: /x\d+ \+ / }).first();
+    await uneven.waitFor();
+    const sizes = (await uneven.locator('td').nth(1).locator('div').allTextContents())[0].split(' + ').map((v) => v.split(' x')[0].split('x').join(' × '));
     assert.notEqual(sizes[0], sizes[1]);
     await uneven.locator('td').nth(2).click();     // the row itself applies nothing
     assert.equal(await dlg.count(), 1);
@@ -12038,14 +12288,14 @@ try {
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await uneven.getByRole('button', { name: 'Apply strip 2' }).click();
     await dlg.waitFor({ state: 'detached' });
-    const [w2, h2] = sizes[1].split(' × ').map((v) => String(Number(v) * 10));
+    const [w2, h2] = sizes[1].split(' × ').map((v) => String(Number(v)));
     assert.deepEqual([(await panel()).sheetW, (await panel()).sheetH], [w2, h2], "strip 2's print sheet");
     await page.keyboard.press('Control+z');
     assert.deepEqual(await panel(), before, 'one Undo takes strip 2 back');
     await open.click(); await dlg.waitFor(); await run();
-    await sheetRows.filter({ hasText: /strip 200 cm.*strip 200 cm/ }).first().getByRole('button').press('Enter');     // by keyboard
+    await sheetRows.filter({ hasText: '12.5 × 6.0' }).filter({ hasText: '= 112 + 112 sheets' }).first().getByRole('button').press('Enter');     // by keyboard
     await dlg.waitFor({ state: 'detached' });
-    assert.deepEqual(await panel(), { ...before, sheetW: '125', sheetH: '60', rows: '1', cols: '1', fit: false, rotate: '0' });
+    assert.deepEqual(await panel(), { ...before, sheetW: '12.5', sheetH: '6', rows: '1', cols: '1', fit: false, rotate: '0' });
     await page.keyboard.press('Control+z');
     assert.deepEqual(await panel(), before, 'both strips, one Undo');
 
@@ -12058,11 +12308,712 @@ try {
       await t('ptab-step').click(); await open.click(); await dlg.waitFor();
     };
     await reopen('ap-saved.dxf', saved.text);
-    await holds('ap-upsAcross-max', '1'); await holds('ap-gapX-min', '5'); await holds('ap-split', true);
+    await holds('ap-upsAcross-max', '1'); await holds('ap-gapX-min', '5'); await holds('ap-multi', true);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await reopen('ap-old.dxf', old.text);
-    await holds('ap-upsAcross-max', '10'); await holds('ap-gapX-min', '5'); await holds('ap-split', false);
+    await holds('ap-upsAcross-max', '10'); await holds('ap-gapX-min', '5'); await holds('ap-multi', false);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 374: an Auto plan row cuts the jumbo into strips (8 = 5 + 3), the Jumbo view draws them, a tie stays plain; Multiple print sizes: Apply all strips puts each size on its own layout, one Undo per tab', async () => {
+    await closeTabs(/./);
+    const open = async (file, w, ht, jumbo) => {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      const made = newLayout(file);
+      const id = `strip${w}`;
+      made.parts[id] = makePart(id, `Strip part ${w}`, doc, 1);       // not 'a' / 'Plan A': the library outlives the step
+      Object.assign(made.s, { gridPart: id, rows: 1, cols: 1, fit: false, ...jumbo });
+      await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, file);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
+    const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const openDlg = async () => { await t('autoplan').click(); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const jumboView = t('jumbo-view-switch');
+    const strips = page.locator('.jv-draw .jv-strip');
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        if (what === 'dialog') await sheetRows.first().scrollIntoViewIfNeeded();
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo374-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    const sheet = () => page.evaluate(() => ['sheetW', 'sheetH'].map((k) => document.querySelector(`[data-key=${k}]`).value));
+
+    // 600 x 400 mm part on a 100 x 200 cm jumbo: 60 x 40 cm sheets, 5 down one strip and 3 turned down the other
+    await open('strip-cut.dxf', 600, 400, { jumboL: 100, jumboW: 200, sheetW: 600, sheetH: 400 });
+    await openDlg();
+    await type({ upsAcross: '1', upsAlong: '1', gapX: '0', gapY: '0', grip: '0' });
+    await run();
+    await sheetRows.first().filter({ hasText: '8 per jumbo' }).filter({ hasText: '8 = 5 + 3 sheets' }).waitFor();
+    await looks('dialog');
+    await sheetRows.first().locator('td').nth(5).click();
+    await dlg.waitFor({ state: 'detached' });
+    await jumboView.check();
+    await becomes(() => strips.count(), 2);
+    await becomes(() => page.locator('.jv-draw .jv-one').count(), 8);
+    await page.locator('.jv-draw svg[aria-label*="8 sheets (5 + 3)"]').waitFor();
+    await looks('jumbo');
+
+    // a cut that only ties the plain cut is not used
+    await open('strip-tie.dxf', 600, 400, { jumboL: 120, jumboW: 80, sheetW: 600, sheetH: 400 });
+    await openDlg(); await type({ upsAcross: '1', upsAlong: '1', gapX: '0', gapY: '0', grip: '0' }); await run();
+    await sheetRows.first().filter({ hasText: '4 per jumbo' }).waitFor();
+    await becomes(() => sheetRows.filter({ hasText: ' = ' }).count(), 0);
+    await shut();
+
+    // Multiple print sizes: strip 1 here, the other size on "<name> - strip 2"
+    await open('strip-all.dxf', 100, 60, { jumboL: 400, jumboW: 42 });
+    const before = await sheet();
+    await openDlg();
+    await type({ upsAcross: '1', upsAlong: '1', gapX: '5', gapY: '5', grip: '0' });
+    await t('ap-multi').check(); await run();
+    const all = dlg.getByRole('button', { name: 'Apply all strips' });
+    await all.first().waitFor();
+    await t('ap-multi').uncheck();        // the rows of that run stay, their buttons go
+    await becomes(() => all.count(), 0);
+    await becomes(() => dlg.getByRole('button', { name: /^Apply strip / }).count(), 0);
+    await t('ap-multi').check();
+    const uneven = sheetRows.filter({ has: page.getByRole('button', { name: 'Apply all strips' }) }).first();
+    await uneven.locator('td').nth(1).filter({ hasText: / \+ / }).waitFor();
+    await all.first().click();
+    await dlg.waitFor({ state: 'detached' });
+    const names = () => page.locator('.dtab .tname').allTextContents();
+    const second = 'strip-all.dxf - strip 2';
+    await becomes(async () => (await names()).filter((n) => n.startsWith('strip-all.dxf')), ['strip-all.dxf', second]);
+    const first = await sheet();
+    assert.notDeepEqual(first, before);
+    const tab = async (name) => { await page.locator('.dtab .tname').getByText(name, { exact: true }).click(); await page.locator('.dtab.on .tname').getByText(name, { exact: true }).waitFor(); };
+    await tab(second);
+    await becomes(async () => (await nParts()) > 0, true, 'its parts are placed');
+    const other = await sheet();
+    assert.notDeepEqual(other, first);
+    await jumboView.check();
+    await becomes(async () => (await strips.count()) >= 2, true);
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await becomes(nParts, 0, 'one Undo: an empty tab');
+    await tab('strip-all.dxf');
+    assert.deepEqual(await sheet(), first, "the other tab's Undo leaves this one");
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    await becomes(sheet, before);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan parts');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    // no placed parts: Auto plan still opens on the grid part
+    await t('picker').setInputFiles({ name: 'plan-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-grid.dxf');
+    await t('ptab-step').click();
+    await t('nest').click(); await t('ap-dialog').waitFor();
+    await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked, nothing placed');
+    await becomes(() => t('ap-part').textContent(), 'Part 100 × 60 mm (Plan A)');
+    await page.keyboard.press('Escape'); await t('ap-dialog').waitFor({ state: 'detached' });
+    await closeTabs(/./);
+
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));   // a saved layout keeps only parts in use
+    await t('picker').setInputFiles({ name: 'plan-parts.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-parts.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), ap = (name) => dlg.getByRole('button', { name, exact: true });
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const pressed = async (...ids) => Promise.all(ids.map((id) => t(id).getAttribute('aria-pressed')));
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
+    const shows = (id, want) => page.waitForFunction(([x, w]) => { const e = document.querySelector(`[data-testid=${x}]`); return !!e && (e.value ?? e.textContent) === w; }, [id, want], { timeout: 10000 });
+    const looks = async (name) => {
+      for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo373a-${name}-${shot}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    await t('nest').click(); await dlg.waitFor();
+    await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
+    await tick('Plan A').and(page.locator(':checked')).waitFor();
+    await shows('ap-part', 'Part 100 × 60 mm (Plan A)');
+    await becomes(() => pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'false', 'true']);
+    await shows('ap-turnStep', '90');
+    await becomes(() => ap('Increase Max sets').isVisible(), false);
+
+    // print size Min / Max: - / + by 0.5, a size outside is not listed
+    await t('ap-printL-max').fill('29.5'); await ap('Increase Print size L, cm max').click();
+    await shows('ap-printL-max', '30');
+    await t('ap-printW-max').fill('30');
+    await run();
+    const sizes = (await cells(2)).map((c) => c.split(' × ').map(Number));
+    assert.ok(sizes.length > 0 && sizes.every(([w, ht]) => w <= 30 && ht <= 30), JSON.stringify(sizes));
+    await looks('1-ticked');
+
+    // Sets, one part: Max sets caps the ups
+    await t('ap-mode-sets').click();
+    await ap('Increase Max sets').click();
+    await shows('ap-maxSets', '1');
+    await becomes(() => ap('Decrease Max sets').isDisabled(), true);
+    await run();
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await t('ap-turns-all').click();
+
+    // two or more: one Ups row, no strips, the one-part rows go
+    await tick('Plan B').check();
+    await shows('ap-part', '2 parts ticked');
+    await becomes(async () => [await t('ap-upsAll-min').count(), await t('ap-upsAcross-min').count()], [1, 0]);
+    await becomes(() => t('ap-multi').isDisabled(), true);
+    await becomes(() => t('ap-table').isVisible(), false, 'the one-part rows are not shown for several');
+    // three parts run too; narrowed to a few print sizes, then the minimums put back
+    await tick('Plan C').check();
+    await shows('ap-part', '3 parts ticked');
+    const mins = ['ap-printL-min', 'ap-printW-min'], was = [];
+    for (const id of mins) { was.push(await t(id).inputValue()); await t(id).fill('20'); }
+    await run();
+    await looks('3-ticked');
+    for (const [i, id] of mins.entries()) await t(id).fill(was[i]);
+    for (const name of ['Plan A', 'Plan B', 'Plan C']) await tick(name).uncheck();
+    await shows('ap-warn', 'Tick a part to plan.');
+    await becomes(() => t('ap-run').isDisabled(), true);
+
+    // back to A: its rows again. B alone: A's rows are not shown (a click would apply them to A); B's own run applied makes B the grid part, one Undo
+    await tick('Plan A').check();
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await becomes(() => t('ap-stale').isVisible(), false);
+    await becomes(() => t('ap-multi').isDisabled(), false);
+    await tick('Plan A').uncheck(); await tick('Plan B').check();
+    await becomes(async () => [await t('ap-stale').isVisible(), await t('ap-table').isVisible()], [true, false]);
+    await t('ap-mode-fill').click();
+    await run();
+    await t('ap-table').locator('tbody tr[data-kind]').first().locator('td').nth(5).click();
+    await dlg.waitFor({ state: 'detached' });
+    const gridPart = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text)).s.gridPart;
+    assert.equal(await gridPart(), 'b');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+    assert.equal(await gridPart(), 'a', 'one Undo');
+
+    // Mode, Turns and the print size are saved with the layout
+    await t('nest').click(); await dlg.waitFor();
+    await becomes(() => pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
+    await shows('ap-printL-max', '30');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets; one part with no jumbo says so', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan many');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a' });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));   // a saved layout keeps only parts in use
+    await t('picker').setInputFiles({ name: 'plan-many.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-many.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog');
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
+    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const three = async () => { await tick('Plan B').check(); await tick('Plan C').check(); await shows('ap-part', '3 parts ticked'); };
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo373b-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    // no jumbo, one part: the reason, Run off (several parts plan on this sheet: TODO 373c)
+    await t('nest').click(); await dlg.waitFor();
+    await shows('ap-warn', 'Set a jumbo (sheet or roll) to plan.');
+    await becomes(() => t('ap-run').isDisabled(), true);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+
+    for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
+    await t('nest').click(); await dlg.waitFor();
+    await three();
+
+    // Turns: the angle step (90) has - / +; Best fit on more than 20 print sizes says how long first, Cancel does not run
+    const step = t('ap-turnStep');
+    await dlg.getByRole('button', { name: 'Increase Angle step, degrees', exact: true }).click();
+    await becomes(() => step.inputValue(), '91');
+    await step.fill('181');
+    await shows('ap-warn', 'Angle step: a whole number of degrees from 1 to 180');
+    await step.fill('90');
+    await t('ap-turns-free').click();
+    await becomes(() => step.isVisible(), false);
+    await t('ap-run').click();
+    await becomes(async () => /^Best fit on \d+ print sizes: about \d+ min\. A Run stops at 2 min/.test(await t('ap-warn').textContent()), true);
+    await becomes(async () => [await t('ap-cancel').isVisible(), await dlg.getAttribute('data-state')], [true, 'idle']);
+    await looks('estimate');
+    await t('ap-cancel').click();
+    await becomes(async () => [await t('ap-cancel').isVisible(), await t('ap-warn').textContent(), await dlg.getAttribute('data-state')], [false, '', 'idle']);
+
+    // an angle step over 20 sizes says how long too
+    await t('ap-turns-all').click();
+    await t('ap-run').click();
+    await becomes(async () => /^Angle step on \d+ print sizes: about \d+ min\. A Run stops at 2 min/.test(await t('ap-warn').textContent()), true);
+    await becomes(async () => [await t('ap-cancel').isVisible(), await dlg.getAttribute('data-state')], [true, 'idle']);
+    await looks('estimate-step');
+    await t('ap-cancel').click();
+    await t('ap-turns-free').click();
+
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await shows('ap-count', '4 print sizes');
+
+    // Best fit takes 5 s a size: the first row shows while it runs, Stop keeps it
+    await t('ap-run').click();
+    await page.waitForSelector('[data-testid=ap-dialog][data-state=running] [data-testid=ap-table] tbody tr[data-kind]', { timeout: 30000 });
+    await t('ap-stop').click(); await shows('ap-status', 'Stopped');
+    await becomes(() => dlg.getAttribute('data-state'), 'idle');
+    await becomes(async () => (await rows.count()) > 0, true, 'Stop keeps the rows');
+    await becomes(async () => Number(await dlg.getByRole('progressbar').getAttribute('aria-valuenow')) < 100, true, 'stopped mid-run');
+
+    // Fill, angle step 90: every part on each row, most parts first, sizes inside the range
+    await t('ap-turns-all').click();
+    await becomes(() => step.inputValue(), '90');
+    // angle step 100: what the search is given
+    await page.evaluate(() => { const send = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...rest) { window.apTurns = m?.input?.rotations; Worker.prototype.postMessage = send; return send.call(this, m, ...rest); }; });
+    await step.fill('100');
+    await run();
+    await becomes(() => page.evaluate(() => window.apTurns), [0, 100, 200, 300]);
+    await step.fill('90');
+    await run();
+    await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
+    await becomes(async () => (await cells(1)).length > 1 && (await cells(1)).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
+    await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
+    await becomes(async () => { const n = (await cells(2)).map((c) => parseInt(c, 10)); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
+    await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
+
+    await rows.nth(1).scrollIntoViewIfNeeded();
+    await looks('fill');
+
+    // Sets: whole sets, Max sets 1 is one of each; the limit on all parts only drops rows
+    await t('ap-mode-sets').click();
+    await run();
+    await becomes(async () => (await cells(2)).every((c) => /^(\d+) sets? = \1 of each$/.test(c)), true);
+    await t('ap-maxSets').fill('1');
+    await run();
+    await becomes(async () => [...new Set(await cells(2))], ['1 set = 1 of each']);
+    await t('ap-upsAll-max').fill('2');
+    await run();
+    await shows('ap-none', 'No plan found.');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan apply');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: 20 + i * 70, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    const openFile = async (name, text) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind]'), stale = t('ap-stale');
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
+    const open = async () => { await t('nest').click(); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
+    const saved = async () => { const { text } = await downloaded(() => page.keyboard.press('Control+s')); return { text, lay: layoutFromRaw(readDxf(text)) }; };
+    const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
+    // want is mm; the boxes read cm (TODO 369)
+    const sheetIs = (want) => page.waitForFunction((w) => ['sheetW', 'sheetH'].every((k, i) => Number(document.querySelector(`[data-key=${k}]`).value) === +(w[i] / 10).toFixed(2)), want, { timeout: 10000 });
+    const at = (list) => list.map((p) => [p.partId, p.x, p.y, p.rot]);
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo373c-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    await openFile('plan-apply.dxf', writeDxf(layoutRaw(made)));
+    const first = (await saved()).lay;
+    await open();
+    await tick('Plan B').check(); await tick('Plan C').check();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await shows('ap-count', '4 print sizes');
+    await run();
+    await rows.nth(1).waitFor();
+    await clickRow(1);
+    const one = (await saved()).lay, run1 = one.autoPlan.many, row = run1.rows[run1.on];
+    assert.equal(run1.on, 1);
+    const mm = (cm) => Math.ceil(cm * 1000 - 1e-6) / 100;
+    assert.deepEqual([one.s.sheetW, one.s.sheetH, one.s.gripTop, one.s.gripLeft, one.s.gapX, one.s.gridPart], [mm(row.w), mm(row.h), run1.grip, run1.grip, run1.gap, null]);
+    assert.equal(row.placements.length, row.total);
+    assert.deepEqual(at(one.placed), at(row.placements), 'the packed parts, at their x / y / angle, and no others');
+    await sheetIs([mm(row.w), mm(row.h)]);
+    await looks('sheet');
+
+    // one Undo: the sheet and the parts as they were
+    await undo();
+    await sheetIs([first.s.sheetW, first.s.sheetH]);
+    const back = (await saved()).lay;
+    assert.deepEqual([back.s.sheetW, back.s.sheetH, back.s.gripTop, back.s.gapX, back.s.gridPart, at(back.placed)],
+      [first.s.sheetW, first.s.sheetH, first.s.gripTop, first.s.gapX, 'a', at(first.placed)], 'one Undo');
+
+    // reopened: the same parts ticked, the rows there, the one applied marked and first; another row replaces the parts, none are added up
+    await open();
+    await shows('ap-part', '3 parts ticked');
+    await rows.nth(1).waitFor();
+    await rows.nth(0).locator('.aponl').waitFor();
+    await becomes(() => stale.isVisible(), false);
+    await looks('dialog');
+    await clickRow(1);
+    const two = await saved(), other = two.lay.autoPlan.many.rows[two.lay.autoPlan.many.on];
+    assert.notEqual(two.lay.autoPlan.many.on, 1);
+    assert.deepEqual(at(two.lay.placed), at(other.placements));
+
+    // in the saved file: opened again, the rows show and a click applies them
+    await closeTabs(/./);
+    await openFile('plan-apply-2.dxf', two.text);
+    await open();
+    await shows('ap-part', '3 parts ticked');
+    await rows.nth(1).waitFor();
+    await becomes(() => rows.count(), run1.rows.length);
+    // another part set: the stale line, the rows not clickable
+    await tick('Plan C').uncheck();
+    await shows('ap-part', '2 parts ticked');
+    await shows('ap-stale', 'Part or jumbo changed since this plan: run again');
+    await becomes(async () => [await stale.isVisible(), await rows.nth(1).locator('button').isDisabled()], [true, true]);
+    await rows.nth(1).locator('td').nth(2).click();
+    await becomes(() => dlg.count(), 1);
+    await tick('Plan C').check();
+    await becomes(async () => [await stale.isVisible(), await rows.nth(1).locator('button').isDisabled()], [false, false]);
+    await clickRow(1);
+    const three = (await saved()).lay;
+    assert.deepEqual(at(three.placed), at(run1.rows[1].placements));
+
+    // no jumbo: one row, This sheet, round what is on it; the print size range is not read
+    await closeTabs(/./);
+    Object.assign(made.s, { gridPart: null, jumboL: 0, jumboW: 0, rollW: 0 });
+    made.placed = ['a', 'b', 'c'].map((partId, i) => ({ partId, x: 20 + i * 120, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    await openFile('plan-this.dxf', writeDxf(layoutRaw(made)));
+    const was = (await saved()).lay;
+    await open();
+    await shows('ap-part', '3 parts ticked');
+    await shows('ap-count', 'This sheet, inside its own grippers (no jumbo set)');
+    await t('ap-printL-max').fill('1');
+    await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2');
+    await run();
+    await becomes(() => rows.count(), 1);
+    await becomes(async () => [await rows.nth(0).locator('button').textContent(), await rows.nth(0).locator('td').nth(1).textContent()], ['This sheet', '2 sets = 2 of each']);
+    await looks('this-dialog');
+    await clickRow(0);
+    const here = (await saved()).lay;
+    assert.deepEqual([here.s.sheetW, here.s.sheetH, here.s.gripTop], [was.s.sheetW, was.s.sheetH, was.s.gripTop], 'the sheet stays');
+    assert.deepEqual(at(here.placed.slice(0, 3)), at(was.placed), 'what was on it stays put');
+    assert.deepEqual(at(here.placed.slice(3)), at(here.autoPlan.many.rows[0].placements));
+    assert.equal(here.placed.length, 9);
+    await looks('this-sheet');
+    // those parts are on it now: the same row again would lie on top of them
+    await open();
+    await shows('ap-stale', 'Sheet changed since this plan: run again');
+    await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
+    await shut();
+    await undo();
+    await open();
+    await becomes(async () => [await stale.isVisible(), await rows.nth(0).locator('button').isDisabled()], [false, false]);
+    await shut();
+    assert.equal((await saved()).lay.placed.length, 3, 'one Undo');
+
+    // a title block stays where it is: a print size row packs round it, and rows packed before it moved are not clickable
+    await closeTabs(/./);
+    Object.assign(made.s, { jumboL: 123, jumboW: 42, rollW: 100, sheetW: 300, sheetH: 300 });
+    made.placed = [];
+    await openFile('plan-title.dxf', writeDxf(layoutRaw(made)));
+    await page.getByRole('button', { name: 'Title block', exact: true }).click();
+    await open();
+    await tick('Plan A').check(); await tick('Plan B').check(); await tick('Plan C').check();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await run();
+    await rows.nth(0).waitFor();
+    await clickRow(0);
+    const titled = (await saved()).lay;
+    const isTitle = (p) => !!titled.parts[p.partId].obj;
+    const boxOn = (p) => placedBox(titled.parts[p.partId], p);
+    const title = titled.placed.find(isTitle), [tx0, ty0, tx1, ty1] = boxOn(title), others = titled.placed.filter((p) => !isTitle(p));
+    assert.ok(others.length > 0 && tx0 < titled.s.sheetW && ty0 < titled.s.sheetH, 'parts placed, the title block on the print sheet');
+    assert.deepEqual(others.filter((p) => { const [x0, y0, x1, y1] = boxOn(p); return x0 < tx1 - 0.01 && x1 > tx0 + 0.01 && y0 < ty1 - 0.01 && y1 > ty0 + 0.01; }), [], 'no part on the title block');
+    title.x -= 10;
+    await closeTabs(/./);
+    await openFile('plan-title-moved.dxf', writeDxf(layoutRaw(titled)));
+    await open();
+    await shows('ap-stale', 'Title block changed since this plan: run again');
+    await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
+    await shut();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'ap-keep-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'ap-keep-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    const field = (k) => page.locator(`[data-key=${k}]`), open = t('autoplan'), dlg = t('ap-dialog'), stale = t('ap-stale');
+    await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('rollW').fill('100'); await field('rollW').blur();
+    const old = await downloaded(() => page.keyboard.press('Control+s'));     // no run in it
+    const panel = () => page.evaluate(() => ['sheetW', 'sheetH', 'gripTop', 'gapX', 'gapY', 'rows', 'cols'].map((k) => document.querySelector(`[data-key=${k}]`).value));
+    const rowTexts = () => t('ap-table').locator('tbody tr[data-kind]').evaluateAll((trs) => trs.map((r) => [r.dataset.kind, ...[...r.cells].slice(1).map((c) => c.textContent)].join('|')));
+    const openDlg = async () => { await open.click(); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const apply = async (n) => { await t('ap-table').locator('tbody tr[data-kind]').nth(n).locator('td').nth(5).click(); await dlg.waitFor({ state: 'detached' }); };
+    // the row on top is the marked one, then the "Other plans" line, then the others in the run's order
+    const pinned = async (ranked, n, what) => {
+      assert.deepEqual(await rowTexts(), [ranked[n], ...ranked.filter((_, i) => i !== n)], what);
+      const trs = t('ap-table').locator('tbody tr');
+      await becomes(() => trs.first().locator('.aponl').textContent(), '✓ on layout', what);
+      await becomes(() => trs.nth(1).textContent(), 'Other plans', what);
+      assert.equal(await t('ap-table').locator('.aponl').count(), 1, what);
+    };
+
+    await openDlg();
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    const ranked = await rowTexts();
+    assert.ok(ranked.length > 3);
+    assert.equal(await t('ap-table').locator('.aponl').count(), 0);
+    await shut(); await openDlg();
+    assert.deepEqual(await rowTexts(), ranked, 'closed without applying: the rows are still there');
+    assert.deepEqual([await t('ap-status').textContent(), await dlg.getByRole('progressbar').getAttribute('aria-valuenow'), await stale.isVisible()], ['Done', '100', false]);
+
+    const before = await panel();
+    await apply(1);
+    const first = await panel();
+    assert.notDeepEqual(first, before);
+    await openDlg();
+    await pinned(ranked, 1, 'row 2 applied');
+    assert.equal(await stale.isVisible(), false, 'the gaps and grippers the row set are no change');
+    await apply(2);                     // on screen: row 2, row 1, then rank 3
+    assert.notDeepEqual(await panel(), first);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await panel(), first, 'one Undo takes the second row back');
+    await openDlg();
+    await pinned(ranked, 2, 'another row applied: it is the pinned one; the mark is the row applied last, Undo leaves it');
+    await shut();
+
+    const saved = await downloaded(() => page.keyboard.press('Control+s'));
+    const reopen = async (name, text) => {
+      await closeTabs(/./);
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text, 'latin1') });
+      await page.waitForFunction((n) => { const b = document.querySelector('.tabs .dtab.on'); return b && b.dataset.kind === 'layout' && b.textContent.startsWith(n); }, name);
+      await t('ptab-step').click(); await openDlg();
+    };
+    await reopen('ap-kept.dxf', saved.text);
+    await pinned(ranked, 2, 'saved and reopened');
+    assert.equal(await stale.isVisible(), false, 'the reopened part is the same part');
+    await shut();
+
+    await field('jumboW').fill('50'); await field('jumboW').blur();
+    await openDlg();
+    await becomes(() => stale.textContent(), 'Part or jumbo changed since this plan: run again');
+    assert.equal(await stale.isVisible(), true);
+    await pinned(ranked, 2, 'stale rows still show');
+    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo372-dialog-${name}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await apply(3);                                                           // a stale row still applies
+    await openDlg();
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    assert.deepEqual([await stale.isVisible(), await t('ap-table').locator('.aponl').count()], [false, 0], 'a new run: not stale, no row applied yet');
+    await shut();
+
+    await reopen('ap-before.dxf', old.text);
+    assert.deepEqual([await t('ap-none').textContent(), await t('ap-table').isVisible(), await stale.isVisible()], ['Press Run to search.', false, false]);
+    await shut();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too', async () => {
+    await closeTabs(/./);
+    const small = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0));
+    const steppers = (name) => {
+      const made = newLayout(name);
+      made.parts.grid = makePart('grid', 'Grid part', small, 1);
+      Object.assign(made.s, { sheetW: 1000, sheetH: 700, gridPart: 'grid', rows: 2, cols: 3, fit: false, gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0, gapX: 5, gapY: 5 });
+      return made;
+    };
+    const open = async (file, made) => { await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) }); await waitTab(page, file); };
+    await open('steppers.dxf', steppers('Steppers'));
+    await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`), value = (k) => field(k).inputValue(), swap = t('swap-rc');
+    const btn = (name) => page.locator('aside.panel').getByRole('button', { name, exact: true });
+    const both = async () => [await value('rows'), await value('cols')];
+    const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
+    const hold = async (b, ms) => { await b.hover(); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); };
+    const looks = async (name, el, again = async () => {}) => {
+      for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await again(); await page.waitForTimeout(200);
+        await (width === 1024 ? page : el).screenshot({ path: `${shotDir}/todo371-${name}-${shot}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    assert.equal((await field('rows').boundingBox()).height, 34);
+    assert.equal((await btn('Increase Rows').boundingBox()).width, 28);
+
+    // one press, Shift x10, each press its own Undo
+    await btn('Increase Rows').click();
+    assert.equal(await value('rows'), '3');
+    await becomes(() => t('count').textContent(), '9');
+    await btn('Increase Rows').click({ modifiers: ['Shift'] });
+    assert.equal(await value('rows'), '13', 'Shift: x10');
+    await undo(); assert.equal(await value('rows'), '3', 'a press is its own Undo');
+    await undo(); assert.equal(await value('rows'), '2');
+    // hold: repeats, stops on release, one Undo
+    await hold(btn('Increase Rows'), 1200);
+    const held = Number(await value('rows'));
+    assert.ok(held >= 6, 'hold repeats: ' + held);
+    await page.waitForTimeout(300); assert.equal(await value('rows'), String(held), 'letting go stops it');
+    await undo(); assert.equal(await value('rows'), '2', 'one Undo for the whole hold');
+    // the keys, in the box
+    await field('rows').focus();
+    for (const k of ['ArrowUp', 'Shift+ArrowUp', 'ArrowDown']) await page.keyboard.press(k);
+    assert.equal(await value('rows'), '12');
+    // the limits grey the button; a hold stops there
+    await field('rows').fill('1');
+    assert.equal(await btn('Decrease Rows').isDisabled(), true, 'the floor');
+    await field('rows').fill('197');
+    await hold(btn('Increase Rows'), 1200);
+    assert.equal(await value('rows'), '200');
+    assert.equal(await btn('Increase Rows').isDisabled(), true, 'the cap');
+    await undo(); assert.equal(await value('rows'), '197');
+    await field('rows').fill('2');
+    // mm and cm boxes
+    await btn('Increase Gap X').click(); assert.equal(await value('gapX'), '6');
+    await btn('Increase Gap X').click({ modifiers: ['Shift'] }); assert.equal(await value('gapX'), '16');
+    assert.equal(await btn('Decrease Left').isDisabled(), true);
+    await field('gapY').fill('99995'); await btn('Increase Gap Y').click({ modifiers: ['Shift'] });
+    assert.equal(await value('gapY'), '100000', 'never past the cap');
+    assert.equal(await btn('Increase Gap Y').isDisabled(), true);
+    await field('gapY').fill('5');
+    await btn('Increase Width').click(); assert.equal(await value('sheetW'), '101');
+    await btn('Increase Sheet L').click(); assert.equal(await value('jumboL'), '1');
+    await btn('Increase Roll width').click({ modifiers: ['Shift'] }); assert.equal(await value('rollW'), '10');
+    await btn('Increase Roll length').click(); assert.equal(await value('rollLen'), '1');
+
+    // ⇄
+    await field('rows').fill('2'); await field('cols').fill('3');
+    await swap.click();
+    assert.deepEqual(await both(), ['3', '2']);
+    await undo(); assert.deepEqual(await both(), ['2', '3'], 'one Undo swaps back');
+    await field('cols').fill('2'); assert.equal(await swap.isDisabled(), true, 'equal: nothing to swap');
+    await field('cols').fill('4'); assert.equal(await swap.isDisabled(), false);
+    await field('rows').fill('1');       // the picture of the mock-up: Rows 1 and Left 0 greyed, Columns up hovered
+    await page.evaluate(() => document.activeElement?.blur());
+    await field('rows').evaluate((el) => el.closest('section').scrollIntoView({ block: 'start' }));
+    await looks('panel', page.locator('aside.panel'), () => btn('Increase Columns').hover());
+    // the narrowest panel: the number keeps room in every box
+    const narrowest = () => page.evaluate(() => Math.min(...[...document.querySelectorAll('aside.panel input.nbox')].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().width)));
+    const wide = await page.locator('aside.panel').evaluate((el) => el.offsetWidth);
+    await t('panel-resize').press('Home');
+    assert.equal(await page.locator('aside.panel').evaluate((el) => el.offsetWidth), 220);
+    assert.ok(await narrowest() >= 40, 'at 220 px: ' + await narrowest());
+    await page.locator('aside.panel').screenshot({ path: `${shotDir}/todo371-panel-220.png` });
+    for (let i = 0; i < 7; i++) await t('panel-resize').press('ArrowLeft');
+    assert.ok(await narrowest() >= 40, 'at 290 px: ' + await narrowest());
+    await page.locator('aside.panel').screenshot({ path: `${shotDir}/todo371-panel-290.png` });
+    for (let i = 7; i < (wide - 220) / 10; i++) await t('panel-resize').press('ArrowLeft');
+    await t('fit-switch').check();
+    assert.equal(await btn('Increase Rows').isDisabled(), true, 'Fit to sheet works them out');
+    assert.equal(await swap.isDisabled(), true);
+    await field('sheetH').fill('3000'); await t('fit-switch').uncheck();
+    assert.ok(Number(await value('rows')) > 200 || Number(await value('cols')) > 200);
+    assert.equal(await swap.isDisabled(), true, 'a swapped count over 200 is refused, as typed');
+    await field('sheetH').fill('70');
+
+    // Auto plan: Min / Max by the row's Step, Step boxes by 0.5 (Ups: whole)
+    await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('jumboW').blur();
+    await t('autoplan').click();
+    const dlg = t('ap-dialog'); await dlg.waitFor();
+    const ap = (name) => dlg.getByRole('button', { name, exact: true }), typed = (id) => t('ap-' + id).inputValue();
+    assert.equal(await typed('gapX-max'), '16');
+    await ap('Increase Gap X, mm step').click(); assert.equal(await typed('gapX-step'), '1.5');
+    await ap('Increase Gap X, mm max').click(); assert.equal(await typed('gapX-max'), '17.5');
+    await t('ap-gapX-max').press('ArrowDown'); assert.equal(await typed('gapX-max'), '16');
+    assert.equal(await ap('Decrease Ups across min').isDisabled(), true);
+    for (const name of ['Ups across', 'Ups along']) assert.equal(await ap(`Decrease ${name} step`).isDisabled(), true, 'whole Ups: no step below 1');
+    await ap('Increase Machine max L, cm').click(); assert.equal(await typed('machineL'), '1');
+    await ap('Decrease Machine max L, cm').click(); assert.equal(await typed('machineL'), '0');
+    assert.equal(await ap('Decrease Machine max L, cm').isDisabled(), true);
+    await t('ap-multi').check();
+    await t('ap-more').locator('summary').click();
+    await ap('Increase Strips per side').click({ modifiers: ['Shift'] }); assert.equal(await typed('strips'), '4');
+    assert.equal(await ap('Increase Strips per side').isDisabled(), true);
+    await ap('Increase Strip step, cm').click(); assert.equal(await typed('stripStep'), '5.5');
+    await looks('dialog', dlg);
+    await t('ap-multi').uncheck();
+    for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('200');
+    await t('ap-gapX-min').fill('0'); await t('ap-gapX-step').fill('0.5');
+    await t('ap-run').click(); await t('ap-run').click();       // more than a million: asked once
+    await page.waitForSelector('[data-testid=ap-dialog][data-state=running]');
+    assert.equal(await ap('Increase Gap X, mm max').isDisabled(), true, 'greyed while it searches');
+    await t('ap-stop').click();
+    assert.equal(await ap('Increase Gap X, mm max').isDisabled(), false);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+
+    // an applied grid: a hold lays its copies once, one Undo
+    await closeTabs(/./);
+    await open('steppers-applied.dxf', bakedFile(steppers('Steppers applied')));
+    await page.locator('[data-tool=select]').click(); await page.keyboard.press('Escape');
+    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
+    await t('ptab-step').click();
+    assert.equal(await nParts(), 6);
+    await hold(btn('Increase Rows'), 900);
+    const more = Number(await value('rows'));
+    assert.ok(more > 3, 'hold repeats: ' + more);
+    await becomes(nParts, more * 3);
+    await undo(); assert.equal(await nParts(), 6, 'one Undo takes the whole hold back');
+    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
+    await swap.click();
+    assert.deepEqual(await both(), ['3', '2']);
+    await undo(); assert.equal(await nParts(), 6);
     await closeTabs(/./);
   });
 
@@ -12127,7 +13078,7 @@ try {
   // ---- TODO 36: several parts selected; Arrange (align and distribute) ----
   /** The boxes (mm, y up) of the outlines drawn round the selected parts, in pick order. */
   const selBoxes = () => page.evaluate(() => {
-    const H = Number(document.querySelector('[data-key=sheetH]').value);
+    const H = Number(document.querySelector('[data-key=sheetH]').value) * 10;
     return [...document.querySelectorAll('[data-group=tools] .sel-multi')].map((p) => {
       const pts = p.getAttribute('points').split(' ').map((q) => q.split(',').map(Number));
       return [Math.min(...pts.map((q) => q[0])), H - Math.max(...pts.map((q) => q[1])), Math.max(...pts.map((q) => q[0])), H - Math.min(...pts.map((q) => q[1]))].map((v) => Math.round(v * 100) / 100);
@@ -13820,7 +14771,7 @@ try {
       const balloon = async () => {
         await p.locator('[data-tool=balloon]').click();
         const b = await p.locator('rect.sheet').boundingBox();
-        const scale = b.width / Number(await p.locator('[data-key=sheetW]').inputValue());
+        const scale = b.width / await sheetMm(p.locator('[data-key=sheetW]'));
         await p.mouse.click(b.x + 30 * scale, b.y + b.height - 30 * scale);
         await p.mouse.click(b.x + 45 * scale, b.y + b.height - 45 * scale);
         await p.locator('[data-tool=select]').click();
@@ -13889,7 +14840,7 @@ try {
           // A pick on the recovered sheet 1 must hit its own circle, not a line of the fresh page the pick index was built for.
           const total = (await exported()).entities.length;
           await p.locator('[data-tool=select]').click();
-          const b = await p.locator('rect.sheet').boundingBox(), scale = b.width / Number(await p.locator('[data-key=sheetW]').inputValue());
+          const b = await p.locator('rect.sheet').boundingBox(), scale = b.width / await sheetMm(p.locator('[data-key=sheetW]'));
           await p.mouse.click(b.x + 60 * scale, b.y + b.height - 65 * scale);
           await p.keyboard.press('Delete');
           assert.deepEqual(await radii(), [], 'Delete after a pick removes the recovered circle');
@@ -14806,11 +15757,11 @@ try {
       assert.equal(s.lay.s.gridPart, null, 'no linked contour part became the grid part');
       await shotBoth('todo147b-step');
       await t('nest').click();
-      const nestNames = await t('nest-dialog').locator('.nnm').allTextContents();
-      assert.deepEqual(nestNames.filter((n) => / - contour/.test(n)), [], 'Auto-nest never offers linked contour parts');
+      const nestNames = await t('ap-dialog').locator('.nnm').allTextContents();
+      assert.deepEqual(nestNames.filter((n) => / - contour/.test(n)), [], 'Auto plan never offers linked contour parts');
       assert.ok(nestNames.includes('Plate F') && nestNames.includes('Block F'), 'normal parts are still offered');
-      await t('nest-cancel').click();
-      await shotBoth('todo147b-nest', () => t('nest').click(), () => t('nest-cancel').click());
+      await t('ap-close').click();
+      await shotBoth('todo147b-nest', () => t('nest').click(), () => t('ap-close').click());
       const beforeRemoval = s.lay;
       await page.keyboard.press('Escape');      // grill-282b F9: Parts hide with a selection
       await panelControl(page, page.locator('[data-part-remove="147f-a"]')).click();
@@ -20774,7 +21725,7 @@ try {
         const svg = document.querySelector('.canvas > svg'), view = svg.getAttribute('viewBox').split(' ').map(Number), box = svg.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
         const m = this.getTransform(), a = m.transformPoint({ x, y }), b = m.transformPoint({ x: x + w, y: y + h });
         canvas.__backgroundRect = [view[0] + a.x / dpr * view[2] / box.width,
-          Number(document.querySelector('[data-key=sheetH]').value) - view[1] - b.y / dpr * view[3] / box.height,
+          Number(document.querySelector('[data-key=sheetH]').value) * 10 - view[1] - b.y / dpr * view[3] / box.height,
           (b.x - a.x) / dpr * view[2] / box.width, (b.y - a.y) / dpr * view[3] / box.height];
         return draw.call(this, image, x, y, w, h);
       };
@@ -20821,7 +21772,7 @@ try {
   });
 
   // ---- TODO 23: resize the sheet on a layout (R5c, right pane): select the sheet, drag a side handle, whole mm, the parts stay where they are ----
-  const sheetSize = async () => [await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), await panelControl(page, page.locator('[data-key=sheetH]')).inputValue()];
+  const sheetSize = async () => [String(await sheetMm(panelControl(page, page.locator('[data-key=sheetW]')))), String(await sheetMm(panelControl(page, page.locator('[data-key=sheetH]'))))];
   const sizeNum = async () => (await sheetSize()).map(Number);
   const near1 = (v, want, m) => assert.ok(Math.abs(v - want) <= 1.5, `${m}: ${v} is not within 1.5 of ${want}`);       // a pointer position is a pixel, and a pixel is more than a millimetre
   const handleAt = async (side) => { const b = await page.locator(`[data-sheet-handle=${side}] .ssel-h`).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -20832,7 +21783,7 @@ try {
     await page.mouse.move(b.x, b.y, { steps: 3 });
     if (!opts.hold) await page.mouse.up();
   };
-  const sizeChanged = (axis, from) => page.waitForFunction(([k, v]) => document.querySelector(`[data-key=${k}]`).value !== v, [axis, String(from)]);
+  const sizeChanged = (axis, from) => page.waitForFunction(([k, v]) => Math.abs(document.querySelector(`[data-key=${k}]`).value * 10 - v) > 0.01, [axis, from]);
   const placedXY = async () => [await page.locator('[data-testid=px]').inputValue(), await page.locator('[data-testid=py]').inputValue()];
   await step('Sheet resize: Select sheet (or a click on its edge) selects the sheet: four side handles, "Sheet selected · W × H mm", where 0,0 is; Esc or a click away deselects', async () => {
     await threeParts();
@@ -20878,7 +21829,7 @@ try {
     assert.match(await prompt(), new RegExp(`Sheet ${mw[1]} × 700 mm\\. The parts stayed where they were\\. Ctrl\\+Z takes it back$`));
     assert.equal((await histLabels()).at(-1), `Sheet ${mw[1]} × 700 mm`);
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100');
     assert.deepEqual(await placedXY(), before);
   });
 
@@ -20900,7 +21851,7 @@ try {
     assert.deepEqual((await placedXY()).map(Number), [x0 + W1 - 1000, y0 + H2 - H1]);
     assert.deepEqual((await histLabels()).slice(-3), [`Sheet 1000 × ${H1} mm`, `Sheet ${W1} × ${H1} mm`, `Sheet ${W1} × ${H2} mm`]);
     await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100' && document.querySelector('[data-key=sheetH]').value === '70');
     assert.deepEqual((await placedXY()).map(Number), [x0, y0], 'three undos put everything back');
     // Esc cancels
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
@@ -20934,8 +21885,8 @@ try {
     await sizeChanged('sheetW', 1000);
     near1((await sizeNum())[0], 1050, 'set');
     assert.equal(await page.locator('[data-testid=sheet-handle-hot]').count(), 0);
-    await layoutTab(); await panelControl(page, page.locator('[data-key=sheetW]')).fill('1000.6'); await panelControl(page, page.locator('[data-key=sheetW]')).press('Enter');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1001');
+    await layoutTab(); await panelControl(page, page.locator('[data-key=sheetW]')).fill('100.06'); await panelControl(page, page.locator('[data-key=sheetW]')).press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100.1');
     assert.match(await prompt(), /rounded to whole mm/);
     await page.keyboard.press('Escape');
   });
@@ -20977,14 +21928,14 @@ try {
     await shows('[data-testid=cmd-hist]', /^Command: STRETCH {3}Sheet W 1000 × H 440\.37 mm \(snapped to part\)/);
     await page.mouse.up();
     await sizeChanged('sheetH', 700);
-    assert.deepEqual(await sheetSize(), ['1000', '440.37']);
+    assert.deepEqual(await sheetSize(), ['1000', '440.4']);                 // 440.37 mm: the box reads 44.04 cm
     await shows('[data-key=gripTop]', '20', 'value');                        // the gripper keeps its mm
     sameOnScreen(await partsOnScreen(), screen0, 'top');
     await said(/^Sheet 1000 × 440\.37 mm\. The parts stayed where they were/);
     assert.equal((await histLabels()).length, labels0 + 1, 'one undo step');
     assert.equal((await histLabels()).at(-1), 'Sheet 1000 × 440.37 mm');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetH]').value === '70');
     // Alt: no snap, whole mm; then Esc cancels
     await page.keyboard.press('Escape');
     await sheetLineDrag([300, 680], [300, 420.6], { hold: true, alt: true });
@@ -21023,7 +21974,7 @@ try {
     assert.deepEqual((await placedXY()).map(Number), [x0 + W2 - W1, y0 + H2 - H1], 'left and bottom move the sheet positions by the change');
     for (const s of ['Top', 'Right', 'Bottom', 'Left']) await shows(`[data-key=grip${s}]`, '20', 'value');  // the grippers keep their mm
     for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100' && document.querySelector('[data-key=sheetH]').value === '70');
     // a side with gripper 0: its handle drags as before, and snaps to Plate A's right edge
     await setGrips({ Right: 0 });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
@@ -21033,7 +21984,7 @@ try {
     await shows('.ssel-whole', 'Snapped to part');
     await page.mouse.up();
     await sizeChanged('sheetW', 1000);
-    assert.deepEqual(await sheetSize(), ['800.25', '700']);
+    assert.deepEqual(await sheetSize(), ['800.3', '700']);                  // 800.25 mm: the box reads 80.03 cm
     sameOnScreen(await partsOnScreen(), screen, 'right handle');
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Escape');
@@ -21071,6 +22022,10 @@ try {
     await marked(false, 'the marker goes when the snap lets go');
     await lineTo(420.6);
     await marked(true, 'back on the part');
+    await page.keyboard.down('Alt'); await lineTo(421);                       // still within the snap distance: only Alt stops it
+    await shows('.ssel-whole', 'Whole mm only');
+    await marked(false, 'Alt: no snap, no marker');
+    await page.keyboard.up('Alt');
     await page.keyboard.press('Escape'); await page.mouse.up();
     await marked(false, 'Esc takes the marker away');
     await page.keyboard.press('Escape');
@@ -21108,7 +22063,7 @@ try {
     await layoutTab(); await frames();
     assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit');
     const was = await partsOnScreen(), bal = await balloonAt();
-    const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map(String));
+    const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map((v) => String(v / 10)));
     await autoFit();
     await sized(W, H);
     assert.deepEqual(await sheetSize(), [String(W), String(H)]);
@@ -21121,11 +22076,11 @@ try {
     const xy = await (await page.waitForFunction((want) => { const v = ['px', 'py'].map((id) => Number(document.querySelector(`[data-testid=${id}]`)?.value)); return v.join() === want && v; }, '10,140')).jsonValue();
     assert.deepEqual(xy, [10, 140]);
     assert.deepEqual((await box()).slice(0, 2), [10, 140], 'the plate ends at the left gripper line');       // not (60,170): the balloon's tip is there now
-    await click(310 + dw / 2, 20 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [310, 20], 'the dial ends at the bottom gripper line');
+    await click(310 + dw / 2, 20 + dh / 2); await partTab(); await becomes(pos, [310, 20], 'the dial ends at the bottom gripper line');
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '1000' && document.querySelector('[data-key=sheetH]').value === '700');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100' && document.querySelector('[data-key=sheetH]').value === '70');
     await page.keyboard.press('Escape'); await frames();
-    await click(400 + dw / 2, 300 + dh / 2); assert.deepEqual((await box()).slice(0, 2), [400, 300], 'one Undo puts the positions back');
+    await click(400 + dw / 2, 300 + dh / 2); await partTab(); await becomes(pos, [400, 300], 'one Undo puts the positions back');
     await autoFit();
     await sized(Math.ceil(dw + 25), Math.ceil(dh + 25));
     assert.deepEqual(await sheetSize(), [String(Math.ceil(dw + 25)), String(Math.ceil(dh + 25))], 'the selected dial only');
@@ -21153,11 +22108,14 @@ try {
       if (o.alt) await page.keyboard.down('Alt');
       await page.mouse.move(b.x, b.y, { steps: 3 });
       await frames();
-      const got = `${await t('sheet-readout').textContent()} / ${await page.locator('.ssel-whole').textContent()}`;
+      const read = async () => `${await t('sheet-readout').textContent()} / ${await page.locator('.ssel-whole').textContent()}`;
+      const ok = (s) => (want instanceof RegExp ? want.test(s) : s === want);
+      let got = await read();
+      for (const end = Date.now() + 5000; !ok(got) && Date.now() < end; got = await read()) await page.waitForTimeout(50);
       if (o.alt) await page.keyboard.up('Alt');
       await page.keyboard.press('Escape'); if (!o.clicks) await page.mouse.up();
       await page.waitForFunction(() => !document.querySelector('[data-testid=sheet-readout]'));
-      if (!(want instanceof RegExp ? want.test(got) : got === want)) bad.push(`${name}: ${got}`);
+      if (!ok(got)) bad.push(`${name}: ${got}`);
     };
     const snapped = (w, h) => `W ${w} × H ${h} mm / Snapped to part`;
     await setGrips({ Top: 20, Right: 20, Bottom: 20, Left: 20 });
@@ -21169,6 +22127,13 @@ try {
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('right handle on a gripper side, gripper line','right', [823, 350], snapped(820, 700));
     await tries('right handle on a gripper side, sheet edge', 'right', [803, 350], snapped(800, 700));
+    // the drop commits what the readout showed: the gripper line on Plate A's right edge (800), the sheet edge its 20 mm beyond
+    await dragSide('right', 823, 350);
+    let size = await sheetSize();
+    for (const end = Date.now() + 5000; String(size) !== '820,700' && Date.now() < end; size = await sheetSize()) await page.waitForTimeout(50);
+    assert.deepEqual(size, ['820', '700'], `committed on a gripper side: got ${size}`);
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelector('[data-key=sheetW]').value === '100');
     await setGrips({ Top: 0, Right: 0, Bottom: 0, Left: 0 });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('click then click', 'right', [803, 350], snapped(800, 700), { clicks: true });
@@ -21316,7 +22281,9 @@ try {
     assert.deepEqual(await t('cmp-item').evaluateAll((rs) => rs.map((r) => r.dataset.colour)), ['red', 'blue']);
     assert.match(await t('cmd-hist').textContent(), /plate-b\.dxf \(red\)/);
     await t('cmp-lineup-centre').click();
-    assert.equal(await cmpOffX(), 0);
+    let off = await cmpOffX(), prev;
+    for (let i = 0; i < 50 && off !== prev; i++) { prev = off; await page.waitForTimeout(100); off = await cmpOffX(); }
+    assert.deepEqual([prev, off], [0, 0], `Line up Centres: X offset holds still at 0, got ${prev} then ${off}`);
     await t('cmp-lineup-manual').click();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => /X 1\.00,/.test(document.querySelector('[data-testid=cmp-hint]').textContent));
@@ -23138,7 +24105,7 @@ try {
     await page.locator('[data-tool=balloon]').click();
     assert.equal(await t('bal-picture-only').isVisible(), true);
     // a picture tab's sheet is sized to the page: the scale is read from its height
-    const pic = async (x, y) => { const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / Number(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue()); await page.mouse.click(b.x + x * sc, b.y + b.height - y * sc); };
+    const pic = async (x, y) => { const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / await sheetMm(panelControl(page, page.locator('[data-key=sheetH]'))); await page.mouse.click(b.x + x * sc, b.y + b.height - y * sc); };
     await pic(50, 50); await pic(90, 80);
     assert.deepEqual(await balNums(), ['1']);
     await page.locator('[data-tool=select]').click();
@@ -26223,11 +27190,19 @@ try {
     await closeTabs(/./);
     await openGrips(modDoc(), 'mod.dxf');
     await page.locator('[data-tool=nest]').click();
-    assert.match(await prompt(), /^Auto-nest is on a layout tab/);
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 0);
+    assert.match(await prompt(), /^Auto plan is on a layout tab/);
+    assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 0);
     await nestLayout();
     const before = await sheetParts();
-    await t('nest').click();
+    // TODO 373a: the panel button, the command and N all open Auto plan, with the layout's parts ticked
+    for (const [how, press] of [['button', () => t('nest').click()], ['nest', () => typeCmd('nest')], ['n', () => typeCmd('n')]]) {
+      await press();
+      assert.equal(await t('ap-dialog').count(), 1, how + ' opens Auto plan');
+      assert.equal(await t('ap-list').locator('input:checked').count(), 2, how);
+      await page.keyboard.press('Escape');
+      assert.equal(await t('ap-dialog').count(), 0, 'Esc closes it');
+    }
+    await openOldNest();
     const dlg = page.locator('[data-testid=nest-dialog]');
     assert.equal(await dlg.getAttribute('role'), 'dialog'); assert.equal(await dlg.getAttribute('aria-label'), 'Auto-nest'); assert.equal(await dlg.getAttribute('data-state'), 'idle');
     assert.match(await t('nest-sub').textContent(), /^Layout \d+\.dxf · sheet 1000 × 700 mm · gripper 0 mm · gap 5 mm$/);       // TODO 364b1: nestLayout opens its parts from a file
@@ -26244,14 +27219,11 @@ try {
     assert.equal(await sheetParts(), before, 'the dialog does not touch the sheet');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 0, 'Esc closes it');
-    await cmdLine().fill('nest'); await page.keyboard.press('Enter');
-    assert.equal(await page.locator('[data-testid=nest-dialog]').count(), 1, 'the nest command opens it');
-    await t('nest-cancel').click();
   });
 
   await step('Auto-nest: Run packs a preview (not on the sheet), Cancel leaves the sheet as it was, Apply puts the parts on as one undo step, Ctrl+Z takes them off', async () => {
     const before = await sheetParts();
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 6); await nestSetCount(1, 4);
     assert.match(await t('nest-totals').textContent(), /^10 pieces from 2 parts$/);
     await nestRun();
@@ -26265,7 +27237,7 @@ try {
     await nestShot('nest');
     await t('nest-cancel').click();
     assert.equal(await sheetParts(), before, 'Cancel leaves the sheet as it was');
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 6); await nestSetCount(1, 4);
     await nestRun();
     await t('nest-again').click();                                  // Run again: the sheet is still untouched
@@ -26284,7 +27256,7 @@ try {
 
   await step('Auto-nest: too many for the sheet → left-overs listed ("N × name"); a rotations setting changes the run; the next sheet gets a layout tab with them', async () => {
     const tabsBefore = (await tabs()).length;
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 200); await nestSetCount(1, 0);
     await nestRun();
     const placed = Number((await t('nest-placed').textContent()).match(/^(\d+) of 200 placed$/)[1]);
@@ -26309,7 +27281,7 @@ try {
 
   await step('Auto-nest: Stop keeps what was placed so far; a run of 50 parts stays well under 10 s', async () => {
     await nestLayout();
-    await t('nest').click();
+    await openOldNest();
     await nestSetCount(0, 30); await nestSetCount(1, 20);
     const t0 = Date.now();
     await t('nest-run').click(); await nestDone();
@@ -26330,7 +27302,7 @@ try {
     if (only) await nestLayout();
     const reads = (id, re) => page.waitForFunction(([i, s]) => { const e = document.querySelector(`[data-testid=${i}]`); return !!e && new RegExp(s).test('value' in e ? e.value : e.textContent); }, [id, re.source], { timeout: 10000 });   // a waited read
     const before = await sheetParts();
-    await t('nest').click();
+    await openOldNest();
     assert.equal(await t('nest-limitrow').isHidden(), true, 'the time limit shows only with Free angles');
     await t('nest-rot-free').click();
     assert.equal(await t('nest-limitrow').isVisible(), true);
@@ -26376,7 +27348,7 @@ try {
     await said(/Auto-nest: 10 parts placed/);
     await page.keyboard.press('Control+z');
     assert.equal(await sheetParts(), before, 'one undo takes them all off');
-    await t('nest').click();                                        // the choice and the limit are kept; the 3 old choices run as before
+    await openOldNest();                                            // the choice and the limit are kept; the 3 old choices run as before
     assert.equal(await t('nest-rot-free').getAttribute('aria-pressed'), 'true');
     await reads('nest-timelimit', /^5$/);
     for (const key of ['none', 'flip', 'all']) {
@@ -27333,7 +28305,7 @@ try {
     await t('picker').setInputFiles('fixtures/text-only.pdf');
     await page.waitForFunction(() => document.querySelector('.tabs .dtab.on').textContent.startsWith('text-only.pdf'), null, { timeout: 60000 });
     await page.locator('[data-tool=balloon]').click();
-    const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / Number(await panelControl(page, page.locator('[data-key=sheetH]')).inputValue());
+    const b = await page.locator('rect.sheet').boundingBox(), sc = b.height / await sheetMm(panelControl(page, page.locator('[data-key=sheetH]')));
     for (const [x, y] of [[50, 50], [90, 80]]) await page.mouse.click(b.x + x * sc, b.y + b.height - y * sc);
     assert.deepEqual(await balNums(), ['1']);
     await page.evaluate(() => {
@@ -28431,7 +29403,7 @@ try {
     const clickPoint = async (x, y, opts = {}) => {
       const pt = await p.evaluate(([x, y]) => {
         const svg = document.querySelector('[data-testid=canvas] > svg'), v = svg.viewBox.baseVal, b = svg.getBoundingClientRect();
-        const h = +document.querySelector('[data-key=sheetH]').value;
+        const h = document.querySelector('[data-key=sheetH]').value * 10;
         return { x: b.x + (x - v.x) * b.width / v.width, y: b.y + (h - y - v.y) * b.height / v.height };
       }, [x, y]);
       await p.mouse.click(pt.x, pt.y, opts);
@@ -29456,7 +30428,7 @@ try {
   await step('TODO 156b2: on a layout, Draw tools make layout objects on the sheet; they select with a part, move with it, are saved as plain entities, reopen as objects (not parts), nest ignores them, one Undo each', async () => {
     await freshLayoutWithPlate();
     const val = (e, c) => Number(e.r.v[e.r.c.indexOf(c)]);
-    const nestRows = async () => { await t('nest').click(); const n = await page.locator('[data-testid^=nest-row-]').count(); await t('nest-cancel').click(); return n; };
+    const nestRows = async () => { await t('nest').click(); const n = await page.locator('[data-testid^=ap-row-]').count(); await t('ap-close').click(); return n; };
     const rows0 = await nestRows(), n0 = await nParts();
     assert.equal(n0, 1);
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -32919,7 +33891,7 @@ try {
       await t('fit-switch').uncheck();                                   // a 1 × 2 live grid leaves room for the nest
       await panelControl(page, page.locator('[data-key=rows]')).fill('1'); await panelControl(page, page.locator('[data-key=cols]')).fill('2');
       const runFive = async () => {
-        await t('nest').click();
+        await openOldNest();
         for (const input of await page.locator('[data-testid^=nest-count-]').all()) { await input.fill('0'); await input.press('Tab'); }
         await nestSetCount(0, 5); await t('nest-rot-none').click(); await nestRun();
         assert.equal(await t('nest-placed').textContent(), '5 of 5 placed');
@@ -34115,7 +35087,7 @@ try {
       await menu('Layout', 'Add to layout');
       await p.locator('[data-ribbon-tab=Layout]').click();
       for (const key of ['sheetW', 'sheetH']) {
-        const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('2000'); await f.press('Enter');
+        const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('200'); await f.press('Enter');
       }
       await bakeLive(p);
       await p.getByTestId('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
@@ -34363,7 +35335,7 @@ try {
       await menu('Layout', 'Add to layout');
       await p.locator('.tabs .dtab').first().click(); await menu('Layout', 'Add to layout');
       await p.locator('[data-ribbon-tab=Layout]').click();
-      for (const key of ['sheetW', 'sheetH']) { const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('3000'); await f.press('Enter'); }
+      for (const key of ['sheetW', 'sheetH']) { const f = p.locator(`[data-key=${key}]:visible`).first(); await f.fill('300'); await f.press('Enter'); }
       await bakeLive(p);
       await p.getByTestId('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
       const parts = p.locator('[data-group=parts] [data-i]');
@@ -34375,8 +35347,10 @@ try {
       for (let i = 1; i <= 20; i++) { await p.mouse.move(x + i * 4, y + i * 2); await frame(); }
       assert.equal(await drawing.getAttribute('data-keep'), '1', 'a drag move uses the kept base');
       await p.mouse.up(); await frame();
-      const rose = await paints() - before;
-      assert.ok(rose >= 1 && rose <= 2, `a part drag: at most two full paints (start, drop), got ${rose}`);
+      let after = await paints(), prev;
+      for (let i = 0; i < 50 && after !== prev; i++) { prev = after; await frame(); after = await paints(); }
+      const rose = after - before;
+      assert.ok(after === prev && rose >= 1 && rose <= 2, `a part drag: at most two full paints (start, drop), got ${rose} (last two reads ${prev}, ${after})`);
       await drawing.evaluate((c) => { window.__A = c.getContext('2d').getImageData(0, 0, c.width, c.height); c.dataset.nokeep = '1'; });
       await p.evaluate(() => window.p7b2Paint()); await frame();
       const diff = await drawing.evaluate((c) => {
@@ -35300,7 +36274,7 @@ try {
     await t('add-to-layout').click();
     await page.waitForFunction(() => /layout/.test(document.querySelector('.tabs .dtab.on .tname')?.textContent));
     await bakeLive();
-    for (const key of ['sheetW', 'sheetH']) { const c = panelControl(page, page.locator(`[data-key=${key}]`)); await layoutTab(); await c.fill('100000'); await c.blur(); }    await exercise('Layout', '0.05%');
+    for (const key of ['sheetW', 'sheetH']) { const c = panelControl(page, page.locator(`[data-key=${key}]`)); await layoutTab(); await c.fill('10000'); await c.blur(); }    await exercise('Layout', '0.05%');
     await page.locator('.zoombox').getByRole('button', { name: 'Fit', exact: true }).click(); await frames();       // the part sits at the bottom of the 100000 mm sheet
     const wf = await width();
     await typeCmd('all'); await typeCmd('zs'); assert.ok(await width() < wf, 'Zoom Selection on the placed parts zooms in from Fit');
@@ -35734,7 +36708,7 @@ try {
     // Use whole client pixels and the actual view scale, including the free-pick rounding to 0.01 mm.
     const view = await t('overlay').evaluate((el) => { const v = el.viewBox.baseVal; return { x: v.x, y: v.y, width: v.width }; });
     const canvas = await t('canvas').boundingBox(), sc = canvas.width / view.width;
-    const sheetH = Number(await page.locator('[data-key=sheetH]').inputValue());
+    const sheetH = await sheetMm(page.locator('[data-key=sheetH]'));
     const start = { x: Math.round(first.x), y: Math.round(first.y) };
     await page.keyboard.press('Escape'); await page.locator('[data-tool=line]').click();
     await page.mouse.click(start.x, start.y);
@@ -37081,7 +38055,7 @@ try {
       await page.screenshot({ path: `${shotDir}/s175-${inDialog ? 'nest' : 'layout'}-${theme}.png` });
     };
     for (const inDialog of [false, true]) {
-      if (inDialog) await t('nest').click();
+      if (inDialog) await openOldNest();
       for (const theme of ['light', 'dark']) {
         await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
         await page.waitForTimeout(150);
@@ -41124,7 +42098,7 @@ try {
       await field('pa', 30);
       assert.equal(await nParts(), 1);
       await coloursWhen((n) => n >= 20, 'the moved, turned picture is drawn');
-      await t('nest').click(); assert.equal(await page.locator('[data-testid^=nest-row-]').count(), 0, 'Auto-nest has no part to move: the picture stays'); await t('nest-cancel').click();
+      await t('nest').click(); assert.equal(await page.locator('[data-testid^=ap-row-]').count(), 0, 'Auto plan has no part to move: the picture stays'); await t('ap-close').click();
       // a recovered copy keeps the pixels (the autosave copy holds the block's IMAGE)
       let n = []; for (let i = 0; i < 60 && n[0] !== 1; i++) { n = await pics(); if (n[0] !== 1) await page.waitForTimeout(150); }
       assert.deepEqual(n, [1], 'the layout copy holds the picture\'s pixels');

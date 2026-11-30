@@ -7,7 +7,7 @@ import { spaceOf, startHidden, itemVisible } from './doc.js';
 import { polylines } from './compare.js';
 import { hull as convexHull } from './nestshape.js';
 import { baseName } from './savepath.js';
-import { markGeometry, stepRepeat, usableArea } from './layout.js';
+import { markGeometry, stepRepeat, usableArea, TOL } from './layout.js';
 import { titlePartOf } from './titleblock.js';
 import { newDoc, addLayer, addBlock, addEntities, insert, rect, roundRect, line, circle } from './dxf-write.js';
 
@@ -174,7 +174,7 @@ export function relayGrid(lay, gid) {
     return [x0, H - y1, x1, H - y0];
   });                                                            // sheet mm, y down, as stepRepeat's
   if (G.at) L = gridLayout(lay, G, others.map((box) => ({ box })));   // laid around parts at Apply: they block cells again, a copy pushed onto one goes; boxes alone never re-anchor it
-  const blocked = (x, y) => others.some((b) => x < b[2] - 1e-9 && x + pw > b[0] + 1e-9 && y < b[3] - 1e-9 && y + ph > b[1] + 1e-9);
+  const blocked = (x, y) => others.some((b) => x < b[2] - TOL && x + pw > b[0] + TOL && y < b[3] - TOL && y + ph > b[1] + TOL);
   const old = new Map(G.slots.map((s, k) => [s.r + ',' + s.c, k])), spots = gridPlacements(L, H, G.gridPart), slots = [], fresh = [];
   spots.forEach((sp, i) => {
     const [r, c] = L.cells[i], k = old.get(r + ',' + c), p = k != null && alive.get(k), slot = { x: sp.x, y: sp.y, rot: sp.rot, r, c };

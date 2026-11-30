@@ -488,8 +488,21 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
       await page.evaluate((queue) => window.__emit('queue', { ...queue, nextFrom: 'queue', nextWords: 'not a list' }), queue);
       assert.equal(await page.locator('#work-list h2').nth(1).textContent(), 'Next');
       assert.equal((await jobs())[4], 'next|upage-c1b'); // nextWords that is no array is ignored
+      await page.evaluate((queue) => window.__emit('queue', { ...queue, nextWords: ['', '', '', 'one two three four five six seven eight nine ten eleven twelve'] }), queue);
+      assert.equal((await jobs())[4], 'next|upage-c1b one two three four five six seven eight…'); // the queue's own words are cut like a title
+      await page.screenshot({ path: `${shotDir}/work-cut-1024-${colorScheme}.png`, fullPage: true });
       await page.evaluate(() => window.__emit('todo', { sections: [] }));
       assert.equal(await page.locator('#work-list .job > span:last-child').first().textContent(), 'building 275'); // title left out when the TODO has none
+      // Sign-out: put the TODO back so there is data to leak, then none of it may stay in the (hidden) page.
+      await page.evaluate((todo) => window.__emit('todo', todo), todo);
+      assert.ok(await page.locator('#todo-sections .ud-row').count() > 0);
+      assert.ok(await page.locator('#work-list .job .ud-chip', { hasText: 'next' }).count() > 0);
+      await page.locator('#signout').click();
+      await page.locator('#signin').waitFor();
+      assert.equal(await page.locator('#message').textContent(), 'Sign in to see usage.');
+      assert.equal(await page.locator('#dashboard').isVisible(), false);
+      assert.deepEqual(await page.locator('#work-list > *').allTextContents(), ['Now: nothing running', 'Next: nothing planned (no next: line in the queue)', 'Done today: nothing yet']);
+      assert.deepEqual(await page.locator('#todo-sections > *').allTextContents(), ['No TODO uploaded yet.']);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }

@@ -41,13 +41,16 @@ export function extraMap(list) {
   return m;
 }
 
+/** mm: every fit is judged to this, the precision sizes are shown at, so a grid that reads equal to its area fits (TODO 376). */
+export const TOL = 0.01;
+
 /** The most items of `size` that fit in `avail` with `gap` between and the extras after item k (k < n) added. */
 function fitCount(avail, size, gap, extra) {
-  if (!(size > 0) || avail < size) return 0;
+  if (!(size > 0) || avail < size - TOL) return 0;
   let n = 1, used = size;
   for (;;) {
     const next = used + gap + (extra.get(n) || 0) + size;
-    if (next > avail + 1e-9) return n;
+    if (next > avail + TOL) return n;
     used = next; n++;
   }
 }
@@ -70,7 +73,7 @@ function lay(n, size, gap, extra, start) {
 function anchoredLine(start, avail, size, gap, extra, anchor) {
   const before = Math.max(0, fitCount(anchor - start + size, size, gap, extra) - 1);
   const first = anchor - lay(before + 1, size, gap, extra, 0).len + size;
-  return lay(fitCount(start + avail - first, size, gap, extra), size, gap, extra, first).at.filter((at) => at >= start - 1e-9);
+  return lay(fitCount(start + avail - first, size, gap, extra), size, gap, extra, first).at.filter((at) => at >= start - TOL);
 }
 
 /** The status note is empty when all cells can be used. */
@@ -110,8 +113,8 @@ export function stepRepeat(o) {
   const angle = (p) => ((p.rot || 0) % 360 + 360) % 360;
   const candidates = placed.filter((p) => o.gridPart && p.partId === o.gridPart && !p.mirrorX && !p.mirrorY && !p.sc &&
     (String(rotate) === 'best' ? angle(p) === 0 || angle(p) === 270 : angle(p) === (String(rotate) === '90' ? 270 : 0)) &&
-    p.box[0] >= area.x - 1e-9 && p.box[1] >= area.y - 1e-9 &&
-    p.box[2] <= area.x + area.w + 1e-9 && p.box[3] <= area.y + area.h + 1e-9);
+    p.box[0] >= area.x - TOL && p.box[1] >= area.y - TOL &&
+    p.box[2] <= area.x + area.w + TOL && p.box[3] <= area.y + area.h + TOL);
   const anchor = partW > 0 && partH > 0 && candidates.sort((a, b) => Math.hypot(a.box[0], a.box[1]) - Math.hypot(b.box[0], b.box[1]))[0];
   let rotated = false;
   const at = o.at;                              // [x, y, rotated]: an applied grid that was anchored, laid again from its own top-left
@@ -144,9 +147,9 @@ export function stepRepeat(o) {
   let skipped = 0, dropped = 0, taken = 0;
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const x = xs[c], y = ys[r];
-    if ((anchor || at) && (x < area.x - 1e-9 || y < area.y - 1e-9 || x + pw > area.x + area.w + 1e-9 || y + ph > area.y + area.h + 1e-9)) { dropped++; continue; }
-    if (matching.some(({ box: b }) => Math.abs(x - b[0]) < 1e-9 && Math.abs(y - b[1]) < 1e-9)) { taken++; continue; }
-    if (occupied.some((b) => x < b[2] - 1e-9 && x + pw > b[0] + 1e-9 && y < b[3] - 1e-9 && y + ph > b[1] + 1e-9)) { skipped++; continue; }
+    if ((anchor || at) && (x < area.x - TOL || y < area.y - TOL || x + pw > area.x + area.w + TOL || y + ph > area.y + area.h + TOL)) { dropped++; continue; }
+    if (matching.some(({ box: b }) => Math.abs(x - b[0]) < TOL && Math.abs(y - b[1]) < TOL)) { taken++; continue; }
+    if (occupied.some((b) => x < b[2] - TOL && x + pw > b[0] + TOL && y < b[3] - TOL && y + ph > b[1] + TOL)) { skipped++; continue; }
     positions.push({ x, y }); cells.push([r, c]);
   }
   const count = positions.length;
@@ -158,7 +161,7 @@ export function stepRepeat(o) {
   } : rotated ? base90 : base0;
   const sheetArea = o.sheetW * o.sheetH;
   const usedPct = sheetArea > 0 ? (count * partW * partH) / sheetArea * 100 : 0;
-  const fits = count > 0 && (!!(anchor || at) || (gridW <= area.w + 1e-9 && gridH <= area.h + 1e-9));
+  const fits = count > 0 && (!!(anchor || at) || (gridW <= area.w + TOL && gridH <= area.h + TOL));
   return { cols, rows, baseCols: base.cols, baseRows: base.rows, count, skipped, dropped, taken, rotated, partW: pw, partH: ph, x0, y0, gridW, gridH, usedPct, area, positions, cells, colGaps, rowGaps, manual, fits, anchor: anchor ? [x0, y0, rotated] : at };
 }
 

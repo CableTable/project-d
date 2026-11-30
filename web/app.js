@@ -1,5 +1,6 @@
 // Project D — screen A: the sheet, step and repeat, layers. Layout maths is in layout.js (pure).
 import { h, icon as domIcon } from './dom.js';       // app.js has its own icon() for the ribbon's markup
+import { numStepper } from './numstep.js';
 import { attachCrosshair } from './crosshair.js';
 import { pickColour, swatches } from './colourpicker.js';
 import { recentColours, stripGroups } from './swatchstrip.js';
@@ -12,8 +13,8 @@ import { openShortcuts } from './shortcutdlg.js';
 import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
-import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf } from './layout.js';
-import { needCm, sheetPlans, rollPlans, jumboView } from './printsize.js';
+import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL } from './layout.js';
+import { needCm, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -435,6 +436,9 @@ function flagInvalid(input, bad) {
 const clearInvalid = (input) => { input.addEventListener('focus', () => flagInvalid(input, false)); };
 const SIZE_KEYS = ['sheetW', 'sheetH', ...Object.values(GRIP_KEYS)];     // sheet sizes (the strip on the right panel) and grippers (Print layout tab)
 const JUMBO_KEYS = ['jumboL', 'jumboW', 'rollW', 'rollLen'];
+const BOX_PER = { sheetW: 10, sheetH: 10 };       // TODO 369: the print sheet boxes read cm; state, file and undo stay mm
+const boxText = (key, v) => String(BOX_PER[key] ? +(v / BOX_PER[key]).toFixed(2) : v);
+const JUMBO_PAIR = 'A jumbo sheet needs both L and W';       // the New layout dialog and the panel
 const MAX_SHEET = 100000;              // mm: a sheet side above this is refused (1e308 made invalid SVG)
 const MAX_JUMBO = MAX_SHEET / 10;      // the same length in cm, for the jumbo sizes
 /** The limits of the sheet and gripper fields (grippers never add up past the sheet). */
@@ -448,10 +452,28 @@ const SIZE_FIELDS = {
 };
 const sheetField = (key) => numField(SIZE_FIELDS[key][0], key, SIZE_FIELDS[key][1]);
 const jumboField = (label, key) => numField(label, key, { unit: 'cm', undo: 'Jumbo size', cap: () => MAX_JUMBO });
+const GRID_COUNT = { min: 1, int: true, max: 200 };       // the Rows and Columns boxes
+const stepBoxes = [];                  // every panel number box with - / + (numstep.js), greyed again after a change
+let stepHold = false;                  // a - / + press is going on: its steps are one Undo, however slow the redraws are
+const stepUndo = { onStart: () => { stepHold = true; lastPush = { key: '', t: 0, d: null }; }, onEnd: () => { stepHold = false; lastPush = { key: '', t: 0, d: null }; } };
+const canSwap = () => !!curLay() && !state.fit && state.rows !== state.cols && Math.max(state.rows, state.cols) <= GRID_COUNT.max;       // a swapped count over the max is refused, as typed
+function paintSteps() {
+  for (const box of stepBoxes) box.paint();
+  if (ui.swapBtn) ui.swapBtn.disabled = !canSwap();
+}
+function swapRowsCols() {
+  if (!canSwap()) return;
+  pushLay(curDoc(), null, '', 'Swap rows and columns');
+  [state.rows, state.cols] = [state.cols, state.rows];
+  settingChanged('rows');
+}
 function numField(label, key, opts = {}) {
-  const caption = key === 'sheetW' ? 'W mm' : key === 'sheetH' ? 'H mm' : label;
-  const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', value: String(opts.value ?? state[key]), 'data-key': key });
-  const unit = opts.unit || 'mm';
+  const caption = key === 'sheetW' ? 'W cm' : key === 'sheetH' ? 'H cm' : label;
+  const per = BOX_PER[key] || 1, unit = opts.unit || (BOX_PER[key] ? 'cm' : 'mm');
+  // limits in the box's own unit (cm for the print sheet, 369)
+  const limits = () => (opts.int ? { lo: opts.min ?? 0, hi: opts.max || Infinity }
+    : { lo: +(Math.max(opts.floor ? opts.floor() : 0, opts.min ?? 0) / per).toFixed(6), hi: (opts.cap ? opts.cap() : Infinity) / per });
+  const input = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', value: String(opts.value ?? boxText(key, state[key])), 'data-key': key });
   if (opts.onEnter) {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); opts.onEnter(input.value); }
@@ -462,7 +484,7 @@ function numField(label, key, opts = {}) {
   const refusal = () => {
     const raw = input.value.trim(), v = Number(raw);
     if (!opts.int) {                      // a sheet side, gripper or gap: kept within what the sheet can hold
-      const hi = opts.cap ? opts.cap() : Infinity, lo = Math.max(opts.floor ? opts.floor() : 0, opts.min ?? 0);
+      const { lo, hi } = limits();
       if (raw === '' || !Number.isFinite(v)) return `${label} must be a number in ${unit}: ${lo} ${hi < Infinity ? 'to ' + hi : 'or more'}`;
       if (v > hi) return `${label} can be ${hi} ${unit} at most`;
       if (v < lo) return `${label} must be ${lo} ${unit} or more`;
@@ -483,7 +505,7 @@ function numField(label, key, opts = {}) {
     const gid = opts.int && gridEdit() && curLay().placed[placedNow[state.sel].i].gid;
     if (gid) { typed = { gid, key, v: Math.floor(v) }; return; }
     pushLay(curDoc(), null, sized ? 'sheetsize' : 'set:' + key, sized ? 'Sheet size' : opts.undo || label);
-    state[key] = opts.int ? Math.floor(v) : v;
+    state[key] = opts.int ? Math.floor(v) : +(v * per).toFixed(6);       // toFixed: 32.3 cm is 323 mm, not 323.00000000000006
     settingChanged(key);
     if (JUMBO_KEYS.includes(key)) renderJumbo();
   });
@@ -499,12 +521,16 @@ function numField(label, key, opts = {}) {
     }
     const why = curLay() ? refusal() : '';
     if ((key === 'sheetW' || key === 'sheetH') && curLay() && !Number.isInteger(state[key])) { const was = state[key]; state[key] = Math.round(was) < opts.floor() ? Math.ceil(was) : Math.round(was); touch(); update(); note(`Sheet ${key === 'sheetW' ? 'width' : 'height'} ${was} rounded to whole mm: ${state[key]}`); }
-    input.value = String(state[key]); flagInvalid(input, why); if (why) note(why);
+    input.value = boxText(key, state[key]); flagInvalid(input, why); if (why) note(why);
     if (SIZE_KEYS.includes(key)) syncFields();
   });
   clearInvalid(input);
   ui[key] = input;
-  return h('label', { class: 'field' }, caption, input);
+  input.id = 'nf-' + key;
+  input.classList.add('nbox');
+  const box = numStepper(input, label, limits, { ...stepUndo, caption: h('label', { for: input.id }, caption) });       // not one <label> around it all: it would name the first button
+  stepBoxes.push(box);
+  return box;
 }
 
 function select(options, value, onchange, attrs = {}) {
@@ -867,7 +893,7 @@ function ribbonButton(label, svg, action, { small = false, enabled = () => true,
 }
 function ribbonTool(id, small = false) {
   const t = TOOLS.find((t) => t.id === id);
-  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'nest' ? openNestDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
+  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'nest' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
     { small, enabled: () => id === 'step' || id === 'nest' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
   if (id === 'dimension') {
     b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, '▾'));
@@ -1905,7 +1931,7 @@ function buildRail() {
     if (t.sep) return h('div', { class: 'sep', 'aria-hidden': 'true' });
     const off = !BUILT.has(t.id);                                  // not built yet: greyed, with its name in the tooltip, and a click only says so
     const b = h('button', { class: 'tool' + (off ? ' off' : ''), type: 'button', 'aria-label': t.label, title: off ? t.label + ' · Not built yet' : commandTooltip(t.label, t.id, t.description), 'aria-disabled': off ? 'true' : null, 'data-tool': t.id }, icon(t.svg, { cap: t.cap, join: t.join }));
-    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'nest') openNestDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
+    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'nest') openAutoPlanDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
     ui.toolBtns[t.id] = b;
     if (t.id === 'dimension') dimButton(b);
     if (t.id === 'circle' || t.id === 'arc') { modeButton(b, t.id); paintModeButton(t.id); }
@@ -2186,7 +2212,9 @@ function buildCanvas() {
 
 /** The divisions table under the jumbo sizes: one column per size given, /2 to /5 (or /16). */
 function renderJumbo() {
-  const sizes = [['Sheet L', state.jumboL], ['Sheet W', state.jumboW], ['Roll W', state.rollW]].filter(([, v]) => v > 0);
+  const lone = !(state.jumboL > 0) !== !(state.jumboW > 0);       // a jumbo sheet is L x W: one alone is not a size yet
+  const sizes = [['Sheet L', lone ? 0 : state.jumboL], ['Sheet W', lone ? 0 : state.jumboW], ['Roll W', state.rollW]].filter(([, v]) => v > 0);
+  ui.jumboPair.hidden = !lone;
   const columns = sizes.map(([, v]) => divisions(v, ui.moreDivs ? 16 : 5));
   ui.divBox.hidden = !sizes.length;
   ui.divTable.replaceChildren(
@@ -2203,6 +2231,7 @@ function buildJumboSection() {
     h('h2', { class: 'sec' }, 'Jumbo'),
     h('span', { class: 'lbl' }, 'Jumbo sheet, cm (0 = none)'),
     h('div', { class: 'grid2' }, jumboField('Sheet L', 'jumboL'), jumboField('Sheet W', 'jumboW')),
+    ui.jumboPair = h('span', { class: 'lbl warn', role: 'alert', hidden: true, 'data-testid': 'jumbo-pair' }, JUMBO_PAIR),
     h('span', { class: 'lbl' }, 'Jumbo roll, cm (0 = none)'),
     h('div', { class: 'grid2' }, jumboField('Roll width', 'rollW')),
     ui.divBox = h('div', { class: 'divbox' }, ui.divTable, ui.divMore));
@@ -2246,7 +2275,7 @@ function jumboData() {
     return poly.map(([u, v]) => [p.x + co * u - si * v, p.y + si * u + co * v]);
   });
   return jumboView({ kind: c.sheet && c.roll ? curDoc().jumboKind || 'sheet' : c.sheet ? 'sheet' : 'roll', jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW, rollLen: st.rollLen,
-    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts });
+    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts, cut: st.stripCut });
 }
 
 /** What the PDF dialog's Print data box reads live from the open Layout tab (pdf-export.js printDataTexts), or null (not a layout). */
@@ -2278,11 +2307,13 @@ function renderJumboView() {
   if (!(k > 0)) { ui.jumboDraw.replaceChildren(); return; }
   const x0 = (width - v.L * k) / 2, y0 = (height - v.W * k) / 2, cm = (n) => `${Number(n.toFixed(2))} cm`;
   const rect = (cls, [x, y], [w, ht]) => s('rect', { class: cls, x: x0 + x * k, y: y0 + y * k, width: w * k, height: ht * k });
-  const sheets = v.at.map(([x, y], i) => s('g', { class: 'jv-one' }, rect('jv-piece', [x, y], v.step), rect('jv-sheet', [x, y], v.size),
-    i < v.partSheets && v.parts.map((poly) => s('polygon', { class: 'jv-part', points: poly.map(([u, w]) => `${x0 + (x + u) * k},${y0 + (y + w) * k}`).join(' ') }))));
+  const sheets = v.at.map(([x, y, n], i) => { const one = v.shapes?.[n] || v; return s('g', { class: 'jv-one' }, rect('jv-piece', [x, y], one.step), rect('jv-sheet', [x, y], one.size),
+    i < v.partSheets && one.parts.map((poly) => s('polygon', { class: 'jv-part', points: poly.map(([u, w]) => `${x0 + (x + u) * k},${y0 + (y + w) * k}`).join(' ') }))); });
+  const cuts = v.cuts || [[0, 0, v.nL * v.step[0], v.nW * v.step[1]]];
   const side = x0 - 12, mid = y0 + v.W * k / 2;
   ui.jumboDraw.replaceChildren(s('svg', { role: 'img', 'aria-label': `Jumbo ${cm(v.L)} by ${cm(v.W)}. ${v.text.join('. ')}` },
-    rect('jv-waste', [0, 0], [v.L, v.W]), v.count > 0 && rect('jv-cut', [0, 0], [v.nL * v.step[0], v.nW * v.step[1]]), sheets, rect('jv-edge', [0, 0], [v.L, v.W]),
+    rect('jv-waste', [0, 0], [v.L, v.W]), v.count > 0 && cuts.map(([x, y, w, ht]) => rect('jv-cut', [x, y], [w, ht])), sheets, rect('jv-edge', [0, 0], [v.L, v.W]),
+    (v.strips || []).map(([x, y, w, ht]) => rect('jv-strip', [x, y], [w, ht])),
     s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-l', x: x0 + v.L * k / 2, y: y0 - 8, 'text-anchor': 'middle' }, cm(v.L)),
     s('text', { class: 'jv-label', 'data-testid': 'jumbo-view-w', x: side, y: mid, 'text-anchor': 'middle', transform: `rotate(-90 ${side} ${mid})` }, cm(v.W))));
 }
@@ -2325,37 +2356,90 @@ function renderSizes() {
     ...lines.filter(Boolean).map((t) => h('span', { class: 'lbl' }, t)));
   const none = (text) => h('span', { class: 'lbl warn' }, text);
   if (sheet) {
-    const plans = sheetPlans(o);
+    const plans = sheetPlans(o), over = jumboOver(o);
     ui.sizeSheet.replaceChildren(h('strong', null, `Jumbo sheet ${s.jumboL} × ${s.jumboW} cm`),
-      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none('Too big for the jumbo')]));
+      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none(`Too big for the jumbo by ${over.mm} mm (${over.side})`)]));
   }
   if (roll) {
     const plans = rollPlans(o);
     ui.rollPlans.replaceChildren(h('strong', null, `Jumbo roll ${s.rollW} cm`),
       ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
-        s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none('Too wide for the roll')]));
+        s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none(`Too wide for the roll by ${rollOver(o)} mm`)]));
   }
 }
 
-/** Auto plan (autoplandlg.js) on the open layout's part and jumbo. Layouts only: the button sits in Print layout. */
-function openAutoPlanDialog() {
-  const c = jumboCheck();
-  if (!c) return;
-  const { s: st, part } = c, d = curDoc();
-  openAutoPlan({ layName: d.name, partName: part.name, partL: part.w, partW: part.h, partArea: partAreaCm2(part), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
-    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: d.lay.autoPlan,
+/** Auto plan (autoplandlg.js) on the open layout: its parts and the library's to tick, the grid part ticked (none yet: all the layout's). `onSkip`: New layout's. */
+function openAutoPlanDialog(onSkip) {
+  const d = curDoc(), lay = d?.lay;
+  if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
+  const st = lay.s, list = pickableParts(lay);
+  const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
+  // the title block stays where it is whatever print size a row sets: the search packs round it
+  const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
+  openAutoPlan({ onSkip, title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
+    thisSheet: () => {
+      const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
+      return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed } : null;
+    },
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
-    onApply: (set) => applyAutoPlan(d, set) });
+    onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part),
+    onApplyAll: (list, partId) => applyAllStrips(d, list, parts.find((p) => p.id === partId)?.part),
+    onApplyMany: (placements, set) => applyAutoPlanMany(d, placements, set, parts) });
 }
 
-/** An Auto plan row clicked: its sheet, grippers, gaps, ups and Rotate 0° go on the layout's live grid; one undo step. */
-function applyAutoPlan(d, set) {
+/**
+ * A many-part Auto plan row clicked: the packed parts become placed parts, one undo step. A print size row (set) takes the parts that were on the
+ * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" (set null) keeps them, the pack went round them.
+ */
+function applyAutoPlanMany(d, placements, set, parts) {
+  if (curDoc() !== d) return;
+  const lay = d.lay;
+  pushLay(d, null, '', 'Auto plan');
+  if (set) {
+    lay.placed = lay.placed.filter((p) => lay.parts[p.partId]?.obj);
+    lay.s.gridPart = null;
+    Object.assign(lay.s, set, { stripCut: null });
+  } else bakeLiveGrid(lay);
+  const n = addPacked(lay, placements, (id) => parts.find((p) => p.id === id)?.part);
+  state.gapSel = null; gapSig = '';
+  touch(); syncFields(); update();
+  note(`Auto plan: ${n} part${n === 1 ? '' : 's'} placed on a ${fmtSize(lay.s.sheetW)} × ${fmtSize(lay.s.sheetH)} mm sheet. Ctrl+Z takes it back`);
+}
+
+/** An Auto plan row clicked: its part becomes the grid part, and its sheet, grippers, gaps, ups and Rotate 0° go on the live grid; one undo step. */
+function applyAutoPlan(d, set, part) {
   if (curDoc() !== d) return;
   pushLay(d, null, '', 'Auto plan');
+  if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
   Object.assign(d.lay.s, set);
+  if (set.stripCut) d.jumboKind = set.stripCut.kind;     // the Jumbo view shows the jumbo that was cut
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
   touch(); syncFields(); update();
   note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${set.cols} × ${set.rows} ups. Ctrl+Z takes it back`);
+}
+
+/**
+ * "Apply all strips": strip 1 on this tab, strip k on the Layout tab "<name> - strip k" (made, or its contents replaced), with this tab's
+ * jumbo and other settings and the same part; one undo step on each tab. This tab stays in front.
+ */
+function applyAllStrips(d, [first, ...rest], part) {
+  if (curDoc() !== d) return;
+  applyAutoPlan(d, first.set, part);
+  const made = rest.map(({ k, set }) => {
+    const name = `${d.name} - strip ${k + 1}`;
+    let t = state.docs.find((x) => x.lay && x.name === name);
+    if (!t) { t = { name, path: null, dirty: false, lay: LD.newLayout(name) }; state.docs.push(t); thumbWanted.add(t); }
+    pushLay(t, null, '', 'Auto plan');
+    const from = d.lay, id = from.s.gridPart;
+    Object.assign(t.lay, { placed: [], grids: {}, parts: id ? { [id]: { ...from.parts[id] } } : {} });
+    t.lay.s = { ...structuredClone(from.s), ...set };
+    t.jumboKind = d.jumboKind;
+    t.dirty = true;
+    return name;
+  });
+  renderTabs();
+  if (made.length) note(`Auto plan: strip 1 here, ${made.join(', ')} for the others. Ctrl+Z on each tab takes it back`);
 }
 
 /** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */
@@ -2406,7 +2490,8 @@ function buildPanel() {
     state.fit = ui.fit.checked; settingChanged('fit');
   });
   ui.fitText = h('span', { class: 'lbl', 'data-testid': 'fit-state' }, 'On');
-  const rowsF = numField('Rows', 'rows', { min: 1, int: true, max: 200 }), colsF = numField('Columns', 'cols', { min: 1, int: true, max: 200 });
+  const rowsF = numField('Rows', 'rows', GRID_COUNT), colsF = numField('Columns', 'cols', GRID_COUNT);
+  ui.swapBtn = h('button', { class: 'btn', type: 'button', title: 'Swap rows and columns', 'aria-label': 'Swap rows and columns', 'data-testid': 'swap-rc', onclick: swapRowsCols }, '⇄');
   ui.fitNote = h('div', { class: 'lbl warn', 'data-testid': 'fit-note', hidden: true });
   ui.stepHint = h('div', { class: 'lbl', 'data-testid': 'step-hint' });
 
@@ -2437,7 +2522,7 @@ function buildPanel() {
     ui.stepSec = h('section', { class: 'stepbox', 'data-testid': 'step-panel' },
       h('h2', { class: 'sec' }, 'Step and repeat'),
       h('label', { class: 'row swrow' }, h('span', null, 'Fit to sheet'), h('span', { class: 'row' }, ui.fitText, ui.fit)),
-      h('div', { class: 'grid2' }, rowsF, colsF),
+      h('div', { class: 'rowcol' }, rowsF, ui.swapBtn, colsF),
       h('div', { class: 'grid2' }, numField('Gap X', 'gapX', { cap: () => MAX_SHEET }), numField('Gap Y', 'gapY', { cap: () => MAX_SHEET })),
       h('span', { class: 'lbl' }, 'Grippers, mm'),
       h('div', { class: 'grid2', role: 'group', 'aria-label': 'Grippers, mm', 'data-testid': 'grippers' }, ...Object.values(GRIP_KEYS).map(sheetField)),
@@ -2447,7 +2532,7 @@ function buildPanel() {
       h('div', { class: 'readout' }, ui.count, h('span', null, ui.grid), ui.pctSheet),
       ui.fitNote, ui.stepHint,
       h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openNestDialog() }, 'Auto-nest…'))),
+        h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openAutoPlanDialog() }, 'Auto-nest…'))),
     ui.gapSec = h('section', { 'data-testid': 'gap-panel' },
       h('h2', { class: 'sec' }, 'Extra gaps'),
       h('span', { class: 'lbl' }, 'Click a gap between two rows or columns.'),
@@ -2458,10 +2543,10 @@ function buildPanel() {
   ui.dockerPanes = Object.fromEntries(tabs.map(([id]) => [id, h('div', { class: 'docker-pane', 'data-docker': id })]));
   ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'Transform'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6]);
   ui.partJumps = buildPropertyJumps([['Arrange', 'sec-arrange', '⇅'], ['Transform', 'sec-transform', '↻'], ['Duplicate', 'sec-duplicate', '⧉'], ['Group/lock', 'sec-group', '⚿']]);
-  ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.gapSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
+  ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
-  ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, buildSizeSection(), ui.stepFoot);
+  ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, ui.gapSec, buildSizeSection(), ui.stepFoot);
   ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
@@ -2479,7 +2564,7 @@ function buildPanel() {
     enabled[next].click(); enabled[next].focus();
   });
   // Sheet size (mm), pinned above the title bar and edge tabs.
-  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, mm', 'data-testid': 'size-strip', hidden: true }, sheetField('sheetW'), sheetField('sheetH'));
+  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, cm', 'data-testid': 'size-strip', hidden: true }, sheetField('sheetW'), sheetField('sheetH'));
   ui.panelTitle = h('strong', { class: 'panel-title' });
   ui.panelEl = h('aside', { class: 'panel', 'aria-label': 'Right panel' },
     buildPanelResize(), ui.sizeStrip, h('div', { class: 'panel-cols' },
@@ -2627,10 +2712,11 @@ function buildPlacedPanel() {
 
 /** Puts the open layout's fields (jumbo, size, grippers, marks, gaps, rotate, align, rows, columns) in step with the layout that is open. */
 function syncFields() {
-  for (const k of [...SIZE_KEYS, ...JUMBO_KEYS, 'gapX', 'gapY', 'rows', 'cols']) { const el = ui[k]; if (el && document.activeElement !== el) el.value = String(state[k]); }
+  for (const k of [...SIZE_KEYS, ...JUMBO_KEYS, 'gapX', 'gapY', 'rows', 'cols']) { const el = ui[k]; if (el && document.activeElement !== el) el.value = boxText(k, state[k]); }
   ui.cropCheck.checked = state.crop; ui.regCheck.checked = state.reg;
   ui.rotate.value = state.rotate; ui.align.value = state.align;
   renderJumbo();
+  paintSteps();
 }
 
 // ---- layouts: a tab of their own, with their own sheet, parts and step and repeat ----
@@ -2670,7 +2756,7 @@ function askJumbo() {
       const typed = [l, w, roll].map((i) => i.value.trim()), [jumboL, jumboW, rollW] = typed.map(Number);
       const bad = !typed.some(Boolean) ? 'Type a jumbo size, or press Skip'
         : typed.some((t) => t && !(Number(t) > 0 && Number(t) <= MAX_JUMBO)) ? `A jumbo size is more than 0 and at most ${MAX_JUMBO} cm`
-          : !typed[0] !== !typed[1] ? 'A jumbo sheet needs both L and W' : '';
+          : !typed[0] !== !typed[1] ? JUMBO_PAIR : '';
       if (bad) { err.textContent = bad; return; }
       finish({ jumboL, jumboW, rollW });                  // an empty field is Number('') = 0 = none
     };
@@ -2696,7 +2782,8 @@ async function newLayoutTab() {
   const t = freshLayout('Layout ' + n);
   Object.assign(t.lay.s, jumbo);
   addTab(t, false);
-  note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
+  const hint = () => note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
+  if (Object.keys(jumbo).length) openAutoPlanDialog(hint); else hint();       // Skip ({}): by hand, no Auto plan
 }
 function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false, printData = undefined) {
   lay.name = name;
@@ -2806,22 +2893,37 @@ function relayShown(lay, gid, cur) {
 
 // ---- Auto-nest (nestdlg.js is the dialog, nest.js the packer): the preview is only applied by Apply, as one undo step ----
 const nestThumbs = new Map();
-/** Opens the Auto-nest dialog for the open layout. `counts` ({ partId: n }) sets how many of each (the left-overs of the sheet before); `autoRun` runs it at once. */
-function openNestDialog(counts = null, autoRun = false) {
-  const d = curDoc(), lay = d && d.lay;
-  if (!lay) { note('Auto-nest is on a layout tab: Add to layout, or New layout'); return; }
-  const s = lay.s, byId = new Map();
+/** The layout's parts, then the Parts library's others, each with a picture: what Auto plan and Auto-nest list. */
+function pickableParts(lay) {
+  const byId = new Map();
   for (const p of LD.partsForPlacement(lay)) byId.set(p.id, { part: p, thumb: (lib.items.find((r) => r.id === p.id) || {}).thumb || '', inLayout: true });
   for (const rec of lib.items) if (!byId.has(rec.id)) { const part = libPart(rec); if (part) byId.set(rec.id, { part, thumb: rec.thumb || '', inLayout: false }); }
-  const outlines = new Map(), outlineFor = (part) => { if (!outlines.has(part.id)) outlines.set(part.id, outlineOf(part).poly); return outlines.get(part.id); };
-  const parts = [...byId.values()].map(({ part, thumb, inLayout }) => {
-    if (!thumb) { if (!nestThumbs.has(part.id)) nestThumbs.set(part.id, thumbFor(part)); thumb = nestThumbs.get(part.id); }
-    return { id: part.id, name: part.name, w: part.w, h: part.h, thumb, count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) };
+  return [...byId.values()].map((p) => {
+    if (p.thumb) return p;
+    if (!nestThumbs.has(p.part.id)) nestThumbs.set(p.part.id, thumbFor(p.part));
+    return { ...p, thumb: nestThumbs.get(p.part.id) };
   });
+}
+/** The current sheet as the packer sees it: the usable area (grippers and the title block's strip off) and the outlines of the parts already on it. */
+function nestSheet(lay, outlineFor) {
+  const s = lay.s;
   const fixed = LD.placedAll(lay).filter((pl) => !lay.parts[pl.partId].obj).map((pl) => { const part = lay.parts[pl.partId]; return outlineFor(part).map(([u, v]) => PL.toSheet(pl, u, v)); });
   const strip = TB.sheetArea(lay).titleH;       // the sheet's title block keeps the strip along the bottom clear in a new nest
-  const area = { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip };
+  return { area: { x: s.gripLeft, y: s.gripBottom + strip, w: s.sheetW - s.gripLeft - s.gripRight, h: s.sheetH - s.gripTop - s.gripBottom - strip }, fixed };
+}
+/** Opens the Auto-nest dialog for the open layout. `counts` ({ partId: n }) sets how many of each (the left-overs of the sheet before); `autoRun` runs it at once.
+    No menu or key opens it since 373a (they open Auto plan, which nests on this sheet itself since 373c); only the browser test calls it. */
+export function openNestDialog(counts = null, autoRun = false) {
+  const d = curDoc(), lay = d && d.lay;
+  if (!lay) { note('Auto-nest is on a layout tab: Add to layout, or New layout'); return; }
+  const s = lay.s;
+  const outlines = new Map(), outlineFor = (part) => { if (!outlines.has(part.id)) outlines.set(part.id, outlineOf(part).poly); return outlines.get(part.id); };
+  const parts = pickableParts(lay).map(({ part, thumb, inLayout }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb,
+    count: counts ? (counts[part.id] || 0) : (inLayout ? 1 : 0), outline: () => outlineFor(part) }));
+  const { area, fixed } = nestSheet(lay, outlineFor);
   if (!(area.w > 0 && area.h > 0)) { note('Auto-nest: the grippers leave no room on the sheet'); return; }
+  // no button opens it now, so a panel field may still have the focus: closing would give it back and Ctrl+Z would undo its text
+  if (document.activeElement?.matches('input, textarea')) document.activeElement.blur();
   openNest({
     layName: d.name, sheetW: s.sheetW, sheetH: s.sheetH, area, grips: { top: s.gripTop, right: s.gripRight, bottom: s.gripBottom, left: s.gripLeft },
     gap: Math.max(s.gapX, s.gapY), parts, fixed, autoRun,
@@ -2829,21 +2931,30 @@ function openNestDialog(counts = null, autoRun = false) {
     onNextSheet: (res, left) => nextSheet(d, res, left),
   });
 }
-/** The packed parts become placed parts of the layout: one undo step, "Auto-nest"; the new parts are selected. Returns how many. */
-function applyNest(d, res) {
-  const lay = d.lay, r6 = (v) => Math.round(v * 1e6) / 1e6;
-  if (!res || !res.placed) return 0;
-  pushLay(d, null, '', 'Auto-nest');
-  const L = lay.s.gridPart && LD.gridOf(lay);       // the live grid is on the sheet (the nest packed round it): it becomes placed parts
+/** The live grid is on the sheet (the pack went round it): it becomes placed parts. */
+function bakeLiveGrid(lay) {
+  const L = lay.s.gridPart && LD.gridOf(lay);
   if (L && L.count) bakeGrid(lay, 'g' + uid(), LD.placedAll(lay, L).filter((p) => p.src === 'grid').map(placementOf), L);
   lay.s.gridPart = null;
-  const first = lay.placed.length;
-  for (const pl of res.placements) {
-    if (!lay.parts[pl.partId]) { const rec = lib.items.find((r) => r.id === pl.partId), part = rec && libPart(rec); if (!part) continue; lay.parts[pl.partId] = { ...part }; }
+}
+/** Packed placements onto the layout, selected; a part not on it yet is copied from `partOf(id)`. Returns how many. */
+function addPacked(lay, placements, partOf) {
+  const r6 = (v) => Math.round(v * 1e6) / 1e6, first = lay.placed.length;
+  for (const pl of placements) {
+    if (!lay.parts[pl.partId]) { const part = partOf(pl.partId); if (!part) continue; lay.parts[pl.partId] = { ...part }; }
     lay.placed.push(placement1(pl.partId, r6(pl.x), r6(pl.y), pl.rot));
   }
   const n = lay.placed.length - first;
   selLooseMany = Array.from({ length: n }, (_, k) => first + k);
+  return n;
+}
+/** The packed parts become placed parts of the layout: one undo step, "Auto-nest"; the new parts are selected. Returns how many. */
+function applyNest(d, res) {
+  const lay = d.lay;
+  if (!res || !res.placed) return 0;
+  pushLay(d, null, '', 'Auto-nest');
+  bakeLiveGrid(lay);
+  const n = addPacked(lay, res.placements, (id) => { const rec = lib.items.find((r) => r.id === id); return rec && libPart(rec); });
   touch(); update();
   note(`Auto-nest: ${n} part${n === 1 ? '' : 's'} placed, ${Math.round(res.usedPct)} % of the usable sheet used. Ctrl+Z takes them off again`);
   return n;
@@ -2895,7 +3006,7 @@ const layHist = (d) => d.lhist || (d.lhist = Ed.createHistory());
 /** Keeps the layout as it is now for undo; the same key within 0.8 s (arrow key held down) keeps only the first. */
 function pushLay(d, snap, key = '', label) {
   const now = Date.now();
-  if (key && lastPush.key === key && lastPush.d === d && now - lastPush.t < 800) { lastPush.t = now; return; }
+  if (key && lastPush.key === key && lastPush.d === d && (stepHold || now - lastPush.t < 800)) { lastPush.t = now; return; }
   layHist(d).push(snap || laySnap(d.lay), label);
   lastPush = { key, t: now, d };
 }
@@ -3996,10 +4107,11 @@ function renderStep() {
   ui.pctSheet.textContent = layout.count ? Math.round(layout.usedPct) + '% of sheet' : '';
   const bad = layout.count > 0 && !layout.fits;
   ui.fitNote.hidden = !bad;
-  ui.fitNote.textContent = bad ? `Does not fit: the grid is ${fmtSize(layout.gridW)} × ${fmtSize(layout.gridH)} mm, the usable area ${fmtSize(layout.area.w)} × ${fmtSize(layout.area.h)} mm.` : '';
+  ui.fitNote.textContent = bad ? `Does not fit: ${[['wide', layout.gridW, layout.area.w], ['tall', layout.gridH, layout.area.h]].filter(([, g, a]) => g > a + TOL).map(([way, g, a]) => `${fmtSize(g - a)} mm too ${way}`).join(', ')}.` : '';
   ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
   ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
+  paintSteps();
   renderSizes();
   renderJumboView();
 }
@@ -5482,7 +5594,7 @@ const DO = {
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
-  extract: () => extractPart(), nest: () => openNestDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
+  extract: () => extractPart(), nest: () => openAutoPlanDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
   weld: () => shapeSelection('weld'), shapetrim: () => shapeSelection('trim'), intersect: () => shapeSelection('intersect'),
   explode: () => explodeSelected(),
   burst: () => burstSelected(),
@@ -5771,6 +5883,7 @@ function drawSheet() {
   ui.gMarks = s('g', { class: 'marks', 'data-group': 'marks' }, lay ? marks(lay) : []);
   ui.gDims = s('g', { 'data-group': 'dims' }, lay ? dimensions() : []);
   ui.gGaps = s('g', { 'data-group': 'gaps' }, gapShapes(L));
+  ui.gApplied = s('g', { 'data-group': 'applied-gaps' }, [...ui.gGaps.querySelectorAll('[data-applied]')]);       // under the parts: a part under the cursor takes the press, an applied grid's strip only the empty gap
   ui.gGuides = s('g', { 'data-group': 'guides' });
   ui.gAlignment = s('g', { 'data-group': 'alignment' });
   ui.gSheetSel = s('g', { class: 'sheetsel', 'data-group': 'sheetsel' });
@@ -5779,7 +5892,7 @@ function drawSheet() {
     s('rect', { class: 'sheet', x: 0, y: 0, width: W, height: H }),
     ...gripperBand(),
     s('rect', { class: 'printable', x: area.x, y: area.y, width: area.w, height: area.h }),
-    ui.gParts, ui.gMarks, ui.gDims, ui.gGaps, ui.gGuides, ui.gTools, ui.gAlignment, ui.gSheetSel);
+    ui.gApplied, ui.gParts, ui.gMarks, ui.gDims, ui.gGaps, ui.gGuides, ui.gTools, ui.gAlignment, ui.gSheetSel);
   drawTools();
   drawSheetSel();
   drawGuides();
@@ -5915,7 +6028,7 @@ function applyHidden() {
   ui.gParts.style.display = state.hidden.parts ? 'none' : '';
   ui.gMarks.style.display = state.hidden.marks ? 'none' : '';
   ui.gDims.style.display = state.hidden.dims ? 'none' : '';
-  ui.gGaps.style.display = state.hidden.parts ? 'none' : '';
+  ui.gGaps.style.display = ui.gApplied.style.display = state.hidden.parts ? 'none' : '';
   ui.gTools.style.display = ui.gSel.style.display = state.hidden.parts ? 'none' : '';
 }
 
@@ -7236,22 +7349,26 @@ const gapList = (axis, gid) => gapOwner(gid)[gapKey(axis)];
 /** One change to a gap list as one undo step; on an applied grid its copies are laid again (TODO 361). */
 function gapEdit(gid, key, label, change) {
   const cur = gid && selIdxs().length ? curDoc().lay.placed[placedNow[state.sel].i] : null;   // kept selected if the re-lay drops rows before it
+  const was = selIdxs().map((k) => placedNow[k]), loose = was.filter((p) => p.src === 'loose').map((p) => p.i);
   pushLay(curDoc(), null, key, label);
   change();
-  if (gid) relayShown(curDoc().lay, gid, cur); else update();
+  if (gid) { relayShown(curDoc().lay, gid, cur); return; }
+  // placedNow lists the live grid first, so dropped rows would move the selection to another part
+  if (loose.length) selLooseMany = loose; else if (was.some((p) => p.i >= gridNow().count)) selectMany([]);
+  update();
 }
 const gapName = (axis, after) => 'After ' + (axis === 'r' ? 'row ' : 'column ') + after;
 
 /** A click on a gap: it is shaded and its extra gets a field in the panel (rows from the top, columns from the left). */
 function pickGap(key) {
-  const axis = key[0], after = Number(key.slice(1)), gid = gapGrid(), list = gapList(axis, gid);       // gid before the deselect below: it stays the target
+  const axis = key[0], after = Number(key.slice(1)), gid = gapGrid(), list = gapList(axis, gid);
   state.gapSel = { axis, after, gid };
   if (!list.some((e) => e.after === after)) list.push({ after, mm: 0 });
-  if (selIdxs().length) selectMany([]);                                  // 282b1: Extra gaps show with no part selected (grill-282b Q6)
-  if (state.ptab !== 'drawing' || docker.folded) setPtab('drawing');   // and on the Properties tab
+  if (state.ptab !== 'step' || docker.folded || !state.propsOn) setPtab('step');   // Extra gaps are on the Print layout tab (TODO 375)
+  docker.folds['gap-panel'] = false; applySectionFold(ui.gapSec); rememberDocker();   // a folded section cannot take the focus
   update();
   const inp = ui.gapList.querySelector(`[data-gap-field="${key}"]`);
-  if (inp) { inp.focus(); inp.select(); }
+  if (inp) { inp.focus(); inp.select(); inp.scrollIntoView({ block: 'center' }); }   // centre: 'nearest' can leave it under the sticky foot
 }
 /** Drops extra gaps that have no gap to sit in (beyond the last row / column), and empty ones nobody is editing. */
 function pruneGaps() {
@@ -7268,7 +7385,7 @@ function pruneGaps() {
   return changed;
 }
 let gapSig = '';
-/** The list in the Step and repeat panel: one row per extra gap, rebuilt only when the set of gaps changes (so typing keeps its field). */
+/** The list on the Print layout tab: one row per extra gap, rebuilt only when the set of gaps changes (so typing keeps its field). */
 function renderGaps() {
   const gid = gapGrid();
   const items = [...gapList('r', gid).map((e) => ['r', e]), ...gapList('c', gid).map((e) => ['c', e])].sort((a, b) => (a[0] === b[0] ? a[1].after - b[1].after : a[0] < b[0] ? 1 : -1));
@@ -14282,7 +14399,7 @@ function renderEdit() {
   }
   const selected = curLay() ? selIdxs().length > 0 : !!d?.sel?.size;
   ui.guideSec.hidden = !guideTarget() || state.panel === 'library' || (!curLay() && selected);
-  ui.partsSec.hidden = ui.gapSec.hidden = !curLay() || state.panel === 'library' || selected;
+  ui.partsSec.hidden = !curLay() || state.panel === 'library' || selected;
   ui.drawSec.hidden = ui.tinySec.hidden = ui.dupsSec.hidden = !!cmpDoc() || !on || selected;
   ui.outSec.hidden = !!cmpDoc() || !on;                    // stays with a selection: Extract part… needs one
   const sizeBody = (on && selected ? ui.propInfo : ui.drawSec).querySelector('.section-body');

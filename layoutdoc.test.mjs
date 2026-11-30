@@ -1065,7 +1065,9 @@ test('TODO 235: damaged layout settings open with defaults, never throw', () => 
 });
 
 test('366: status bar text counts placed parts and those with any outline off the sheet', () => {
-  const lay = LD.newLayout('Count'), text = () => LD.partCountText(lay, LD.placedAll(lay));
+  // `off` as app.js update() stores it on each placement
+  const stored = (of = lay) => LD.placedAll(of).map((p) => ({ ...p, off: P.offSheet(of.parts[p.partId], p, lay.s.sheetW, lay.s.sheetH) }));
+  const lay = LD.newLayout('Count'), text = () => LD.partCountText(lay, stored());
   Object.assign(lay.s, { sheetW: 400, sheetH: 300, gripBottom: 20, gapX: 0, gapY: 0 });
   assert.equal(text(), 'Parts: 0');
   lay.parts.a = LD.makePart('a', 'Plate', plate(100, 100));
@@ -1083,7 +1085,8 @@ test('366: status bar text counts placed parts and those with any outline off th
   assert.ok(copies > 1);
   assert.equal(text(), `Parts: ${copies}`);                 // every grid copy counts 1
   lay.s.sheetW = 50;                                        // the same copies against a narrower sheet
-  assert.equal(LD.partCountText(lay, LD.placedAll({ ...lay, s: { ...lay.s, sheetW: 400 } })), `Parts: ${copies} · ${copies} off sheet`);
+  assert.equal(LD.partCountText(lay, stored({ ...lay, s: { ...lay.s, sheetW: 400 } })), `Parts: ${copies} · ${copies} off sheet`);
+  assert.equal(LD.partCountText(lay, LD.placedAll({ ...lay, s: { ...lay.s, sheetW: 400 } })), `Parts: ${copies}`, 'only the stored p.off counts: nothing is worked out again');
 });
 
 console.log(n + ' tests passed');

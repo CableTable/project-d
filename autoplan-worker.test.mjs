@@ -21,7 +21,7 @@ test("posts 'best' (top 10 Sheet and Roll so far, done / total) every 1000 combo
 });
 
 test("with split, 'best' goes on while the strips are joined", () => {
-  const out = send({ ...INPUT, upsAcross: r(1, 3), upsAlong: r(1, 12), split: true }).slice(0, -1);
+  const out = send({ ...INPUT, upsAcross: r(1, 3), upsAlong: r(1, 12), multi: true }).slice(0, -1);
   const searched = out.filter((m) => m.done < m.total && m.done % 1000 === 0).length;
   assert.ok(out.length > searched + 1, `${out.length} messages, ${searched} of them from the search`);
   assert.ok(out.every((m, i) => !i || m.done >= out[i - 1].done), 'done never goes back');
