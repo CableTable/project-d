@@ -115,7 +115,7 @@ test('TODO 372: stale only when the part or the jumbo changed, not on float nois
 
 test('TODO 373a: print size ranges and Max sets go to the search; blank = no limit; Max sets only in Sets mode', () => {
   const d = typed();
-  assert.deepEqual([d.mode, d.maxSets, d.turns, d.printL, d.upsAll], ['fill', '', 'free', { min: '0', max: '' }, { min: '', max: '' }]);
+  assert.deepEqual([d.mode, d.maxSets, d.turns, d.turnStep, d.printL, d.upsAll], ['fill', '', 'all', '90', { min: '0', max: '' }, { min: '', max: '' }]);
   const input = (over) => autoPlanInput(BASE, typed(over)).input;
   assert.deepEqual([input().printL, input().printW, input().maxUps], [{ min: 0, max: 0 }, { min: 0, max: 0 }, undefined]);
   assert.deepEqual(input({ printW: { min: '', max: '45.5' } }).printW, { min: 0, max: 45.5 });
@@ -145,13 +145,19 @@ test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or o
 test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {
   const jumbo = { jumboL: 123, jumboW: 42, rollW: 74 }, input = (over) => manyInput(jumbo, typed({ gapX: r(3, 9), gapY: r(5), ...over }));
   assert.deepEqual(input(), { ...jumbo, machineL: 0, machineW: 0, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
-    mode: 'fill', maxSets: 0, rotations: 'free', minParts: 0, maxParts: 0 });
-  const sets = input({ mode: 'sets', maxSets: '2', turns: 'all', upsAll: { min: '3', max: '12' } });
-  assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'all', 3, 12]);
+    mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
+  const sets = input({ mode: 'sets', maxSets: '2', turns: 'free', upsAll: { min: '3', max: '12' } });
+  assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'free', 3, 12]);
+  assert.deepEqual(input({ turnStep: '100' }).rotations, [0, 100, 200, 300]);
+  assert.deepEqual(input({ turnStep: '180' }).rotations, [0, 180]);
+  assert.equal(input({ turnStep: '1' }).rotations.length, 360);
+  assert.equal(input({ turns: 'free', turnStep: 'x' }).rotations, 'free');
+  assert.deepEqual(autoPlanRule('turnStep'), { step: 1, lo: 1, hi: 180 });
   const bad = (over, message) => assert.throws(() => input(over), { name: 'RangeError', message });
   bad({ upsAll: { min: '5', max: '4' } }, 'Ups (all parts): min is more than max');
   bad({ grip: r(-1) }, 'Grippers: give a min of 0 or more');
   bad({ machineL: '50' }, 'Machine max needs both a length and a width');
+  for (const turnStep of ['0', '181', '1.5', '']) bad({ turnStep }, 'Angle step: a whole number of degrees from 1 to 180');
   const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, waste: 13.46 };
   assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
   assert.deepEqual(manyCells('sets', row, ['A', 'B'])[1], ['4 sets = 4 of each']);

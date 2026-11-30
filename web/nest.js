@@ -10,7 +10,7 @@
 //
 // A try (optional, freeTry(seed, total)): job.angles (a degree per piece, that piece is tried at it alone) and job.order (the pieces' order), both by the piece's
 // place in the largest-first list; without them the run is as before.
-// A job:   { area: { x, y, w, h } (mm, y up: where parts may go), gap (mm), rotations: 'none' | 'flip' | 'all' | 'free' (free: as 'all'; nestrun.js adds the random tries),
+// A job:   { area: { x, y, w, h } (mm, y up: where parts may go), gap (mm), rotations: 'none' | 'flip' | 'all' | 'free' (free: as 'all'; nestrun.js adds the random tries), or a list of degrees,
 //            items: [{ id, count, poly: [[x, y], …] }]  poly: the part's outline in mm, its own lower-left corner is 0,0, y up,
 //            fixed: [poly in sheet mm, …]  (parts already on the sheet: kept clear of, never moved), cell (mm, optional) }
 // A placement: { partId, i (the piece's number within its part), rot (0 | 90 | 180 | 270, or any degree from a try; anticlockwise about the part's 0,0), x, y }
@@ -249,7 +249,7 @@ export function cellFor(area) {
  * (the nested parts and `fixed`) over the usable area, %.
  */
 export function* packSteps(job) {
-  const { area, items } = job, gap = Math.max(0, +job.gap || 0), rots = ROTATIONS[job.rotations] || ROTATIONS.all;
+  const { area, items } = job, gap = Math.max(0, +job.gap || 0), rots = Array.isArray(job.rotations) ? job.rotations : ROTATIONS[job.rotations] || ROTATIONS.all;
   const C = job.cell > 0 ? job.cell : cellFor(area);
   const gw = Math.max(0, Math.floor(area.w / C + 1e-9)), gh = Math.max(0, Math.floor(area.h / C + 1e-9)), grid = new Grid(gw, gh);
   const areaTotal = area.w * area.h;

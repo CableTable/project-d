@@ -5,7 +5,7 @@ import { autoPlanMany, divisions } from './web/autoplanmany.js';
 
 const box = (id, w, h) => ({ id, poly: [[0, 0], [w, 0], [w, h], [0, h]] });
 // a 20 × 10 cm jumbo, only the whole of it (print size L at least 20 cm)
-const base = { jumboL: 20, jumboW: 10, printL: { min: 20, max: 0 }, printW: { min: 10, max: 0 }, gap: 0, grip: 0, rotations: 'all', mode: 'fill', parts: [box('a', 80, 80), box('b', 30, 30)] };
+const base = { jumboL: 20, jumboW: 10, printL: { min: 20, max: 0 }, printW: { min: 10, max: 0 }, gap: 0, grip: 0, rotations: [0, 90, 180, 270], mode: 'fill', parts: [box('a', 80, 80), box('b', 30, 30)] };
 const run = (more, opts) => autoPlanMany({ ...base, ...more }, opts);
 
 test('TODO 373b: divisions are the sides / 1..16 inside the limits, biggest first; a roll takes the longest length allowed', () => {
@@ -16,10 +16,11 @@ test('TODO 373b: divisions are the sides / 1..16 inside the limits, biggest firs
   assert.deepEqual(divisions({ rollW: 40 })[0], { kind: 'roll', w: 40, h: 40 });
 });
 
-test('TODO 373b: Fill is one of each, the set again while it fits, then the part that fits most; limits on all parts only drop the row', () => {
+test('TODO 373b: Fill searches the count combinations: at least one of each, the most parts; limits on all parts only drop the row', () => {
   const [row] = run({});
-  assert.deepEqual([row.w, row.h, row.counts[0], row.all], [20, 10, 2, true]);
-  assert.ok(row.counts[1] > 2, 'the leftover is filled with the small part: ' + row.counts);
+  // a second 80 mm square would cost more 30 mm squares than it adds, so one: no set is repeated
+  assert.deepEqual([row.w, row.h, row.counts[0]], [20, 10, 1]);
+  assert.ok(row.counts[1] > 8, 'the rest is the small part: ' + row.counts);
   assert.equal(row.total, row.counts[0] + row.counts[1]);
   assert.ok(Math.abs(row.waste - (100 - (row.counts[0] * 6400 + row.counts[1] * 900) / 200)) < 1e-6);
   assert.deepEqual(run({ maxParts: row.total - 1 }), []);
@@ -27,23 +28,44 @@ test('TODO 373b: Fill is one of each, the set again while it fits, then the part
   assert.equal(run({ minParts: row.total, maxParts: row.total }).length, 1);
 });
 
-test('TODO 373b: Sets are whole sets only, at most Max sets; a size without a whole set is skipped, in Fill it is kept below', () => {
+test('TODO 373b: Fill ties on parts go to the least wastage, with three parts too', () => {
+  // 200 × 100 mm: a (100 × 100) once, then two of b or c (50 × 100). Every part is there, no area is left
+  const [row] = run({ parts: [box('a', 100, 100), box('b', 50, 100), box('c', 50, 100)] });
+  assert.deepEqual([row.counts, row.waste], [[1, 1, 1], 0]);
+  // two sizes of strip: three parts hold one or two of the wide one; two wide ones waste less
+  const [two] = run({ parts: [box('wide', 80, 100), box('thin', 40, 100)] });
+  assert.deepEqual([two.counts, two.total], [[1, 3], 4]);
+});
+
+test('TODO 373b: Sets are whole sets only, at most Max sets; a size without one of each part is skipped in both modes', () => {
   assert.deepEqual(run({ mode: 'sets' })[0].counts, [2, 2]);
   assert.deepEqual(run({ mode: 'sets', maxSets: 1 })[0].counts, [1, 1]);
   const big = [box('a', 300, 300), box('b', 30, 30)];
   assert.deepEqual(run({ mode: 'sets', parts: big }), []);
-  assert.equal(run({ parts: big })[0].all, false);
-  assert.deepEqual(run({ parts: [box('a', 300, 300), box('b', 400, 30)] }), []);
+  assert.deepEqual(run({ parts: big }), []);
 });
 
-test('TODO 373b: rows with every part come first, then more parts; progress per size; stop keeps what was found', () => {
-  const seen = [], input = { printL: undefined, printW: undefined };
+test('TODO 373b: more parts come first; progress per size; stop keeps what was found', () => {
+  const seen = [], input = { printL: undefined, printW: undefined, parts: [box('a', 40, 40), box('b', 30, 30)] };
   const rows = run(input, { progress: (done, total) => seen.push([done, total]) });
   assert.ok(rows.length > 1 && rows.length <= 10);
-  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].all > rows[i].all || (rows[i - 1].all === rows[i].all && rows[i - 1].total >= rows[i].total), JSON.stringify(rows));
+  assert.ok(rows.every((r, i) => r.counts.every((c) => c > 0) && (!i || rows[i - 1].total >= r.total)), JSON.stringify(rows));
   assert.deepEqual(seen.at(-1), [seen.length, seen.length]);
   let n = 0;
   assert.equal(run(input, { stop: () => n++ >= 1 }).length, 1);
+});
+
+test('TODO 373b: an angle step gives the turns; a Best fit Run stops at its cap with what it found, the others are not capped', () => {
+  const bar = { jumboL: 11, jumboW: 11, printL: { min: 11, max: 0 }, printW: { min: 11, max: 0 }, parts: [box('bar', 120, 10)] };
+  assert.ok(run({ ...bar, rotations: [0, 45, 90, 135, 180, 225, 270, 315] })[0].total >= 1);
+  let t = 0;
+  const sizes = { printL: undefined, printW: undefined, parts: [box('a', 40, 40), box('b', 30, 30)] }, seen = [];
+  const opts = { now: () => (t += 100), budget: 1000, cap: 3000, progress: (done, total) => seen.push([done, total]) };
+  assert.ok(run({ ...sizes, rotations: 'free' }, opts).length > 0);
+  assert.ok(seen.at(-1)[0] < seen.at(-1)[1], 'sizes left out: ' + seen.at(-1));
+  seen.length = 0;
+  run(sizes, opts);
+  assert.equal(seen.at(-1)[0], seen.at(-1)[1]);
 });
 
 test('TODO 373b: Best fit turns a part to any angle (a bar that only goes on the diagonal); 90° steps skips it', () => {

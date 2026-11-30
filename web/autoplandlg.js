@@ -4,10 +4,11 @@
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos } from './autoplan.js';
-import { divisions } from './autoplanmany.js';
+import { divisions, BUDGET, CAP } from './autoplanmany.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
 
 const WARN = 1e6;
+const SLOW = 20;          // Best fit on more print sizes than this asks first
 const MAX_CUTS = 500000;
 const RANGES = [['upsAcross', 'Ups across'], ['upsAlong', 'Ups along'], ['gapX', 'Gap X, mm'], ['gapY', 'Gap Y, mm'], ['grip', 'Grippers, mm'], ['extraX', 'Extra gap X, mm'], ['extraY', 'Extra gap Y, mm']];
 const PRINT = [['printL', 'Print size L'], ['printW', 'Print size W']];
@@ -19,7 +20,7 @@ const bad = (message) => { throw new RangeError(message); };
 export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   const print = () => ({ min: '0', max: '' });
-  return { mode: 'fill', maxSets: '', turns: 'free', upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
+  return { mode: 'fill', maxSets: '', turns: 'all', turnStep: '90', upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
     printL: print(), printW: print(), machineL: '', machineW: '', split: false, strips: '2', stripStep: '5' };
 }
 
@@ -27,6 +28,7 @@ export function autoPlanDefaults({ gapX, gapY, grip }) {
 export function autoPlanRule(key, part, rowStep) {
   if (key.startsWith('print')) return { step: 0.5, lo: 0 };       // Min / Max only, no Step box
   if (key === 'maxSets') return { step: 1, lo: 1 };
+  if (key === 'turnStep') return { step: 1, lo: 1, hi: 180 };
   if (part === 'step') return key.startsWith('ups') ? { step: 1, lo: 1 } : { step: 0.5, lo: 0.5 };
   if (part) return { step: Number(rowStep) > 0 ? Number(rowStep) : 1, lo: key.startsWith('ups') ? 1 : 0 };
   if (key === 'stripStep') return { step: 0.5, lo: 1 };
@@ -106,10 +108,18 @@ function maxSetsOf(typed) {
   return v;
 }
 
+/** Turns → 'free' (any angle), or the degrees: 0, step, 2 × step … below 360. */
+function rotationsOf(typed) {
+  if (typed.turns === 'free') return 'free';
+  const v = num(typed.turnStep);
+  if (!(Number.isInteger(v) && v >= 1 && v <= 180)) bad('Angle step: a whole number of degrees from 1 to 180');
+  return Array.from({ length: Math.ceil(360 / v) }, (_, i) => i * v);
+}
+
 /** The typed fields → autoplanmany.js's input, less the parts. jumbo: { jumboL, jumboW, rollW } (cm). A gap or gripper range gives its Min: the tightest packs most. */
 export function manyInput(jumbo, typed) {
   const min = (key, name) => { const v = num(typed[key].min); if (!(v >= 0)) bad(`${name}: give a min of 0 or more`); return v; };
-  const input = { ...jumbo, ...sizeLimits(typed), gap: Math.max(min('gapX', 'Gap X'), min('gapY', 'Gap Y')), grip: min('grip', 'Grippers'), mode: typed.mode, maxSets: maxSetsOf(typed), rotations: typed.turns };
+  const input = { ...jumbo, ...sizeLimits(typed), gap: Math.max(min('gapX', 'Gap X'), min('gapY', 'Gap Y')), grip: min('grip', 'Grippers'), mode: typed.mode, maxSets: maxSetsOf(typed), rotations: rotationsOf(typed) };
   if ((input.machineL > 0) !== (input.machineW > 0)) bad('Machine max needs both a length and a width');
   const [minParts, maxParts] = ['min', 'max'].map((k) => limit(typed.upsAll[k], 'Ups (all parts): a number from 1, or leave it empty'));
   if (maxParts > 0 && minParts > maxParts) bad('Ups (all parts): min is more than max');
@@ -229,7 +239,9 @@ export function openAutoPlan(cfg) {
   const mode = choice('mode', 'mode', 'Mode', [['fill', 'Fill', 'Search picks how many of each'], ['sets', 'Sets', 'Most whole sets']], () => { maxSets.hidden = typed.mode !== 'sets'; });
   maxSets.hidden = typed.mode !== 'sets';
   // for two or more parts; the one-part grid search lays the part as it is
-  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', 'Whole degrees, 5 s a size'], ['all', '90° steps', 'Quicker']]);
+  const turnStep = named('Angle step, degrees', one('turnStep', 'Angle step, degrees'));
+  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', `Whole degrees, ${BUDGET / 1000} s a size, ${CAP / 60000} min a Run`], ['all', 'Angle step', 'Quicker with a big step']], () => { turnStep.hidden = typed.turns !== 'all'; });
+  turnStep.hidden = typed.turns !== 'all';
 
   const list = cfg.parts.map((p, i) => {
     const box = h('input', { type: 'checkbox', checked: ticked.has(p.id), 'data-testid': `ap-tick-${i}`, 'aria-label': p.name });
@@ -241,7 +253,7 @@ export function openAutoPlan(cfg) {
     h('span', { class: 'lbl' }, 'Parts'),
     list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
     h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
-    h('span', { class: 'lbl' }, 'Turns'), turns);
+    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep);
 
   const partText = h('span', { 'data-testid': 'ap-part' });
   const jumbo = [cfg.jumboL > 0 && cfg.jumboW > 0 && `sheet ${n(cfg.jumboL)} × ${n(cfg.jumboW)} cm`, cfg.rollW > 0 && `roll ${n(cfg.rollW)} cm`].filter(Boolean).join(' · ');
@@ -267,17 +279,20 @@ export function openAutoPlan(cfg) {
   const runBtn = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'ap-run', onclick: () => run() }, 'Run');
   const stopBtn = h('button', { class: 'btn danger', type: 'button', 'data-testid': 'ap-stop', disabled: true, onclick: () => end('Stopped') }, 'Stop');
 
+  const cancelBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-cancel', hidden: true, onclick: () => { count(); runBtn.focus(); } }, 'Cancel');
+
   const dlg = h('div', { class: 'pdlg autoplandlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Auto plan', 'data-testid': 'ap-dialog', 'data-state': 'idle' },
     h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }),
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => close() }, '×')),
     h('div', { class: 'pd-body' }, left, right),
     h('div', { class: 'pd-footer' }, bar, status, h('span', { style: 'flex:1' }),
-      h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => close() }, 'Close'), stopBtn, runBtn));
+      h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => close() }, 'Close'), cancelBtn, stopBtn, runBtn));
   const back = h('div', { class: 'pdlg-back' }, dlg);
 
   /** The line under the fields: how many combinations, or why Run is off. */
   function count() {
     asked = false;
+    cancelBtn.hidden = true;
     runBtn.textContent = 'Run';
     ready = null;
     countText.textContent = '';
@@ -288,7 +303,7 @@ export function openAutoPlan(cfg) {
       try {
         if (!part) {
           const input = manyInput({ jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW }, typed), sizes = divisions(input).length;
-          ready = { many: true, input };
+          ready = { many: true, input, sizes };
           countText.textContent = `${sizes} print size${sizes === 1 ? '' : 's'}`;
         } else {
           ready = autoPlanInput(base, typed);
@@ -415,6 +430,15 @@ export function openAutoPlan(cfg) {
       warn.textContent = 'More than 1,000,000 combinations: this can take a long time. Press Run anyway to start.';
       return;
     }
+    if (ready.many && ready.input.rotations === 'free' && ready.sizes > SLOW && !asked) {
+      asked = true;
+      cancelBtn.hidden = false;
+      warn.textContent = `Best fit on ${ready.sizes} print sizes: about ${Math.ceil(ready.sizes * BUDGET / 60000)} min. A Run stops at ${CAP / 60000} min and keeps its rows.`;
+      warn.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (ready.many) { asked = false; warn.textContent = ''; }
+    cancelBtn.hidden = true;
     runBtn.textContent = 'Run';
     last = null;
     sel = null;
@@ -439,7 +463,7 @@ export function openAutoPlan(cfg) {
     } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     worker.onmessage = (e) => {
       const m = e.data;
-      if (m.type === 'best') { last = { ...m, ...many }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end('Done'); else failed(m.error);
+      if (m.type === 'best') { last = { ...m, ...many }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end(m.capped ? `Stopped at ${CAP / 60000} min` : 'Done'); else failed(m.error);
     };
     worker.onerror = (e) => failed(e.message || 'the worker did not start');
     dlg.dataset.state = 'running';

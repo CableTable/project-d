@@ -12257,7 +12257,8 @@ try {
     await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
     await tick('Plan A').and(page.locator(':checked')).waitFor();
     await shows('ap-part', 'Part 100 × 60 mm (Plan A)');
-    await becomes(() => pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'true', 'false']);
+    await becomes(() => pressed('ap-mode-fill', 'ap-mode-sets', 'ap-turns-free', 'ap-turns-all'), ['true', 'false', 'false', 'true']);
+    await shows('ap-turnStep', '90');
     await becomes(() => ap('Increase Max sets').isVisible(), false);
 
     // print size Min / Max: - / + by 0.5, a size outside is not listed
@@ -12331,6 +12332,16 @@ try {
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
     const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
     const three = async () => { await tick('Plan B').check(); await tick('Plan C').check(); await shows('ap-part', '3 parts ticked'); };
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo373b-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
 
     // no jumbo: the reason, Run off
     await t('nest').click(); await dlg.waitFor();
@@ -12342,6 +12353,23 @@ try {
     for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
     await t('nest').click(); await dlg.waitFor();
     await three();
+
+    // Turns: the angle step (90) has - / +; Best fit on more than 20 print sizes says how long first, Cancel does not run
+    const step = t('ap-turnStep');
+    await dlg.getByRole('button', { name: 'Increase Angle step, degrees', exact: true }).click();
+    await becomes(() => step.inputValue(), '91');
+    await step.fill('181');
+    await shows('ap-warn', 'Angle step: a whole number of degrees from 1 to 180');
+    await step.fill('90');
+    await t('ap-turns-free').click();
+    await becomes(() => step.isVisible(), false);
+    await t('ap-run').click();
+    await becomes(async () => /^Best fit on \d+ print sizes: about \d+ min\. A Run stops at 2 min/.test(await t('ap-warn').textContent()), true);
+    await becomes(async () => [await t('ap-cancel').isVisible(), await dlg.getAttribute('data-state')], [true, 'idle']);
+    await looks('estimate');
+    await t('ap-cancel').click();
+    await becomes(async () => [await t('ap-cancel').isVisible(), await t('ap-warn').textContent(), await dlg.getAttribute('data-state')], [false, '', 'idle']);
+
     for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
     await shows('ap-count', '4 print sizes');
 
@@ -12353,8 +12381,9 @@ try {
     await becomes(async () => (await rows.count()) > 0, true, 'Stop keeps the rows');
     await becomes(async () => Number(await dlg.getByRole('progressbar').getAttribute('aria-valuenow')) < 100, true, 'stopped mid-run');
 
-    // Fill, 90° steps: every part on each row, most parts first, sizes inside the range
+    // Fill, angle step 90: every part on each row, most parts first, sizes inside the range
     await t('ap-turns-all').click();
+    await becomes(() => step.inputValue(), '90');
     await run();
     await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
     await becomes(async () => (await cells(1)).length > 1 && (await cells(1)).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
@@ -12367,15 +12396,8 @@ try {
     await rows.nth(1).locator('td').nth(2).click();
     await becomes(async () => [await rows.nth(1).getAttribute('class'), await rows.nth(0).getAttribute('class'), await dlg.count()], ['on', '', 1]);
     await becomes(sheetW, before);
-    for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
-      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
-      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
-      await rows.nth(1).scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
-      await page.screenshot({ path: `${shotDir}/todo373b-fill-${name}.png` });
-    }
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await rows.nth(1).scrollIntoViewIfNeeded();
+    await looks('fill');
 
     // Sets: whole sets, Max sets 1 is one of each; the limit on all parts only drops rows
     await t('ap-mode-sets').click();
