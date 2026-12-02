@@ -44,9 +44,7 @@ export function stripChips({ breaks, forhim, ci } = {}, now = Date.now()) {
 }
 
 export function fiveHourForecast(r, now = Date.now()) {
-  const forecast = windowForecast(r, 0);
-  if (!forecast.hit_at && Date.parse(r.resets) <= now) forecast.at_reset_pct = null;
-  return forecast;
+  return windowForecast(r, 30 * 60e3, now);
 }
 
 export function weeklyForecast(r, now = Date.now()) {
@@ -54,10 +52,10 @@ export function weeklyForecast(r, now = Date.now()) {
   return windowForecast(r, (knight ? 3 : 12) * 3600e3, now);
 }
 
-function windowForecast(r, minElapsed, after = -Infinity) {
+function windowForecast(r, minElapsed, now) {
   const start = Date.parse(r.starts), reset = Date.parse(r.resets), sampled = Date.parse(r.as_of);
   const used = Number(r.used_pct), elapsed = sampled - start;
-  const hasData = Number.isFinite(used) && used > 0 && elapsed > 0 && elapsed >= minElapsed && sampled < reset && reset > after;
+  const hasData = Number.isFinite(used) && used > 0 && elapsed >= minElapsed && sampled < reset && reset > now;
   const at_reset_pct = hasData ? Math.round(used * (reset - start) / elapsed) : null;
   const hit = hasData ? start + elapsed * (100 / used) : Infinity;
   return { agent: r.agent, at_reset_pct, hit_at: hit <= reset ? new Date(hit).toISOString() : null };

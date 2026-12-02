@@ -74,15 +74,28 @@ test('Knight forecasts once the new window has 3 h of data and some use', () => 
   assert.equal(weeklyForecast({ ...row, agent: 'King', as_of: '2026-10-23T12:00:00Z' }, Date.parse('2026-10-23T12:00:00Z')).at_reset_pct, 42);
 });
 
-test('TODO u3d: 5 h forecasts a near hit, leaves flat use on pace and retains a hit before a past reset', () => {
+test('TODO u3d: 5 h forecasts a near hit, leaves flat use on pace and clears the forecast at reset', () => {
   const starts = '2026-12-02T00:00:00Z', resets = '2026-12-02T05:00:00Z', as_of = '2026-12-02T04:00:00Z';
   const row = { agent: 'knight', window: '5h', starts, resets, as_of, used_pct: '96' };
   const hit = { agent: 'knight', at_reset_pct: 120, hit_at: '2026-12-02T04:10:00.000Z' };
   assert.deepEqual(fiveHourForecast(row, Date.parse(as_of)), hit);
   assert.deepEqual(fiveHourForecast({ ...row, used_pct: '0' }, Date.parse(as_of)), { agent: 'knight', at_reset_pct: null, hit_at: null });
-  assert.deepEqual(fiveHourForecast(row, Date.parse(resets) + 60_000), hit); // shown as “before reset”
+  const cleared = { agent: 'knight', at_reset_pct: null, hit_at: null };
+  assert.deepEqual(fiveHourForecast(row, Date.parse(resets)), cleared);
+  assert.deepEqual(fiveHourForecast(row, Date.parse(resets) + 60_000), cleared);
   assert.deepEqual(fiveHourForecast({ ...row, used_pct: '79.9' }, Date.parse(as_of)), { agent: 'knight', at_reset_pct: 100, hit_at: null });
   assert.equal(fiveHourForecast({ ...row, resets: '' }, Date.parse(as_of)).hit_at, null);
+});
+
+test('TODO u3d: 5 h forecasts require at least 30 min of elapsed window time', () => {
+  const row = { agent: 'knight', starts: '2026-12-02T00:00:00Z', resets: '2026-12-02T05:00:00Z' };
+  const forecast = (minute, used_pct) => {
+    const now = Date.parse(row.starts) + minute * 60_000;
+    return fiveHourForecast({ ...row, used_pct, as_of: new Date(now).toISOString() }, now).hit_at;
+  };
+  assert.equal(forecast(5, 2), null);
+  assert.equal(forecast(30, 12), '2026-12-02T04:10:00.000Z');
+  assert.equal(forecast(40, 16), '2026-12-02T04:10:00.000Z');
 });
 
 test('TODO 353c: Hosting sends no-cache for the page, its html, css and js, so a deploy is seen at once (a stale css next to a new js broke the page)', () => {

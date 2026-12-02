@@ -64,9 +64,10 @@ function svg(tag, attrs, parent, text) {
 }
 const until = (secs) => { const m = Math.max(0, Math.round((secs * 1000 - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' m' : m + ' m'; };
 const accountName = (name) => label(String(name).replace(/^pip$/i, 'Pip').replace(/^rowan$/i, 'Rowan')).toLowerCase();
-const hitLabel = (window, hit, now) => {
-  const when = hit <= now ? 'before reset' : window === '5h' ? '~' + HM.format(hit) : noComma(WEEKDAY_HM.format(hit));
-  return (window === '5h' ? '5 h' : 'week') + ' hits 100% ' + when;
+const hitLabel = (window, hit, reset, now) => {
+  const outcome = (window === '5h' ? '5 h' : 'Week') + ' hits 100%';
+  if (hit <= now) return reset > now ? outcome + ' before reset' : outcome;
+  return outcome + ' ' + (window === '5h' ? '~' + HM.format(hit) : noComma(WEEKDAY_HM.format(hit)));
 };
 
 function drawLimits(limits) {
@@ -81,11 +82,12 @@ function drawLimits(limits) {
     const windows = [['5h', h5, short], ['week', week, long]];
     const forecasts = windows.flatMap(([window, row, fc]) => {
       const used = num(row?.used_pct);
-      const capped = used >= 100 && (!row.resets || Date.parse(row.resets) > now);
+      const reset = Date.parse(row?.resets);
+      const capped = used >= 100 && (!row.resets || reset > now);
       const estimate = fc?.hit_at ? Date.parse(fc.hit_at) : null;
       if (!capped && estimate == null) return [];
       const hit = estimate ?? Math.min(now, Date.parse(row.as_of) || now);
-      return [{ window, hit, estimate, rank: window === '5h' || hit <= now ? 0 : 1 }];
+      return [{ window, hit, reset, estimate, rank: window === '5h' || hit <= now ? 0 : 1 }];
     }).sort((a, b) => a.rank - b.rank || a.hit - b.hit);
     summaries.push({ a, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
 
@@ -103,7 +105,7 @@ function drawLimits(limits) {
         mark(el('span', 'ud-muted', ' · ' + reset), 'limits', 'resets', where));
       if (fc?.at_reset_pct != null) {
         const hit = Date.parse(fc.hit_at);
-        const text = fc.hit_at ? hitLabel(window, hit, now) : '~' + fc.at_reset_pct + '% at reset';
+        const text = fc.hit_at ? hitLabel(window, hit, Date.parse(row.resets), now) : '~' + fc.at_reset_pct + '% at reset';
         reading.append(mark(el('span', 'ud-muted', ' · ' + text), 'forecast', fc.hit_at ? 'hit_at' : 'at_reset_pct', where));
       }
       detail.append(reading);
@@ -114,11 +116,11 @@ function drawLimits(limits) {
     box.append(detail);
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-  outlook.replaceChildren(...summaries.map(({ a, rank, hit, estimate, window }) => {
+  outlook.replaceChildren(...summaries.map(({ a, rank, hit, reset, estimate, window }) => {
     const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot', rank === 0 ? '▲' : '●');
     row.dataset.account = a;
     dot.setAttribute('aria-hidden', 'true');
-    const line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, now) : rank === 2 ? 'on pace' : 'no data');
+    const line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
     if (estimate != null) outcome.title = noComma(IST.format(estimate));
     line.append(el('strong', null, a), ' · ', outcome);
     row.append(dot, line);

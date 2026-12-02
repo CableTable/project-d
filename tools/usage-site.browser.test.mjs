@@ -557,7 +557,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto('http://usage.test/');
       await page.locator('#outlook-list li').last().waitFor();
-      const onPace = ['Rook · on pace', 'Bishop · on pace', 'King · on pace', 'Knight · on pace'];
+      const onPace = ['Rook · On pace', 'Bishop · On pace', 'King · On pace', 'Knight · On pace'];
       assert.deepEqual(await outlook(page), onPace);
       assert.equal(await page.title(), 'Usage');
       assert.equal(await page.locator('#top').textContent(), 'Project D');
@@ -583,10 +583,10 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
         if (hits === true) { // 20% in 14 h -> 100% at 70 h, 56 h from now; the IST clock is UTC + 5:30
           const ist = new Date(now + 56 * 3600e3 + 5.5 * 3600e3);
           const when = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ist.getUTCDay()] + ' ' + ist.toISOString().slice(11, 16);
-          assert.equal(await rook.textContent(), 'week hits 100% ' + when);
+          assert.equal(await rook.textContent(), 'Week hits 100% ' + when);
           assert.ok((await rook.getAttribute('title')).endsWith(when.slice(4)), 'the title keeps the full time');
-        } else if (hits) assert.equal(await rook.textContent(), 'week hits 100% before reset');
-        else assert.equal(await rook.textContent(), 'on pace');
+        } else if (hits) assert.equal(await rook.textContent(), 'Week hits 100% before reset');
+        else assert.equal(await rook.textContent(), 'On pace');
       }
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
       assert.equal(await page.locator('#token-chart .token-bar').count(), 28);
@@ -879,8 +879,8 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       const noOverflow = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       const lines = await outlook(page);
       assert.match(lines[0], /^Rook · 5 h hits 100% ~\d\d:\d\d$/);
-      assert.match(lines[1], /^King · week hits 100% (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d\d:\d\d$/);
-      assert.deepEqual(lines.slice(2), ['Bishop · on pace', 'Knight · on pace']);
+      assert.match(lines[1], /^King · Week hits 100% (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d\d:\d\d$/);
+      assert.deepEqual(lines.slice(2), ['Bishop · On pace', 'Knight · On pace']);
       assert.deepEqual(await page.locator('#outlook-list li').evaluateAll((rows) => rows.map((row) => row.className)), ['bad', 'warn', 'ok', 'ok']);
       const top = await page.locator('#top').boundingBox(), refresh = await page.locator('#refresh').boundingBox();
       assert.ok(top.y < refresh.y + refresh.height && refresh.x > top.x + top.width, 'Project D and Refresh share a row');
@@ -940,7 +940,7 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       // Knight's bar and legend return with its tokens; today's totals go in the caption.
       await page.evaluate(() => window.__emit('tokens', { rows: [{ t: Date.now(), Rook: 5.1e6, Bishop: 2.9e6, King: 0, Knight: 5 }] }));
       await page.locator('#token-legend span').nth(3).waitFor({ state: 'attached' });
-      assert.equal((await outlook(page)).at(-1), 'Knight · on pace');
+      assert.equal((await outlook(page)).at(-1), 'Knight · On pace');
       assert.equal(await page.locator('#token-note').textContent(), 'Input + output + cache creation; cache reads excluded. Today so far: Rook 5.1M, Bishop 2.9M, Knight 5.');
       assert.equal(await page.locator('#token-chart text[text-anchor=end]').last().textContent(), '6M'); // 5.1M -> axis 0, 2M, 4M, 6M
       await page.evaluate(() => window.__emit('queue', { rows: [] }));
@@ -1072,8 +1072,8 @@ test('TODO u3d: Usage fits at 412×800 with an open question and four limits in 
       assert.equal(await page.locator('#running-title').textContent(), 'Fix PDF text alignment');
       assert.equal(await page.locator('#next-summary strong').textContent(), 'Clean up layer list actions');
       const lines = await outlook(page);
-      assert.match(lines[0], /^King · week hits 100% [A-Za-z]{3} \d\d:\d\d$/);
-      assert.deepEqual(lines.slice(1), ['Rook · on pace', 'Bishop · on pace', 'Knight · on pace']);
+      assert.match(lines[0], /^King · Week hits 100% [A-Za-z]{3} \d\d:\d\d$/);
+      assert.deepEqual(lines.slice(1), ['Rook · On pace', 'Bishop · On pace', 'Knight · On pace']);
       assert.equal(await page.locator('#done-list').isVisible(), false);
       assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [412, 800]);
       const tab = await page.locator('.page-tabs').boundingBox();
@@ -1115,13 +1115,20 @@ test('TODO u3d: Usage fits at 412×800 with an open question and four limits in 
       assert.match((await outlook(page))[0], /^Knight · 5 h hits 100% ~\d\d:\d\d$/);
       assert.match((await outlook(page))[1], /^Bishop · 5 h hits 100% ~/);
       assert.equal(await knight.getAttribute('class'), 'bad');
+      const active = { ...row('knight', '5h', 96, 4.75, 0.25), as_of: iso(-0.25) };
+      await reading([...limits.slice(0, -1), active]);
+      assert.equal(await knight.locator('.ud-outcome').textContent(), '5 h hits 100% before reset');
       const past = { ...row('knight', '5h', 96, 6, -1), as_of: iso(-2) };
       await reading([...limits.slice(0, -1), past]);
-      assert.equal(await knight.locator('.ud-outcome').textContent(), '5 h hits 100% before reset');
+      assert.equal(await knight.locator('.ud-outcome').textContent(), 'On pace');
+      assert.equal(await knight.getAttribute('class'), 'ok');
       await reading(limits.slice(0, -1));
       assert.equal((await outlook(page)).at(-1), 'Knight · no data');
-      await reading([...limits, { agent: 'King', window: '5h', used_pct: 100, as_of: iso(0) }]);
+      const capped = { agent: 'King', window: '5h', used_pct: 100, as_of: iso(0) };
+      await reading([...limits, { ...capped, resets: iso(1) }]);
       assert.equal((await outlook(page))[0], 'King · 5 h hits 100% before reset');
+      await reading([...limits, capped]);
+      assert.equal((await outlook(page))[0], 'King · 5 h hits 100%');
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
