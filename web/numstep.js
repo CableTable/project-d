@@ -26,8 +26,8 @@ function showStepMenu(button, current, apply) {
   };
   const pop = h('div', { class: 'pop numstep-menu', popover: 'auto', role: 'group', 'aria-label': 'Change step', 'data-testid': 'numstep-menu' },
     presets.map((step) => h('button', { class: 'mi', type: 'button', 'aria-pressed': String(step === current), onclick: () => choose(step) },
-      step, step === current && h('span', { 'aria-hidden': 'true' }, '✓'))),
-    custom);
+      step, step === current && h('span', { class: 'hint', 'aria-hidden': 'true' }, '✓'))),
+    h('div', { class: 'msep', role: 'separator' }), custom);
   pop.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter' && e.target === custom) { e.preventDefault(); choose(custom.value); }

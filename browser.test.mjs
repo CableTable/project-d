@@ -42797,6 +42797,34 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 388d: the number box step menu and the Snap types popover wear the right-click menu look; a swatch right-click shows no browser menu', async () => {
+    await menuItem('View', 'Theme: light');
+    await freshLayoutWithPlate(); await t('ptab-step').click();
+    const look = (sel) => page.locator(sel).evaluate((el) => { const c = getComputedStyle(el), r = el.querySelector('.mi, label'), cr = getComputedStyle(r); return { border: c.borderTopColor + c.borderTopWidth + c.borderTopLeftRadius, shadow: c.boxShadow, row: Math.round(r.getBoundingClientRect().height), pad: cr.paddingLeft + cr.paddingTop, font: cr.fontSize }; });
+    // the Default menu is the yardstick
+    await page.mouse.click(700, 500, { button: 'right' }); await t('ctx-menu').waitFor();
+    const want = await look('[data-testid=ctx-menu]'); await page.keyboard.press('Escape');
+    // the step menu: a row each, the tick at the right as a key hint, one separator before the custom box
+    await page.locator('aside.panel button[aria-label^="Increase"]').first().click({ button: 'right' }); await t('numstep-menu').waitFor();
+    assert.deepEqual(await look('[data-testid=numstep-menu]'), want, 'the step menu has the same border, shadow and row as the right-click menu');
+    assert.equal(await t('numstep-menu').locator('[role=separator]').count(), 1, 'a separator sits before the custom step');
+    assert.equal(await t('numstep-menu').locator('.mi .hint').allTextContents().then((a) => a.join('')), '✓', 'the current step ticks as a hint at the right');
+    await shotBoth('rc388d-step', async () => { if (!(await t('numstep-menu').isVisible())) await page.locator('aside.panel button[aria-label^="Increase"]').first().click({ button: 'right' }); }, async () => { await page.keyboard.press('Escape'); });
+    // the Snap types popover: the same box and rows; a ticked type shows its tick, an unticked one none
+    await t('snap-types-open').click(); await t('snap-types').waitFor({ state: 'visible' });
+    assert.deepEqual(await look('[data-testid=snap-types]'), want, 'the Snap types popover has the same border, shadow and row as the right-click menu');
+    const ticks = await t('snap-types').locator('label').evaluateAll((ls) => ls.map((l) => [l.querySelector('input').checked, getComputedStyle(l.querySelector('input'), '::before').visibility]));
+    assert.ok(ticks.length > 5 && ticks.every(([on, v]) => v === (on ? 'visible' : 'hidden')), 'the tick shows exactly where the box is checked');
+    assert.equal(await t('snap-types').locator('strong').evaluate((el) => getComputedStyle(el).borderBottomWidth), '1px', 'a separator under the title');
+    await shotBoth('rc388d-snap', async () => { if (!(await t('snap-types').isVisible())) await t('snap-types-open').click(); }, async () => { await page.keyboard.press('Escape'); });
+    // right-click on a swatch: the line colour is set at once (TODO 295), no menu of ours and the browser's is cancelled
+    const swatch = page.locator('[data-testid=swatch-strip] .strip-swatch').first();
+    const cancelled = await swatch.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
+    assert.equal(cancelled, true, 'the browser menu is cancelled on a swatch');
+    assert.equal(await t('ctx-menu').count(), 0, 'no menu of ours on a swatch');
+    await closeTabs(/./);
+  });
+
   await step('TODO 111c: pasted picture', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
     try {
