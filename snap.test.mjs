@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_TYPES, SNAP_NAME, snapTypes, preferSnap, perpFoot } from './web/snap.js';
+import { DEFAULT_TYPES, SNAP_NAME, SNAP_MENU, snapTypes, preferSnap, perpFoot } from './web/snap.js';
+
+test('TODO 388c: the Shift+right-click snap menu lists every snap type once, no separator at an end or twice in a row', () => {
+  const kinds = SNAP_MENU.filter((k) => k !== '-');
+  assert.deepEqual([...kinds].sort(), Object.keys(SNAP_NAME).sort());
+  assert.ok(SNAP_MENU[0] !== '-' && SNAP_MENU.at(-1) !== '-' && SNAP_MENU.every((k, i) => k !== '-' || SNAP_MENU[i + 1] !== '-'));
+  assert.deepEqual(SNAP_MENU.slice(0, 5), ['end', 'mid', 'intersection', 'apparent', 'extension'], 'AutoCAD\'s first group');
+});
 
 test('TODO 68c: the perpendicular foot lies on the segment only; zero-length segments have none', () => {
   assert.deepEqual(perpFoot([3, 5], [0, 0], [10, 0]), [3, 0]);

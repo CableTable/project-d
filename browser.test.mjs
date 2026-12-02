@@ -24,7 +24,7 @@ import { closest, pathOf } from './web/modify.js';
 import { svgPath } from './web/draw.js';
 import { bezierOf, nodeType } from './web/shape.js';
 import { COMMANDS, placeBar } from './web/cmdbar.js';
-import { SNAP_NAME } from './web/snap.js';
+import { SNAP_NAME, SNAP_MENU } from './web/snap.js';
 import { Page, writePdf, winAnsi } from './web/pdf-write.js';
 import { tileGrid, readTitleBlock, PAPERS as PDF_PAPERS } from './web/pdf-export.js';
 import { titlePartOf, titleTexts } from './web/titleblock.js';
@@ -81,6 +81,13 @@ function acceptEditablePdf() {
 function skipJumboQuestion() {
   new MutationObserver(() => {
     if (!window.__jumboManual) document.querySelector('[data-testid=jumbo-skip]')?.click();
+  }).observe(document, { childList: true, subtree: true });
+}
+
+// TODO 377: Create with sizes no saved material has asks "Save these sizes as a material?"; older flows answer Don't save. The material step sets __materialManual.
+function skipMaterialQuestion() {
+  new MutationObserver(() => {
+    if (!window.__materialManual) document.querySelector('[data-testid=material-skip]')?.click();
   }).observe(document, { childList: true, subtree: true });
 }
 
@@ -160,7 +167,7 @@ try {
     b.newContext = async (...args) => {
       const context = await newContext(...args);
       await context.addInitScript(acceptEditablePdf);
-      await context.addInitScript(skipJumboQuestion);
+      await context.addInitScript(skipJumboQuestion); await context.addInitScript(skipMaterialQuestion);
       await context.addInitScript(() => {
         if (!localStorage.getItem('pd-test-start-initialized')) {
           localStorage.setItem('pd-start-mode', 'blank');
@@ -5256,9 +5263,9 @@ try {
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
   });
 
-  await step('tools: every rail tool is built (none greyed); Auto-nest opens its dialog and does not become the tool; Select/Step work', async () => {
-    const line = page.locator('[data-tool=nest]');
-    assert.equal((await line.getAttribute('title')).split('\n')[0], 'Auto-nest (N)');
+  await step('tools: every rail tool is built (none greyed); Auto plan opens its dialog and does not become the tool; Select/Step work', async () => {
+    const line = page.locator('[data-tool=autoplan]');
+    assert.equal((await line.getAttribute('title')).split('\n')[0], 'Auto plan (AP)');
     assert.equal(await line.getAttribute('aria-disabled'), null);
     assert.equal(await page.locator('nav.rail button.off').count(), 0, 'nothing is greyed');
     await line.click();
@@ -7301,7 +7308,7 @@ try {
         await pick(80, 80);
         await pick(120, 100); await count(1);
         await pick(120, 100, 'right'); await q('ctx-menu').waitFor();
-        assert.deepEqual(await p.getByRole('menuitem').allTextContents(), ['Select connected', 'Extract part…', 'Keep only this', 'DuplicateCtrl+D', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Close', 'Measure from here', 'Delete']);
+        assert.deepEqual((await p.getByRole('menuitem').allTextContents()).slice(0, 6), ['Select connected', 'Extract part…', 'Keep only this', 'DuplicateCtrl+D', 'Close', 'Measure from here']);       // TODO 388b: D's items are the top group; Group, Ungroup and Delete are in the Edit menu below
         await p.screenshot({ path: `${shotDir}/155c-fixes-menu-${theme}.png` });
         await p.keyboard.press('Escape');
         await p.locator('[data-tool=contour]').click();
@@ -7704,7 +7711,7 @@ try {
 
   await step('TODO 364a: New layout asks for the jumbo (Skip, sheet, roll, both); divisions; saved and reopened; an old layout opens without one; grippers in the panel', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', acceptDownloads: true });
-    await context.addInitScript(() => { window.__jumboManual = true; });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
     try {
       const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
       p.on('pageerror', (e) => errs.push(String(e)));
@@ -7815,7 +7822,7 @@ try {
 
   await step('TODO 370: New layout opens Auto plan after the jumbo sizes; a row applies; Skip on both keeps an empty layout with no undo step', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
-    await context.addInitScript(() => { window.__jumboManual = true; });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
     try {
       const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
       p.on('pageerror', (e) => errs.push(String(e)));
@@ -7880,8 +7887,9 @@ try {
       await p.locator('[data-menu=Edit]').click(); await p.getByRole('menuitem', { name: 'Undo', exact: true }).click();
       await p.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '0');
 
-      // opened from the panel it is the usual dialog: Close, no New layout hint
-      await q('nest').click(); await q('ap-dialog').waitFor();
+      // Opened from the ribbon it is the usual dialog: Close, no New layout hint.
+      await p.locator('[data-ribbon-tab=Layout]').click();
+      await p.locator('.ribbon-body').getByRole('button', { name: 'Auto plan', exact: true }).click(); await q('ap-dialog').waitFor();
       await says('ap-close', /^Close$/);
       await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' });
       await p.waitForFunction(() => !/New layout: set the sheet/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
@@ -7900,6 +7908,99 @@ try {
       await q('start-screen').waitFor({ state: 'hidden' }); await now(10, false);
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
+  });
+
+  await step('TODO 377: New layout: material fills sizes, edit asks to save', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; window.__materialManual = true; });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const layouts = () => p.locator('.tabs .dtab[data-kind=layout]').count();
+      const sizes = () => Promise.all(['l', 'w', 'roll'].map((k) => q('jumbo-' + k).inputValue()));
+      const type = async (l, w, roll) => { await q('jumbo-l').fill(l); await q('jumbo-w').fill(w); await q('jumbo-roll').fill(roll); };
+      const stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('pd-materials') ?? '[]'));
+      const options = () => q('jumbo-material').locator('option').allTextContents();
+      const picked = () => q('jumbo-material').evaluate((e) => e.value);
+      const open = async () => { await q('new-layout').click(); await q('jumbo-dialog').waitFor(); };
+      const skipPlan = async () => { await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' }); };
+      const shoot = async (name) => { for (const theme of ['light', 'dark']) { await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme); await p.screenshot({ path: shotDir + `/todo377-${name}-${theme}.png` }); } await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; }); };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+
+      // no material yet: None, Delete off; typed sizes ask to save (no Update: nothing was picked); a name is needed; the name is plain text
+      await open();
+      assert.deepEqual([await options(), await q('jumbo-material').inputValue(), await q('jumbo-delete').isDisabled(), await sizes()], [['None'], '', true, ['', '', '']]);
+      await type('100', '50', '74'); await q('jumbo-ok').click();
+      await q('material-dialog').waitFor();
+      assert.deepEqual([await q('material-update').count(), await q('material-new').isDisabled(), await q('material-name').inputValue()], [0, true, '']);
+      await q('material-name').fill('Vinyl <i>'); await shoot('prompt');
+      await p.keyboard.press('Enter');
+      await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await layouts(), await stored()], [1, [{ name: 'Vinyl <i>', l: 100, w: 50, roll: 74 }]]);
+
+      // reopened: the last one used is picked and fills the sizes; names are text
+      await open();
+      assert.deepEqual([await options(), await q('jumbo-material').inputValue(), await sizes(), await q('jumbo-delete').isDisabled()], [['None', 'Vinyl <i>'], 'Vinyl <i>', ['100', '50', '74'], false]);
+      assert.equal(await q('jumbo-material').locator('option i').count(), 0, 'the name is not markup');
+      await shoot('dialog');
+      // edited: the prompt offers Update and a prefilled name; a name in use is refused with a line
+      await q('jumbo-l').fill('120'); await q('jumbo-ok').click(); await q('material-dialog').waitFor();
+      assert.deepEqual([await q('material-update').textContent(), await q('material-name').inputValue()], ['Update Vinyl <i>', 'Vinyl <i> 2']);
+      await q('material-name').fill('vinyl <I>'); await q('material-new').click();
+      await p.waitForFunction(() => /already a material called/.test(document.querySelector('[data-testid=material-error]').textContent));
+      assert.equal(await q('material-dialog').count(), 1, 'the prompt stays');
+      await q('material-update').click(); await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await layouts(), await stored()], [2, [{ name: 'Vinyl <i>', l: 120, w: 50, roll: 74 }]]);
+
+      // sizes a material has: no question
+      await open(); await q('jumbo-ok').click();
+      await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await q('material-dialog').count(), await layouts()], [0, 3], 'saved sizes: created at once');
+
+      // Esc in the prompt = Don't save, the layout is still created
+      await open(); await q('jumbo-w').fill('60'); await q('jumbo-ok').click(); await q('material-dialog').waitFor();
+      await p.keyboard.press('Escape');
+      await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await layouts(), (await stored())[0].w], [4, 50]);
+
+      // None + new sizes: Save as new by click; picking it later fills the three boxes, an empty one stays empty
+      await open(); await q('jumbo-material').selectOption(''); assert.deepEqual([await sizes(), await q('jumbo-delete').isDisabled()], [['', '', ''], true]);
+      await type('10', '20', ''); await q('jumbo-ok').click(); await q('material-dialog').waitFor();
+      await q('material-name').fill('Small'); await q('material-new').click(); await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual((await stored()).map((m) => m.name), ['Vinyl <i>', 'Small']);
+      await open(); assert.deepEqual([await q('jumbo-material').inputValue(), await sizes()], ['Small', ['10', '20', '']]);
+      await q('jumbo-material').selectOption('Vinyl <i>'); assert.deepEqual(await sizes(), ['120', '50', '74']);
+
+      // Delete: gone from the list, a line says so, back to None; Cancel and Skip ignore materials
+      await q('jumbo-material').selectOption('Small'); await q('jumbo-delete').click();
+      assert.deepEqual([await options(), await q('jumbo-material').inputValue(), await q('jumbo-note').textContent(), await q('jumbo-delete').isDisabled()], [['None', 'Vinyl <i>'], '', 'Deleted Small', true]);
+      assert.deepEqual((await stored()).map((m) => m.name), ['Vinyl <i>']);
+      await q('jumbo-material').selectOption('Vinyl <i>'); await q('jumbo-cancel').click();
+      await open(); assert.equal(await picked(), '', 'Cancel keeps the last one used');
+      await q('jumbo-material').selectOption('Vinyl <i>'); await q('jumbo-skip').click();
+      assert.equal(await q('material-dialog').count(), 0, 'Skip asks nothing');
+      await open(); assert.equal(await picked(), '', 'Skip keeps the last one used');
+      await q('jumbo-cancel').click();
+
+      // a stored list with bad entries: they are dropped on read
+      await p.evaluate(() => localStorage.setItem('pd-materials', JSON.stringify([{ name: 1 }, 'x', { name: 'Ok', l: 5, w: 6, roll: 0 }, { name: 'Half', l: 5, w: 0, roll: 0 }])));
+      await open(); assert.deepEqual(await options(), ['None', 'Ok']);
+      await q('jumbo-cancel').click();
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+    // blocked storage: no dropdown, no Delete, no question; a line says why; the layout is created as before
+    const blocked = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await blocked.addInitScript(() => { window.__jumboManual = true; window.__materialManual = true; Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+    try {
+      const p = await blocked.newPage(), q = (id) => p.getByTestId(id);
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      await q('new-layout').click(); await q('jumbo-dialog').waitFor();
+      assert.deepEqual([await q('jumbo-material').count(), await q('jumbo-delete').count()], [0, 0]);
+      await p.waitForFunction(() => /storage is blocked/.test(document.querySelector('[data-testid=jumbo-note]').textContent));
+      await q('jumbo-l').fill('100'); await q('jumbo-w').fill('50'); await q('jumbo-ok').click();
+      await q('ap-dialog').waitFor();
+      assert.equal(await q('material-dialog').count(), 0);
+    } finally { await blocked.close(); }
   });
 
   await step('layouts: "+ New layout" and File → New layout; each layout has its own sheet settings; an empty drawing tab shows no sheet', async () => {
@@ -10305,7 +10406,7 @@ try {
     const p = await at(50, 0);
     await shotBoth('extract-menu', async () => { await page.mouse.click(p.x, p.y, { button: 'right' }); await page.waitForSelector('[data-testid=ctx-menu]'); }, async () => { await page.keyboard.press('Escape'); });
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    assert.deepEqual(await ctxItems(), ['Extract part…', 'Keep only this', 'Select connected', 'DuplicateCtrl+D', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Close', 'Measure from here', 'Delete']);
+    assert.deepEqual((await ctxItems()).slice(0, 6), ['Extract part…', 'Keep only this', 'Select connected', 'DuplicateCtrl+D', 'Close', 'Measure from here']);       // TODO 388b: D's items are the top group of the Edit menu
     await page.getByRole('menuitem', { name: 'Extract part…' }).click();
     await nameDlg.waitFor();
     assert.equal(await nameDlg.getAttribute('aria-label'), 'Extract part');
@@ -10764,7 +10865,9 @@ try {
     for (const id of ['bar-keep', 'bar-extract', 'keep-only', 'extract']) assert.equal(await t(id).isDisabled() , id === 'extract' ? false : true, id);
     const p = await at(50, -25);
     await page.mouse.click(p.x, p.y, { button: 'right' }); await page.waitForSelector('[data-testid=ctx-menu]');
-    assert.deepEqual(await ctxItems(), ['Select connected', 'DuplicateCtrl+D', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Measure from here', 'Delete'], 'no Extract or Keep for a dimension');
+    const dimItems = await ctxItems();   // TODO 388b: the Edit menu follows D's items
+    assert.deepEqual(dimItems.slice(0, 2), ['Select connected', 'DuplicateCtrl+D'], 'D\'s items start the menu');
+    assert.ok(!dimItems.some((s) => /^(Extract part|Keep only this)/.test(s)), 'no Extract or Keep for a dimension');
     await page.keyboard.press('Escape');
     await t('extract').click();
     assert.match(await t('cmd-prompt').textContent(), /a kept dimension is not part of a part/);
@@ -10794,7 +10897,7 @@ try {
     assert.equal(await partText(), 'outline · 272 × 120');
   });
 
-  await step('review: layout: the Dimensions row is the real count; the parts list says copies; Apply stays in view; each Add puts a new copy 10 mm further on', async () => {
+  await step('review: layout: the Dimensions row is the real count; the parts list says copies; the count stays in view; each Add puts a new copy 10 mm further on', async () => {
     await page.locator('[data-group=parts] .part-hit').first().click({ force: true });
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
     assert.equal(await page.locator('.layer', { hasText: 'Dimensions' }).locator('.mono').textContent(), '3', 'sheet width and height, and the selected part\'s width');
@@ -10803,14 +10906,14 @@ try {
     await t('ptab-drawing').click();
     assert.match((await partRows())[0], /^outline\|272 × 120 · \d+ copies$/);
     await shotBoth('layout-review');
-    // Apply and the count are in the panel's visible part with the panel scrolled to the top
+    // The sticky count is in view with the panel scrolled to the top.
     await page.setViewportSize({ width: 1440, height: 600 });
     await page.waitForTimeout(200);
     await t('ptab-step').click();
     const panel = await rectOf(page.locator('aside.panel'));
     assert.equal(await page.locator('aside.panel').evaluate((e) => e.scrollTop), 0);
-    const nest = await rectOf(t('nest')), count = await rectOf(t('count'));
-    assert.ok(nest.y >= panel.y && nest.y + nest.height <= panel.y + panel.height + 1, 'Auto-nest is in view: ' + JSON.stringify([nest, panel]));
+    const count = await rectOf(t('count'));
+    assert.equal(await t('nest').count(), 0, 'no Auto-nest button');
     assert.ok(count.y >= panel.y && count.y + count.height <= panel.y + panel.height + 1, 'the count line is in view');
     assert.equal(await t('apply').count(), 0);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -11567,6 +11670,37 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 384: Print data Ups, Part L x W and the Sizes panel count the copies on the sheet: applied, and after one is moved', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Ups count'), small = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0));
+    made.parts.grid = makePart('grid', 'Grid part', small, 1);
+    Object.assign(made.s, { sheetW: 300, sheetH: 100, gridPart: 'grid', rows: 1, cols: 2, fit: false, gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0, jumboL: 123, jumboW: 42 });
+    await t('picker').setInputFiles({ name: 'ups-count.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(bakedFile(made)))) });   // 1 x 2 applied: no live grid
+    await waitTab(page, 'ups-count.dxf');
+    await page.locator('[data-tool=select]').click(); await page.keyboard.press('Escape');
+    const dlg = t('pdf-dialog');
+    const read = async () => {
+      await t('ptab-step').click();
+      const sizes = (await t('size-panel').textContent()).replace(/\s+/g, ' ');
+      await t('pdf-open').click(); await dlg.waitFor(); await t('pdf-tab-one').click(); await t('pdf-page-check').check(); await t('pdf-data-on-layout').check();
+      const data = { ups: await t('pdf-data-ups').textContent(), part: await t('pdf-data-part').textContent() };
+      await t('pdf-cancel').click(); await dlg.waitFor({ state: 'detached' });
+      return { ...data, need: /Print size needed: [\d.]+ × [\d.]+ cm/.exec(sizes)?.[0], per: /\d+ parts \/ sheet/.exec(sizes)?.[0], use: /Part use [\d.]+ %/.exec(sizes)?.[0] };
+    };
+    const A = await read();
+    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true }); await partTab();
+    const x = Number(await t('px').inputValue()); await t('px').fill(String(x + 5)); await t('px').press('Enter');
+    const B = await read();
+    for (const [name, got] of [['applied', A], ['moved 5 mm', B]]) {
+      assert.equal(got.ups, '2', `Ups, ${name}`); assert.equal(got.part, '100 x 60 mm', `Part L x W, ${name}`);
+      assert.match(got.per, /^\d+ parts \/ sheet$/); assert.notEqual(got.per, '0 parts / sheet', `Sizes, ${name}`);
+    }
+    assert.equal(A.need, 'Print size needed: 20.5 × 6.0 cm', 'no grid: the box round the copies');
+    assert.equal(B.need, 'Print size needed: 20.0 × 6.0 cm', 'the moved copy touches the other: 200 mm');
+    await closeTabs(/./);
+  });
+
   await step('TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm', async () => {
     await closeTabs(/./);
     const made = newLayout('Gap after apply'), small = newDoc(4), other = newDoc(4);
@@ -11860,7 +11994,8 @@ try {
     await has('size-need', /31\.0 × 12\.5 cm/);
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
     await says('use-sheet-1', '42.0 × 13.7 cm');
-    await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
+    await has('size-sheet', /6 parts \/ sheet · Part use 62\.7 %/);
+    assert.equal(await t('size-sheet').locator('.sizeplan').first().getAttribute('title'), 'Cut use 100.0 %\nWastage 0 cm²\n9 sheets (3 × 3)\n54 parts per jumbo');
     assert.equal(await t('size-roll').getAttribute('hidden'), '', 'no roll: the roll box is hidden, not just folded away');
     await t('use-sheet-0').click();
     await sheetIs('41', '14', '6', false);
@@ -11881,10 +12016,12 @@ try {
     await field('gapX').fill('6'); await field('rollW').fill('100');
     await says('use-roll-0', '33.3 × 12.5 cm');
     await says('use-roll-1', '31.5 × 12.5 cm · best');
-    await has('size-roll', /roll wastage 0\.0 %[\s\S]*3 across · 18 parts per 12\.5 cm of roll/);
+    await has('size-roll', /18 parts \/ 12\.5 cm · 3 across · Part use 86\.4 %/);
+    const rollTitle = () => t('size-roll').locator('.sizeplan').first().getAttribute('title');
+    assert.match(await rollTitle(), /^Cut use 100\.0 %\nRoll wastage 0\.0 %$/);
     assert.doesNotMatch(await box(), /Wastage .* over/);
     await field('rollLen').fill('1000');
-    await has('size-roll', /Wastage 10 cm² over 1000 cm/);
+    assert.match(await rollTitle(), /\nWastage 10 cm² over 1000 cm$/);
     await undo();
     await page.waitForFunction(() => document.querySelector('[data-key=rollLen]').value === '0', null, { timeout: 10000 });
     await field('rollLen').fill('1000');
@@ -11903,6 +12040,68 @@ try {
     await field('jumboL').fill('20'); await field('jumboW').fill('20'); await field('rollW').fill('10');
     await has('size-sheet', /Too big for the jumbo by [\d.]+ mm \((width|height)\)/);
     await has('size-roll', /Too wide for the roll by [\d.]+ mm/);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 385: Sizes cards replan from the editable rounded print size and keep it on reopen', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Rounded size'), raw = newDoc(4);
+    addEntities(raw, roundRect(0, 0, 300, 300.12345678, 0)); // more than 6 decimals: the saved file rounds them, the edit must survive
+    made.parts.square = makePart('square', 'Square', raw, 1);
+    Object.assign(made.s, { sheetW: 400, sheetH: 400, gripTop: 4, gripBottom: 4, jumboL: 61, jumboW: 61, rollW: 61 });
+    made.placed = [{ partId: 'square', x: 10, y: 10, rot: 0 }, { partId: 'square', x: 410, y: 10, rot: 0 }];
+    const open = async (name, buffer) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    await open('rounded-size.dxf', Buffer.from(writeDxf(layoutRaw(made)).replaceAll('300.123457', '300.12345678'))); // the file read keeps the extra decimals; the save below cuts them to 6
+    const L = t('rounded-w'), W = t('rounded-h'), warn = t('rounded-overlap');
+    const sheet = t('use-sheet-0'), roll = t('use-roll-0');
+    assert.equal(await t('rounded-size').isVisible(), true, 'Rounded up controls are below the print size needed');
+    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 30.8 cm', 'the off-sheet copy is out of the bounding box');
+    assert.match(await t('rounded-size').innerText(), /^Rounded up:/);
+    await becomes(() => Promise.all([L.inputValue(), W.inputValue()]), ['30.0', '31.0']);
+    await becomes(() => sheet.textContent(), '30.5 × 61.0 cm · best');
+    assert.match(await t('size-sheet').innerText(), /1 parts \/ sheet · Part use 48\.4 %/);
+    assert.match(await t('size-roll').innerText(), /2 parts \/ 31\.0 cm · 2 across · Part use 95\.2 %/);
+    const card = t('size-sheet').locator('.sizeplan').first();
+    await card.locator('.lbl').hover();
+    assert.match(await card.getAttribute('title'), /^Cut use 100\.0 %\n/);
+    assert.equal(await sheet.getAttribute('title'), 'Set the print sheet to this size');
+
+    const gripTop = page.locator('[data-key=gripTop]');
+    const copies = () => page.locator('[data-group=parts] [data-i]').evaluateAll((els) => els.map((e) => e.getAttribute('transform')));
+    const before = await copies();
+    await W.fill('30.5'); await W.press('Enter');
+    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3.12 mm');
+    await becomes(() => sheet.textContent(), '30.5 × 30.5 cm · best');
+    await becomes(() => roll.textContent(), '30.5 × 30.5 cm');
+    await becomes(() => gripTop.inputValue(), '4');
+    assert.deepEqual(await copies(), before);
+    await page.keyboard.press('Control+z');
+    await becomes(() => W.inputValue(), '31.0'); assert.equal(await warn.isVisible(), false);
+    await t('rounded-size').getByRole('button', { name: 'Decrease rounded W' }).click();
+    await becomes(() => W.inputValue(), '30.5');
+
+    const saved = await downloaded(() => page.keyboard.press('Control+s'));
+    await closeTabs(/./);
+    await open(saved.name, Buffer.from(saved.text, 'latin1'));
+    await becomes(() => W.inputValue(), '30.5');
+    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3.12 mm');
+    await becomes(() => sheet.textContent(), '30.5 × 30.5 cm · best');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: `${shotDir}/todo385-${theme}.png` });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await W.fill('29'); await W.press('Enter');
+    await becomes(() => W.inputValue(), '30.0123457', 'the parts are the floor');
+    await gripTop.fill('9');
+    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 31.3 cm');
+    await becomes(() => W.inputValue(), '31.5', 'the new needed size resets the edit');
+    assert.equal(await warn.isVisible(), false);
     await closeTabs(/./);
   });
 
@@ -12247,7 +12446,7 @@ try {
     await type({ upsAcross: '2', upsAlong: '3', gapX: '7', gapY: '9', grip: '12' });
     await run();
     const cells = await sheetRows.first().locator('td').allTextContents();
-    assert.deepEqual(cells.slice(2, 5), ['2 × 3', '7 × 9', '12']);
+    assert.deepEqual(cells.slice(2, 5), ['2 × 3 (6)', '7 × 9', '12']);
     await sheetRows.first().locator('td').nth(5).click();
     await dlg.waitFor({ state: 'detached' });
     const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v)));
@@ -12407,6 +12606,74 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 386: Auto plan ranks equal roll lanes first and Jumbo view draws each lane across one metre', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 405, 275, 0));
+    const file = 'roll-lanes.dxf', made = newLayout(file), id = 'roll386';
+    made.parts[id] = makePart(id, 'Roll lanes part', doc, 1);
+    Object.assign(made.s, { gridPart: id, rows: 1, cols: 1, fit: false, rollW: 123, sheetW: 450, sheetH: 300 });
+    await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, file); await t('ptab-step').click();
+
+    const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind=roll]');
+    await t('autoplan').click(); await dlg.waitFor();
+    const fill = async (values) => {
+      for (const [key, value] of Object.entries(values)) { await t(`ap-${key}-min`).fill(value); await t(`ap-${key}-max`).fill(value); }
+    };
+    const lines = (row, col) => rows.nth(row).locator('td').nth(col).locator('div').allTextContents();
+    // fix 3: the default ups ranges (1-10) give 10 equal rows; the better unequal row still shows, below them
+    await fill({ gapX: '0', gapY: '0', grip: '0' });
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done');
+    const sizes = [];
+    for (let i = 0; i < await rows.count(); i++) sizes.push((await lines(i, 1)).join(' | '));
+    const at = sizes.indexOf('40.5 × 27.5 | Lanes 82.5 + 40.5 cm');
+    assert.deepEqual(sizes.map((s) => s.includes('Lanes')), [...Array(10).fill(false), ...Array(sizes.length - 10).fill(true)], sizes.join('; '));
+    assert.ok(at >= 10, sizes.join('; '));
+    assert.equal((await lines(at, 5)).at(-1), '+1.3 %');
+    await fill({ upsAcross: '1', upsAlong: '1' });
+    await t('ap-run').click();
+    await becomes(() => rows.count(), 3);
+    await becomes(() => t('ap-status').textContent(), 'Done');
+    assert.deepEqual(await lines(0, 1), ['41.0 × 27.5']);
+    assert.deepEqual(await lines(0, 5), ['10.91 per m']);
+    assert.deepEqual(await lines(1, 1), ['40.5 × 30.8']);
+    assert.deepEqual(await lines(2, 1), ['40.5 × 27.5', 'Lanes 82.5 + 40.5 cm']);
+    assert.deepEqual(await lines(2, 5), ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
+    const looks = async (what) => {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        await page.screenshot({ path: `${shotDir}/todo386-roll-${what}-${theme}.png` });
+      }
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    await looks('plans');
+
+    const mixed = rows.filter({ hasText: 'Lanes 82.5 + 40.5 cm' });
+    await mixed.getByRole('button', { name: 'Roll' }).click(); await dlg.waitFor({ state: 'detached' });
+    await t('jumbo-view-switch').check();
+    const view = page.locator('.jv-draw svg');
+    await becomes(() => t('jumbo-view-l').textContent(), '100 cm');
+    await becomes(() => view.locator('.jv-one').count(), 9);
+    const geometry = await view.evaluate((svg) => {
+      const num = (el, name) => Number(el.getAttribute(name));
+      const waste = svg.querySelector('.jv-waste'), k = num(waste, 'width') / 100;
+      const offset = (el, axis) => +((num(el, axis) - num(waste, axis)) / k).toFixed(2);
+      const span = (el, axis) => +(num(el, axis) / k).toFixed(2);
+      return {
+        lane2: [...svg.querySelectorAll('.jv-sheet')].filter((el) => offset(el, 'y') === 82.5).map((el) => offset(el, 'x')),
+        cuts: [...svg.querySelectorAll('.jv-cut')].map((el) => [offset(el, 'x'), offset(el, 'y'), span(el, 'width'), span(el, 'height')]),
+      };
+    });
+    assert.deepEqual(geometry, { lane2: [0, 27.5, 55], cuts: [[0, 0, 81, 82.5], [0, 82.5, 82.5, 40.5]] });
+    await looks('view');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    await becomes(() => view.locator('.jv-strip').count(), 0, 'one Undo takes the cut off the layout');
+    await becomes(() => sheetMm(page.locator('[data-key=sheetW]')), 450);
+    await closeTabs(/./);
+  });
+
   await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan parts');
@@ -12419,7 +12686,7 @@ try {
     await t('picker').setInputFiles({ name: 'plan-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
     await waitTab(page, 'plan-grid.dxf');
     await t('ptab-step').click();
-    await t('nest').click(); await t('ap-dialog').waitFor();
+    await typeCmd('autoplan'); await t('ap-dialog').waitFor();
     await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked, nothing placed');
     await becomes(() => t('ap-part').textContent(), 'Part 100 × 60 mm (Plan A)');
     await page.keyboard.press('Escape'); await t('ap-dialog').waitFor({ state: 'detached' });
@@ -12446,7 +12713,7 @@ try {
       await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     };
 
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
     await tick('Plan A').and(page.locator(':checked')).waitFor();
     await shows('ap-part', 'Part 100 × 60 mm (Plan A)');
@@ -12469,7 +12736,7 @@ try {
     await shows('ap-maxSets', '1');
     await becomes(() => ap('Decrease Max sets').isDisabled(), true);
     await run();
-    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1 (1)']);
     await t('ap-turns-all').click();
 
     // two or more: one Ups row, no strips, the one-part rows go
@@ -12492,7 +12759,7 @@ try {
 
     // back to A: its rows again. B alone: A's rows are not shown (a click would apply them to A); B's own run applied makes B the grid part, one Undo
     await tick('Plan A').check();
-    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1 (1)']);
     await becomes(() => t('ap-stale').isVisible(), false);
     await becomes(() => t('ap-multi').isDisabled(), false);
     await tick('Plan A').uncheck(); await tick('Plan B').check();
@@ -12507,7 +12774,7 @@ try {
     assert.equal(await gridPart(), 'a', 'one Undo');
 
     // Mode, Turns and the print size are saved with the layout
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await becomes(() => pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
     await shows('ap-printL-max', '30');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
@@ -12545,13 +12812,13 @@ try {
     };
 
     // no jumbo, one part: the reason, Run off (several parts plan on this sheet: TODO 373c)
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await shows('ap-warn', 'Set a jumbo (sheet or roll) to plan.');
     await becomes(() => t('ap-run').isDisabled(), true);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
 
     for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await three();
 
     // Turns: the angle step (90) has - / +; Best fit on more than 20 print sizes says how long first, Cancel does not run
@@ -12640,7 +12907,7 @@ try {
     const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind]'), stale = t('ap-stale');
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
-    const open = async () => { await t('nest').click(); await dlg.waitFor(); };
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
     const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
@@ -12775,6 +13042,68 @@ try {
     await shows('ap-stale', 'Title block changed since this plan: run again');
     await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
     await shut();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 379: Auto plan parts search hides rows and keeps ticks', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan search');
+    for (const [id, name, w, ht] of [['a', 'S379 Plan A', 100, 60], ['b', 'S379 Plan B', 50, 40], ['c', 'S379 Other C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    await t('picker').setInputFiles({ name: 'plan-search.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-search.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), search = t('ap-search'), head = t('ap-parts-head');
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    // only this step's rows: earlier steps leave other parts ('Plan C', 'Other part') in the library
+    const shown = async () => (await t('ap-list').locator('.nrow:visible .nnm').allTextContents()).filter((n) => n.startsWith('S379 '));
+    const open = async () => { await page.locator('[data-tool=autoplan]').click(); await dlg.waitFor(); };
+    await open();
+    await becomes(() => search.getAttribute('placeholder'), 'Search by name');
+    await becomes(() => head.textContent(), 'Parts');
+    await becomes(shown, ['S379 Plan A', 'S379 Plan B', 'S379 Other C']);
+    await search.fill('  S379 PLAN ');                           // trimmed, any case
+    await becomes(shown, ['S379 Plan A', 'S379 Plan B']);
+    await becomes(() => head.textContent(), 'Parts', 'the hidden part is not ticked');
+    await tick('S379 Plan B').check();
+    await becomes(() => t('ap-part').textContent(), '2 parts ticked');
+    await search.fill('s379 other');
+    await becomes(shown, ['S379 Other C']);
+    await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
+    await tick('S379 Other C').check();
+    await becomes(() => t('ap-part').textContent(), '3 parts ticked', 'the hidden ticks still count');
+    await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
+    await tick('S379 Other C').uncheck();
+    await becomes(() => t('ap-part').textContent(), '2 parts ticked');
+    await search.fill('zzz');
+    await becomes(shown, []);
+    await becomes(() => t('ap-nomatch').textContent(), 'No part matches "zzz"');
+    await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
+    for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo379-search-${shot}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await search.focus();
+    await page.keyboard.press('Escape');                         // the first Esc clears the box, the dialog stays
+    await becomes(() => search.inputValue(), '');
+    await becomes(shown, ['S379 Plan A', 'S379 Plan B', 'S379 Other C']);
+    await becomes(() => t('ap-nomatch').isVisible(), false);
+    await becomes(() => head.textContent(), 'Parts');
+    assert.equal(await dlg.isVisible(), true, 'the dialog is still open');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await open();
+    await becomes(() => search.inputValue(), '', 'the text is not kept');
+    await search.fill('x');
+    await page.evaluate(() => document.activeElement?.blur());   // Esc with focus outside the box closes the dialog
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
 
@@ -12979,9 +13308,9 @@ try {
     await t('ap-gapX-max').press('ArrowDown'); assert.equal(await typed('gapX-max'), '16');
     assert.equal(await ap('Decrease Ups across min').isDisabled(), true);
     for (const name of ['Ups across', 'Ups along']) assert.equal(await ap(`Decrease ${name} step`).isDisabled(), true, 'whole Ups: no step below 1');
-    await ap('Increase Machine max L, cm').click(); assert.equal(await typed('machineL'), '1');
-    await ap('Decrease Machine max L, cm').click(); assert.equal(await typed('machineL'), '0');
-    assert.equal(await ap('Decrease Machine max L, cm').isDisabled(), true);
+    await ap('Increase Print size L, cm max').click(); assert.equal(await typed('printL-max'), '0.5');
+    await ap('Decrease Print size L, cm max').click(); assert.equal(await typed('printL-max'), '0');
+    assert.equal(await ap('Decrease Print size L, cm max').isDisabled(), true);
     await t('ap-multi').check();
     await t('ap-more').locator('summary').click();
     await ap('Increase Strips per side').click({ modifiers: ['Shift'] }); assert.equal(await typed('strips'), '4');
@@ -13015,6 +13344,86 @@ try {
     assert.deepEqual(await both(), ['3', '2']);
     await undo(); assert.equal(await nParts(), 6);
     await closeTabs(/./);
+  });
+
+  await step('TODO 387: right-click a number box button to choose a step, remembered per field', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Step choices');
+    const part = newDoc(4);
+    addEntities(part, roundRect(0, 0, 100, 60, 0));
+    made.parts.grid = makePart('grid', 'Grid part', part, 1);
+    Object.assign(made.s, { sheetW: 400, sheetH: 300, gridPart: 'grid', rows: 2, cols: 3, fit: false, jumboL: 1000, jumboW: 700 });
+    const open = async () => {
+      await t('picker').setInputFiles({ name: 'step-choices.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, 'step-choices.dxf');
+      await t('ptab-step').click();
+    };
+    const width = page.locator('#nf-sheetW'), height = page.locator('#nf-sheetH');
+    const btn = (name) => page.locator('aside.panel').getByRole('button', { name, exact: true });
+    const plus = btn('Increase Width'), minus = btn('Decrease Width');
+    const menu = page.getByTestId('numstep-menu'), custom = menu.getByRole('spinbutton', { name: 'Custom step' });
+    const preset = (step) => menu.getByRole('button', { name: step, exact: true });
+    const rightClick = async (button) => {
+      await button.click({ button: 'right' });
+      await menu.waitFor({ timeout: 2000 });
+    };
+    const choose = async (step) => { await preset(step).click(); await menu.waitFor({ state: 'hidden' }); };
+    const typeStep = async (step) => { await custom.fill(step); await custom.press('Enter'); };
+    try {
+      await open();
+      await rightClick(plus);
+      assert.equal(await preset('1').getAttribute('aria-pressed'), 'true', 'the default is marked');
+      await choose('0.5');
+      assert.equal(await plus.getAttribute('title'), 'Increase W cm by 0.5 (Shift: × 10; hold to repeat; right-click: change step)');
+      await plus.click(); await becomes(() => width.inputValue(), '40.5');
+      await plus.click(); await becomes(() => width.inputValue(), '41');
+      await page.keyboard.press('Control+z'); await becomes(() => width.inputValue(), '40.5', 'one Undo takes back one press');
+      await height.press('ArrowUp'); await becomes(() => height.inputValue(), '31', 'the other field still steps by 1');
+      await page.reload(); await t('count').waitFor({ state: 'attached' });
+      await open();
+      await rightClick(minus);
+      assert.equal(await preset('0.5').getAttribute('aria-pressed'), 'true', 'the choice survives reload');
+      await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+      await width.press('ArrowUp'); await becomes(() => width.inputValue(), '40.5', 'the arrow uses the saved step');
+      await width.press('ArrowDown'); await becomes(() => width.inputValue(), '40', 'the down arrow uses it too');
+
+      await rightClick(plus);
+      await typeStep('0.25'); await menu.waitFor({ state: 'hidden' });
+      assert.match(await plus.getAttribute('title'), /by 0\.25 /);
+      await plus.click(); await becomes(() => width.inputValue(), '40.3', 'the sheet still rounds to a whole mm on release');
+      await rightClick(plus);
+      await typeStep('0'); assert.equal(await menu.isVisible(), true, 'zero leaves the menu open');
+      await page.locator('label[for=nf-sheetH]').click();
+      await menu.waitFor({ state: 'hidden' });
+      assert.match(await plus.getAttribute('title'), /by 0\.25 /, 'zero leaves the chosen step alone');
+      await rightClick(plus);
+      await choose('0.5');
+      await plus.click({ modifiers: ['Shift'] }); await becomes(() => width.inputValue(), '45.3', 'Shift adds ten steps');
+      await btn('Increase Rows').click({ button: 'right' });
+      assert.equal(await menu.isVisible(), false, 'whole-number fields have no step menu');
+
+      await t('autoplan').click();
+      const dlg = t('ap-dialog');
+      const ap = (name) => dlg.getByRole('button', { name, exact: true });
+      await ap('Increase Gap X, mm max').click({ button: 'right' });
+      assert.equal(await menu.isVisible(), false, 'the row Step box controls Min and Max');
+      await rightClick(ap('Increase Gap X, mm step'));
+      assert.equal(await preset('0.5').getAttribute('aria-pressed'), 'true', 'a half-step rule is the default');
+      await choose('0.1');
+      await ap('Increase Gap X, mm step').click();
+      await becomes(() => t('ap-gapX-step').inputValue(), '1.1');
+      await rightClick(ap('Increase Print size L, cm max'));
+      assert.equal(await preset('0.5').getAttribute('aria-pressed'), 'true', 'Print size has no row Step box');
+      await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+      assert.equal(await dlg.isVisible(), true, 'Escape closes just the step menu');
+      await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    } finally {
+      await page.evaluate(() => {
+        localStorage.removeItem('numstep:nf-sheetW');
+        localStorage.removeItem('numstep:ap-gapX-step');
+      });
+      await page.reload(); await t('count').waitFor({ state: 'attached' });
+    }
   });
 
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
@@ -13468,9 +13877,10 @@ try {
     // the right-click menu
     await rightClickMm(p0[0] + 50, p0[1] + 30);
     await page.waitForSelector('[data-testid=ctx-menu]');
-    assert.deepEqual(await ctxItems(), ['DuplicateCtrl+D', 'Mirror XMX', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Lock', 'Unlock', 'Measure from here', 'DeleteDel']);
+    assert.deepEqual((await ctxItems()).slice(0, 5), ['DuplicateCtrl+D', 'Mirror XMX', 'Lock', 'Unlock', 'Measure from here']);      // TODO 388b: the layout items are the top group of the shared Edit menu (Group, Ungroup and Delete sit in it below)
     const enabled = await page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => !b.disabled));
-    assert.deepEqual(enabled, [true, true, false, false, false, true, true, true], 'Group / Ungroup / Lock are greyed on one locked part; Measure stays available');
+    assert.deepEqual(enabled.slice(0, 5), [true, true, false, true, true], 'Lock is greyed on one locked part; Measure stays available');
+    assert.deepEqual([enabled[15], enabled[16]], [false, false], 'Group / Ungroup are greyed on one locked part');
     await shotBoth('locked', async () => { if (!(await t('ctx-menu').count())) await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]'); }, async () => { await page.keyboard.press('Escape'); });
     await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]');
     await page.locator('[data-testid=ctx-menu] .mi', { hasText: 'Unlock' }).click();
@@ -15756,12 +16166,12 @@ try {
       await t('contour-close').click();
       assert.equal(s.lay.s.gridPart, null, 'no linked contour part became the grid part');
       await shotBoth('todo147b-step');
-      await t('nest').click();
+      await typeCmd('autoplan');
       const nestNames = await t('ap-dialog').locator('.nnm').allTextContents();
       assert.deepEqual(nestNames.filter((n) => / - contour/.test(n)), [], 'Auto plan never offers linked contour parts');
       assert.ok(nestNames.includes('Plate F') && nestNames.includes('Block F'), 'normal parts are still offered');
       await t('ap-close').click();
-      await shotBoth('todo147b-nest', () => t('nest').click(), () => t('ap-close').click());
+      await shotBoth('todo147b-nest', () => typeCmd('autoplan'), () => t('ap-close').click());
       const beforeRemoval = s.lay;
       await page.keyboard.press('Escape');      // grill-282b F9: Parts hide with a selection
       await panelControl(page, page.locator('[data-part-remove="147f-a"]')).click();
@@ -18498,13 +18908,13 @@ try {
     // the right-click grip menu
     await selectTwo(); await clickGrip('0:a');
     await rightClick(70, 45);
-    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit']);
+    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);       // TODO 388c: Reference and Undo are greyed here, not left out
     await shotBoth('grip-menu', async () => { await rightClick(70, 45); await t('ctx-menu').waitFor(); }, async () => { await page.keyboard.press('Escape'); await t('ctx-menu').waitFor({ state: 'detached' }); });
     await rightClick(70, 45); await menuTexts();
     await menuPick('Rotate');
     assert.match(await hist(), /\*\* ROTATE \*\*/);
     await rightClick(70, 45);
-    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch', 'Move', 'Rotate✓', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Properties', 'Exit']);
+    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch', 'Move', 'Rotate✓', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);
     await menuPick('Exit'); await hotWhen(0);
     assert.ok(close(await lineOf(0), [20, 30, 120, 30]), 'Exit with no pick changes nothing');
     // Copy, one copy, then the menu offers Undo; Exit keeps the copy
@@ -19205,12 +19615,12 @@ try {
     await hover('0:b'); await list(); await pickItem('Lengthen'); await hotWhen(1);
     const rc = await at(70, 45); await page.mouse.click(rc.x, rc.y, { button: 'right' });
     await t('ctx-menu').waitFor();
-    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Lengthen✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit']);
+    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Lengthen✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);
     await pickItem('Stretch'); await frames();
     assert.match(await prompt(), /^Specify stretch point/); assert.match(await hist(), /\*\* STRETCH \*\*/);
     await page.mouse.click(rc.x, rc.y, { button: 'right' });
     await t('ctx-menu').waitFor();
-    assert.deepEqual(await list(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit'], 'a plain Stretch run keeps the old menu');
+    assert.deepEqual(await list(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit'], 'a plain Stretch run keeps the old menu');
     await pickItem('Exit'); await hotWhen(0);
     // an arc: end Stretch / Lengthen (typed = the end angle), middle Stretch / Radius (typed = the radius, the centre stays), no list on the centre
     await pick(60, 130, 4);
@@ -19461,7 +19871,7 @@ try {
     await clickGrip('0:v1'); await ctrl();
     const rc = await at(60, 45); await page.mouse.click(rc.x, rc.y, { button: 'right' });
     await t('ctx-menu').waitFor();
-    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Insert vertex✓', 'Remove vertex', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit']);
+    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Insert vertex✓', 'Remove vertex', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);
     await pickItem('Remove vertex'); await hotWhen(0);
     assert.equal((await g163bVerts(0)).length, 3, 'Remove vertex from the run menu');
     await undo(); assert.equal((await g163bVerts(0)).length, 4);
@@ -22061,7 +22471,7 @@ try {
     const autoFit = async () => { await layoutTab(); await page.getByRole('button', { name: 'Auto fit', exact: true }).click(); await frames(); };
     const W = Math.ceil(400 + dw - 100 + 25), H = Math.ceil(Math.max(480, 300 + dh) - 300 + 25);
     await layoutTab(); await frames();
-    assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit');
+    assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit (AF)');
     const was = await partsOnScreen(), bal = await balloonAt();
     const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map((v) => String(v / 10)));
     await autoFit();
@@ -22094,6 +22504,45 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 381/383: no Auto-nest button; Auto plan from the ribbon and ap / nest / n; af fits the sheet; off a layout af says so', async () => {
+    await freshLayoutWithPlate();
+    await t('ptab-step').click();
+    const panel = page.locator('aside.panel');
+    assert.equal(await panel.getByRole('button', { name: /^Auto-nest/ }).count(), 0, 'no Auto-nest in the Layout panel');
+    await layoutTab();
+    const autoPlan = page.locator('.ribbon-body').getByRole('button', { name: 'Auto plan', exact: true });
+    assert.equal((await autoPlan.getAttribute('title')).split('\n')[0], 'Auto plan (AP)');
+    for (const open of [() => autoPlan.click(), ...['ap', 'nest', 'n'].map((word) => () => typeCmd(word))]) {
+      await open();
+      assert.equal(await t('ap-dialog').count(), 1);
+      await page.keyboard.press('Escape');
+      assert.equal(await t('ap-dialog').count(), 0);
+    }
+    await shotBoth('todo381-383', async () => { await layoutTab(); await t('step-foot').scrollIntoViewIfNeeded(); });
+    for (const theme of ['light', 'dark']) assert.ok(readFileSync(join(shotDir, `s12-todo381-383-${theme}.png`)).length > 1000);
+
+    const before = await sheetSize();
+    await cmdLine().fill('af'); await cmdLine().press('Escape');
+    assert.deepEqual(await sheetSize(), before, 'Esc cancels the typed command');
+    await typeCmd('af');
+    await becomes(sheetSize, ['100', '60'], 'af fits the sheet to Plate A');
+    await said(/^Sheet 100 × 60 mm, fitted to /);
+    await page.keyboard.press('Control+z');
+    await becomes(sheetSize, before, 'one Undo restores the sheet');
+
+    await click(500, 350); await partTab();
+    await t('pw').fill('150'); await t('pw').press('Enter');
+    await typeCmd('autofit');
+    await becomes(sheetSize, ['150', '90'], 'Auto fit uses the edited part');
+
+    await closeTabs(/./);
+    await openGrips();
+    await typeCmd('af');
+    await said(/^Auto fit works on a layout$/);
+    await closeTabs(/./);
+    console.log('381/383: panel button absent, ribbon and aliases open Auto plan, af fits and undoes, autofit uses the edited part, drawing message and light/dark screenshots verified');
+  });
+
   // Plate A is 100 × 60: (100,420), (700,360) here; a Dial at (400,300)
   await step('TODO 362: every sheet resize path snaps to a part edge within 10 px: a gripper side puts the sheet edge or the gripper line on it (line or handle drag), click-then-click, a second layout tab; Alt skips', async () => {
     await threeParts();
@@ -22120,13 +22569,19 @@ try {
     const snapped = (w, h) => `W ${w} × H ${h} mm / Snapped to part`;
     await setGrips({ Top: 20, Right: 20, Bottom: 20, Left: 20 });
     await page.keyboard.press('Escape');
-    await tries('top line, sheet edge', null, [300, 463], snapped(1000, 480), { from: [300, 680] });
-    await tries('right line, sheet edge', null, [783, 600], snapped(800, 700), { from: [980, 600] });
-    await tries('left line, sheet edge', null, [123, 600], snapped(900, 700), { from: [20, 600] });
-    await tries('bottom line, sheet edge', null, [300, 383], snapped(1000, 340), { from: [300, 20] });
+    // TODO 382: a gripper side snaps its gripper line only; the sheet edge 3 mm from a part edge no longer snaps (the part would lie under the gripper)
+    const free = /Whole mm only$/;
+    await tries('top line, gripper line', null, [300, 480.6], snapped(1000, 500), { from: [300, 680] });
+    await tries('right line, gripper line', null, [800.6, 600], snapped(820, 700), { from: [980, 600] });
+    await tries('left line, gripper line', null, [99.4, 600], snapped(920, 700), { from: [20, 600] });
+    await tries('bottom line, gripper line', null, [300, 359.4], snapped(1000, 360), { from: [300, 20] });
+    await tries('top line, sheet edge no longer snaps', null, [300, 463], free, { from: [300, 680] });
+    await tries('right line, sheet edge no longer snaps', null, [783, 600], free, { from: [980, 600] });
+    await tries('left line, sheet edge no longer snaps', null, [123, 600], free, { from: [20, 600] });
+    await tries('bottom line, sheet edge no longer snaps', null, [300, 383], free, { from: [300, 20] });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('right handle on a gripper side, gripper line','right', [823, 350], snapped(820, 700));
-    await tries('right handle on a gripper side, sheet edge', 'right', [803, 350], snapped(800, 700));
+    await tries('right handle on a gripper side, sheet edge no longer snaps', 'right', [803, 350], free);
     // the drop commits what the readout showed: the gripper line on Plate A's right edge (800), the sheet edge its 20 mm beyond
     await dragSide('right', 823, 350);
     let size = await sheetSize();
@@ -22147,6 +22602,31 @@ try {
     await tries('second layout tab', 'right', [803, 350], snapped(800, 700));
     await page.keyboard.press('Escape');
     assert.deepEqual(bad, []);
+  });
+
+  await step('TODO 382: a gripper side snaps its gripper line, not the side, to a part edge; the part stays out of the gripper band; the opposite side unchanged', async () => {
+    await threeParts();                                                     // a part's right edge at 800
+    await setGrips({ Top: 0, Right: 20, Bottom: 0, Left: 0 });
+    if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
+    const readout = (re) => page.waitForFunction((s) => new RegExp(s).test(`${document.querySelector('[data-testid=sheet-readout]')?.textContent} / ${document.querySelector('.ssel-whole')?.textContent}`), re.source);
+    const screen0 = await partsOnScreen(), left0 = await handleAt('left'), xy0 = await placedXY();
+    await dragSide('right', 803, 350, { hold: true });                      // the side 3 mm from the part edge: before, it snapped onto it and the gripper band lay over the part
+    await readout(/^W 80[1-5] × H 700 mm \/ Whole mm only$/);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('[data-testid=sheet-readout]'));
+    if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
+    await dragSide('right', 823, 350, { hold: true });                      // the gripper line 3 mm from it: it snaps, the side lies the gripper's 20 mm outside
+    await readout(/^W 820 × H 700 mm \/ Snapped to part$/);
+    await page.mouse.up();
+    await sizeChanged('sheetW', 1000);
+    assert.deepEqual(await sheetSize(), ['820', '700'], 'W = part edge 800 + gripper 20: the part ends where the gripper starts');
+    await shows('[data-key=gripRight]', '20', 'value');
+    sameOnScreen(await partsOnScreen(), screen0, 'right side');
+    assert.deepEqual(await placedXY(), xy0, 'the parts did not move');
+    const left1 = await handleAt('left');
+    assert.ok(Math.abs(left1.x - left0.x) <= 1, `the opposite side stays: ${left0.x} -> ${left1.x}`);
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Escape');
   });
 
   await step('TODO 348: Measure snaps to the gripper line (its middle), not on a side with gripper 0', async () => {
@@ -24154,12 +24634,12 @@ try {
   // Trim starts in Quick mode (TODO 155a T1); the older steps test the pick-edges-first way, so they switch to Standard (mOde, remembered)
   const trimStd = async () => { await typeCmd('o'); await typeCmd('s'); };
   const extStd = async () => { await typeCmd('ex'); await trimStd(); };                       // Extend shares Trim's mode (TODO 155a T3): the older Extend steps test the Standard way
-  await step('Offset, Trim and Mirror: built (their buttons are not greyed, titles with keys); Auto-nest is built too; none works on a layout tab', async () => {
+  await step('Offset, Trim and Mirror: built (their buttons are not greyed, titles with keys); Auto plan is built too; none works on a layout tab', async () => {
     await openGrips(modDoc(), 'mod.dxf');
     const titles = {};
     for (const id of ['offset', 'trim', 'mirror']) { const b = page.locator('[data-tool=' + id + ']'); assert.equal(await b.getAttribute('aria-disabled'), null, id + ' is built'); titles[id] = await b.getAttribute('title'); }
     assert.deepEqual(titles, { offset: 'Offset (O)', trim: 'Trim (TR)', mirror: 'Mirror (MI)' });
-    assert.equal(await page.locator('[data-tool=nest]').getAttribute('aria-disabled'), null, 'Auto-nest is built');
+    assert.equal(await page.locator('[data-tool=autoplan]').getAttribute('aria-disabled'), null, 'Auto plan is built');
     await page.locator('nav.rail').screenshot({ path: `${shotDir}/s12-toolbar-light.png` });
     await menuItem('View', 'Theme: dark'); await page.waitForTimeout(300);
     await page.locator('nav.rail').screenshot({ path: `${shotDir}/s12-toolbar-dark.png` });
@@ -27186,16 +27666,18 @@ try {
     await looseLayout('Plate A', 'Dial');
     await t('ptab-drawing').click();
   };
-  await step('Auto-nest: the button and the n command open the dialog on a layout tab only; the dialog lists the parts with counts, the rotations (default Every 90°), the gap, and nothing is placed until Apply', async () => {
+  await step('Auto plan: the ribbon and aliases open the layout dialog; legacy Auto-nest lists part counts, rotations (default Every 90°) and gap, and waits for Apply', async () => {
     await closeTabs(/./);
     await openGrips(modDoc(), 'mod.dxf');
-    await page.locator('[data-tool=nest]').click();
+    await page.locator('[data-tool=autoplan]').click();
     assert.match(await prompt(), /^Auto plan is on a layout tab/);
     assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 0);
     await nestLayout();
     const before = await sheetParts();
-    // TODO 373a: the panel button, the command and N all open Auto plan, with the layout's parts ticked
-    for (const [how, press] of [['button', () => t('nest').click()], ['nest', () => typeCmd('nest')], ['n', () => typeCmd('n')]]) {
+    // The ribbon and command aliases open Auto plan with the layout's parts ticked.
+    await layoutTab();
+    const ribbonPlan = page.locator('.ribbon-body').getByRole('button', { name: 'Auto plan', exact: true });
+    for (const [how, press] of [['button', () => ribbonPlan.click()], ['ap', () => typeCmd('ap')], ['nest', () => typeCmd('nest')], ['n', () => typeCmd('n')]]) {
       await press();
       assert.equal(await t('ap-dialog').count(), 1, how + ' opens Auto plan');
       assert.equal(await t('ap-list').locator('input:checked').count(), 2, how);
@@ -30428,7 +30910,7 @@ try {
   await step('TODO 156b2: on a layout, Draw tools make layout objects on the sheet; they select with a part, move with it, are saved as plain entities, reopen as objects (not parts), nest ignores them, one Undo each', async () => {
     await freshLayoutWithPlate();
     const val = (e, c) => Number(e.r.v[e.r.c.indexOf(c)]);
-    const nestRows = async () => { await t('nest').click(); const n = await page.locator('[data-testid^=ap-row-]').count(); await t('ap-close').click(); return n; };
+    const nestRows = async () => { await typeCmd('autoplan'); const n = await page.locator('[data-testid^=ap-row-]').count(); await t('ap-close').click(); return n; };
     const rows0 = await nestRows(), n0 = await nParts();
     assert.equal(n0, 1);
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -30481,7 +30963,7 @@ try {
     assert.equal(await page.locator('.prow[data-part-id]').count(), 1, 'the Parts list holds only the plate');
     const back = layoutFromRaw(readDxf(text));
     assert.equal(Object.values(back.parts).filter((p) => p.obj).length, 3);
-    assert.equal(await nestRows(), rows0, 'Auto-nest does not offer the objects');
+    assert.equal(await nestRows(), rows0, 'Auto plan does not offer the objects');
     await click(840, 530);
     await shotBoth('layout-objects');
     await page.evaluate(() => document.activeElement?.blur());
@@ -35954,7 +36436,7 @@ try {
     await t('ctx-menu').waitFor();
   };
   const menuRows = () => page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => [b.childNodes[0].textContent, b.disabled]));
-  const SNAP_ROWS = Object.entries(SNAP_NAME).map(([kind, name]) => [(kind === 'extreme' ? ' ' : '✓') + ' Snap: ' + name, false]);
+  const SNAP_ROWS = SNAP_MENU.filter((kind) => kind !== '-').map((kind) => [(kind === 'extreme' ? ' ' : '✓') + ' Snap: ' + SNAP_NAME[kind], false]);       // TODO 388c: AutoCAD's order
 
   await step('TODO 72: Shift+right-click while a tool is on opens Enter / Cancel / Close / Undo last point and the snap types; plain right-click still finishes', async () => {
     await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
@@ -42051,7 +42533,7 @@ try {
     });
   });
 
-  await step('TODO 11: Snap on a layout puts the picture on the sheet: the layout tab is the last 2D tab, 150 mm wide, selected, pixels drawn; Undo / Redo, move, rotate, Auto-nest leaves it; a recovered copy, Save As + reopen and Save as PDF keep it', async () => {
+  await step('TODO 11: Snap on a layout puts the picture on the sheet: the layout tab is the last 2D tab, 150 mm wide, selected, pixels drawn; Undo / Redo, move, rotate, Auto plan leaves it; a recovered copy, Save As + reopen and Save as PDF keep it', async () => {
     await inWebgl(async () => {
       await page.goto(URL_ + '?autosave=300'); await t('count').waitFor({ state: 'attached' });
       await t('picker').setInputFiles('fixtures/sample.step');
@@ -42098,7 +42580,7 @@ try {
       await field('pa', 30);
       assert.equal(await nParts(), 1);
       await coloursWhen((n) => n >= 20, 'the moved, turned picture is drawn');
-      await t('nest').click(); assert.equal(await page.locator('[data-testid^=ap-row-]').count(), 0, 'Auto plan has no part to move: the picture stays'); await t('ap-close').click();
+      await typeCmd('autoplan'); assert.equal(await page.locator('[data-testid^=ap-row-]').count(), 0, 'Auto plan has no part to move: the picture stays'); await t('ap-close').click();
       // a recovered copy keeps the pixels (the autosave copy holds the block's IMAGE)
       let n = []; for (let i = 0; i < 60 && n[0] !== 1; i++) { n = await pics(); if (n[0] !== 1) await page.waitForTimeout(150); }
       assert.deepEqual(n, [1], 'the layout copy holds the picture\'s pixels');
@@ -42127,6 +42609,220 @@ try {
       assert.equal(await nParts(), 1, 'the reopened layout has its one picture');
       await coloursWhen((n) => n >= 20, 'the reopened picture has its pixels');
     });
+  });
+
+  await step('TODO 388a: no browser right-click menu anywhere (Start screen, panel, dialog, command line); a text box gets Cut / Copy / Paste / Select all, greyed when it cannot run', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+    try {
+      const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+      p.on('pageerror', (e) => errors.push(String(e)));      // dispatchEvent returns false when something called preventDefault: the browser menu would not show
+      const cancelled = (sel) => p.locator(sel).first().evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })));
+      const item = (name) => p.getByRole('menuitem', { name, exact: true });
+      const rightClick = async (loc) => { await loc.click({ button: 'right' }); await p.getByTestId('ctx-menu').waitFor(); };       // the menu opens once the clipboard has been read
+      const shot = async (name) => { await p.screenshot({ path: `${shotDir}/todo388a-${name}-light.png` }); await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo388a-${name}-dark.png` }); await p.emulateMedia({ colorScheme: 'light' }); };
+      await p.goto(URL_ + '?autosave=86400000'); await p.getByTestId('new-tab').waitFor();
+      await p.addInitScript(() => { window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async (name) => (name === 'take_launch_files' ? [] : undefined) }, fs: { exists: async () => false }, dialog: {} }; });   // the exe shows the Start screen
+      await p.evaluate(() => localStorage.removeItem('pd-start-mode'));       // the browser run has set it to Blank drawing
+      await p.reload(); await q('start-screen').waitFor();
+      assert.equal(await cancelled('[data-testid=start-screen]'), true, 'Start screen');
+      await q('start-new').click();
+      assert.equal(await cancelled('[data-panel=Properties]'), true, 'a panel');
+      const raw = newDoc(); addLayer(raw, 'Plate', { aci: 1 }); addEntities(raw, dxfLine(10, 10, 120, 10, { layer: 'Plate' }));
+      await q('picker').setInputFiles({ name: 'rc388a.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
+      await p.waitForFunction(() => document.querySelector('.dtab.on .tname')?.textContent === 'rc388a.dxf');
+      await q('ptab-objects').click();
+      await p.locator('.or.layer[data-layer="Plate"]').click({ button: 'right' });
+      await item('Rename…').click();
+      await q('name-dialog').waitFor();
+      assert.equal(await cancelled('[data-testid=name-dialog]'), true, 'a dialog');
+      const box = q('name-input');
+      await box.fill('Plate 388'); await box.click({ position: { x: 2, y: 5 } });
+      await p.keyboard.press('End');
+      await rightClick(box);
+      assert.deepEqual(await p.getByTestId('ctx-menu').getByRole('menuitem').allTextContents(), ['CutCtrl+X', 'CopyCtrl+C', 'PasteCtrl+V', 'Select allCtrl+A']);
+      assert.deepEqual(await Promise.all(['Cut', 'Copy', 'Paste'].map((n) => p.getByTestId('ctx-menu').getByRole('menuitem', { name: new RegExp('^' + n) }).isDisabled())), [true, true, true], 'nothing selected, clipboard empty: greyed');
+      assert.equal(await p.evaluate((sel) => { const r = document.querySelector('[data-testid=ctx-menu]').getBoundingClientRect(), e = document.elementFromPoint(r.x + 20, r.y + 14); return !!e.closest('[data-testid=ctx-menu]'); }), true, 'the menu shows above the dialog');
+      await shot('textbox');
+      await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Select all/ }).click();
+      await rightClick(box);
+      await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Copy/ }).click();
+      await q('name-cancel').click();
+      await q('cmd-echo').click();
+      const cmd = q('cmd-input');
+      await cmd.waitFor({ state: 'visible' });
+      assert.equal(await cancelled('[data-testid=cmd-input]'), true, 'the command line');
+      await rightClick(cmd);
+      assert.equal(await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Paste/ }).isDisabled(), false, 'text on the clipboard');
+      await cmd.evaluate((el) => el.addEventListener('input', () => { window.__in388 = (window.__in388 || 0) + 1; }));
+      await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Paste/ }).click();
+      await becomes(() => cmd.inputValue(), 'Plate 388', 'Select all, Copy, then Paste gives the same text');
+      assert.equal(await p.evaluate(() => window.__in388), 1, 'Paste fires an input event');
+      await rightClick(cmd); await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Select all/ }).click();
+      await rightClick(cmd); await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Cut/ }).click();
+      await becomes(() => cmd.inputValue(), '', 'Cut removes the selection');
+      assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'Plate 388');
+      await p.keyboard.press('Escape');
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 388b: canvas right-click, no tool: the Default menu with nothing selected (greyed what cannot run), the Edit menu on a selection with D\'s own items kept, Shift+right-click the same; a layout lists its own items on top; Esc in a dialog\'s text menu keeps the dialog and its text', async () => {
+    const raw = newDoc(); addLayer(raw, 'Plate', { aci: 1 });
+    addEntities(raw, dxfLine(10, 10, 120, 10, { layer: 'Plate' }), dxfLine(10, 40, 120, 40, { layer: 'Plate' }), dxfLine(10, 70, 120, 70, { layer: 'Plate' }));
+    await openGrips(writeDxf(raw), 'rc388b.dxf');
+    const rc = async (x, y, shift = false) => {
+      const p = await at(x, y);
+      if (shift) await page.keyboard.down('Shift');
+      try { await page.mouse.click(p.x, p.y, { button: 'right' }); } finally { if (shift) await page.keyboard.up('Shift'); }
+      await t('ctx-menu').waitFor();
+    };
+    const rows = async () => (await menuRows()).map(([n, off]) => (/^Repeat /.test(n) ? ['Repeat ' + n.slice(7), off] : [n, off]));
+    const REST = [['Paste', false], ['Undo', true], ['Redo', true], ['Pan', false], ['Zoom extents', false], ['Select all', false], ['Quick select…', false], ['Options…', false]];
+    await typeCmd('ze');
+    await rc(60, 25);
+    assert.deepEqual(await rows(), [['Repeat FIT', false], ...REST], 'nothing selected: the Default menu; Undo and Redo greyed on a fresh drawing');
+    await shotBoth('rc388b-default', async () => { if (!(await t('ctx-menu').count())) await rc(60, 25); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(60, 25); await page.getByRole('menuitem', { name: 'Select all', exact: true }).click();
+    await waitSel('3 selected');
+    await rc(60, 25);
+    assert.deepEqual(await rows(), [['Extract part…', false], ['Keep only this', false], ['Select connected', false], ['Duplicate', false], ['Close', false], ['Measure from here', false], ['Repeat SELECTALL', false],
+      ['Cut', false], ['Copy', false], ['Paste', false], ['Delete', false], ['Move', false], ['Copy selection', false], ['Scale', false], ['Rotate', false], ['Mirror', false],
+      ['Group', false], ['Ungroup', true], ['Select similar…', false], ['Deselect all', false], ['Properties', false]], 'a selection: D\'s items on top, then AutoCAD\'s Edit order');
+    await shotBoth('rc388b-edit', async () => { if (!(await t('ctx-menu').count())) await rc(60, 25); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(60, 25); await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
+    await waitSel('0 selected');
+    await rc(60, 25);
+    assert.deepEqual(await rows(), [['Repeat SELECTALL', false], ...REST], 'Deselect all: the Default menu again');
+    await page.keyboard.press('Escape');
+    await rc(60, 25, true);
+    assert.deepEqual(await rows(), [['Repeat SELECTALL', false], ...REST], 'Shift+right-click with no tool: the same menu');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-tool=line]').click();
+    const lp = await at(60, 25);
+    await page.mouse.click(lp.x, lp.y, { button: 'right' }); await page.waitForTimeout(250);
+    assert.equal(await t('ctx-menu').count(), 0, 'a tool is on: right-click stays Enter, no menu');
+    await page.locator('[data-tool=select]').click();
+    // a layout: its own items on top of the same Edit menu
+    await threeParts();
+    await dragMm([40, 500], [960, 150]);
+    await rc(20, 20);
+    const lay = await rows();
+    assert.deepEqual(lay.slice(0, 5), [['Duplicate', false], ['Mirror X', false], ['Lock', false], ['Unlock', true], ['Measure from here', false]], 'the layout menu items are a group on top');
+    assert.deepEqual(lay.slice(6).map(([n]) => n), ['Cut', 'Copy', 'Paste', 'Delete', 'Move', 'Copy selection', 'Scale', 'Rotate', 'Mirror', 'Group', 'Ungroup', 'Select similar…', 'Deselect all', 'Properties']);
+    assert.equal(lay[6][1], true, 'Cut is greyed on a layout');
+    await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
+    await rc(20, 20);
+    assert.deepEqual((await rows()).map(([n]) => n.replace(/^Repeat .*/, 'Repeat')), ['Repeat', 'Paste', 'Undo', 'Redo', 'Pan', 'Zoom extents', 'Select all', 'Quick select…', 'Options…'], 'a layout with nothing selected: the Default menu');
+    await page.keyboard.press('Escape');
+    // Esc in a text box menu inside a dialog closes only the menu
+    await openGrips(writeDxf(raw), 'rc388b.dxf');
+    await t('ptab-objects').click();
+    await page.locator('.or.layer[data-layer="Plate"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    await t('name-dialog').waitFor();
+    const box = t('name-input');
+    await box.fill('Plate 388b');
+    await box.click({ button: 'right' }); await t('ctx-menu').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await t('ctx-menu').count(), 0, 'Esc closes the menu');
+    assert.equal(await t('name-dialog').count(), 1, 'the dialog stays');
+    await becomes(() => box.inputValue(), 'Plate 388b', 'the typed name stays');
+    await page.keyboard.press('Escape');
+    assert.equal(await t('name-dialog').count(), 0, 'a second Esc closes the dialog');
+  });
+
+  await step('TODO 388c: the hot-grip menu in AutoCAD\'s order with greyed items, Shift+right-click in a tool lists the snaps in AutoCAD\'s order, with no tool it is the Default menu; the same on a layout', async () => {
+    await menuItem('View', 'Theme: light');
+    const rows = () => page.locator('[data-testid=ctx-menu] > *').evaluateAll((els) => els.map((e) => (e.classList.contains('msep') ? '-' : e.textContent.replace(/^[✓\s]+(?=Snap:)/, '') + (e.disabled ? ' (off)' : ''))));
+    const rc = async (x, y, shift = false) => {
+      const p = await at(x, y);
+      if (shift) await page.keyboard.down('Shift');
+      try { await page.mouse.click(p.x, p.y, { button: 'right' }); } finally { if (shift) await page.keyboard.up('Shift'); }
+      await t('ctx-menu').waitFor();
+    };
+    const pickRow = async (name) => { await page.locator('[data-testid=ctx-menu] .mi', { hasText: name }).first().click(); await frames(); };
+    const hotGrip = async (id) => { const a = await gripBox(id); await page.mouse.click(a.x, a.y); await frames(); };
+    const GRIPS = (mode, copied = false) => ['Enter', '-', ...['Stretch', 'Move', 'Rotate', 'Scale', 'Mirror'].map((m) => m + (m === mode ? '✓' : '')), '-', 'Base Point', 'Copy' + (copied ? ' (off)' : ''),
+      'Reference' + (/Rotate|Scale/.test(mode) ? '' : ' (off)'), 'Undo' + (copied ? '' : ' (off)'), '-', 'Properties', 'Exit'];
+    const SNAPS = SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k]));
+    const snapMenu = async (toolRows) => {
+      await rc(110, 60, true);
+      assert.deepEqual(await rows(), [...toolRows, '-', ...SNAPS]);
+    };
+    const raw = newDoc(4); addEntities(raw, dxfLine(20, 30, 120, 30));
+    await openGrips(writeDxf(raw), 'rc388c.dxf'); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
+    // the grip menu: Stretch run first (Reference and Undo greyed), Rotate (Reference on), then a copy made (Copy greyed, Undo on)
+    await pick(70, 30, 3); await hotGrip('0:a');
+    await rc(70, 45);
+    assert.deepEqual(await rows(), GRIPS('Stretch'));
+    await shotBoth('rc388c-grips', async () => { if (!(await t('ctx-menu').count())) await rc(70, 45); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(70, 45); await pickRow('Rotate'); await rc(70, 45);
+    assert.deepEqual(await rows(), GRIPS('Rotate'));
+    await pickRow('Copy'); await typeCmd('90'); await rc(70, 45);
+    assert.deepEqual(await rows(), GRIPS('Rotate', true));
+    await pickRow('Exit'); await page.keyboard.press('Escape');
+    // Shift+right-click in a Line: Enter / Cancel / Undo last point, then the snap types in AutoCAD's order
+    const TOOL = ['EnterEnter', 'Cancel', 'Undo last point'];       // Enter's key hint is in its text
+    await page.locator('[data-tool=line]').click(); await click(40, 50); await click(70, 70);
+    await snapMenu(TOOL);
+    await shotBoth('rc388c-snaps', async () => { if (!(await t('ctx-menu').count())) await rc(110, 60, true); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(110, 60, true); await pickRow('Cancel');
+    // no tool: Shift+right-click is the Default menu, as a plain right-click
+    await rc(110, 60); const plain = await rows(); await page.keyboard.press('Escape');
+    await rc(110, 60, true);
+    assert.deepEqual(await rows(), plain, 'Shift+right-click with no tool: the same menu as a plain right-click');
+    assert.ok(plain[0].startsWith('Repeat ') && plain.some((r) => r.startsWith('Select all')) &&!plain.some((r) => /^Snap:/.test(r)), 'it is the Default menu, no snap rows');
+    await page.keyboard.press('Escape');
+    // a layout: the same grip menu on a loose line, the snap menu in its Line, the Default menu with no tool
+    await freshLayoutWithPlate();
+    await typeCmd('line'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd('');
+    await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await click(175, 600); await frames(); await gripWhen(3);
+    await hotGrip(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip).find((x) => x.endsWith(':a'))));
+    await rc(175, 650);
+    assert.deepEqual(await rows(), GRIPS('Stretch'), 'the grip menu on a layout');
+    await pickRow('Exit'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    // a placed Part in the selection too: Move, Rotate, Scale and Mirror cannot run, so they are greyed (Stretch stays)
+    await page.keyboard.press('Control+a'); await frames(); await gripWhen(3);
+    await hotGrip(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip).find((x) => x.endsWith(':b'))));
+    await rc(175, 650);
+    assert.deepEqual(await rows(), GRIPS('Stretch').map((r) => (/^(Move|Rotate|Scale|Mirror)$/.test(r) ? r + ' (off)' : r)), 'a Part in the selection: the modes are greyed');
+    await pickRow('Exit'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await typeCmd('line'); await typeCmd('100,700'); await typeCmd('150,700');
+    await snapMenu(TOOL);
+    await pickRow('Cancel');
+    await rc(500, 500); const lplain = await rows(); await page.keyboard.press('Escape');
+    await rc(500, 500, true);
+    assert.deepEqual(await rows(), lplain, 'a layout: Shift+right-click with no tool is the same menu');
+    assert.ok(lplain[0].startsWith('Repeat ') && !lplain.some((r) => /^Snap:/.test(r)));
+    await page.keyboard.press('Escape');
+    await closeTabs(/./);
+  });
+
+  await step('TODO 388d: the number box step menu and the Snap types popover wear the right-click menu look; a swatch right-click shows no browser menu', async () => {
+    await menuItem('View', 'Theme: light');
+    await freshLayoutWithPlate(); await t('ptab-step').click();
+    const look = (sel) => page.locator(sel).evaluate((el) => { const c = getComputedStyle(el), r = el.querySelector('.mi, label'), cr = getComputedStyle(r); return { border: c.borderTopColor + c.borderTopWidth + c.borderTopLeftRadius, shadow: c.boxShadow, row: Math.round(r.getBoundingClientRect().height), pad: cr.paddingLeft + cr.paddingTop, font: cr.fontSize }; });
+    // the Default menu is the yardstick
+    await page.mouse.click(700, 500, { button: 'right' }); await t('ctx-menu').waitFor();
+    const want = await look('[data-testid=ctx-menu]'); await page.keyboard.press('Escape');
+    // the step menu: a row each, the tick at the right as a key hint, one separator before the custom box
+    await page.locator('aside.panel button[aria-label^="Increase"]').first().click({ button: 'right' }); await t('numstep-menu').waitFor();
+    assert.deepEqual(await look('[data-testid=numstep-menu]'), want, 'the step menu has the same border, shadow and row as the right-click menu');
+    assert.equal(await t('numstep-menu').locator('[role=separator]').count(), 1, 'a separator sits before the custom step');
+    assert.equal(await t('numstep-menu').locator('.mi .hint').allTextContents().then((a) => a.join('')), '✓', 'the current step ticks as a hint at the right');
+    await shotBoth('rc388d-step', async () => { if (!(await t('numstep-menu').isVisible())) await page.locator('aside.panel button[aria-label^="Increase"]').first().click({ button: 'right' }); }, async () => { await page.keyboard.press('Escape'); });
+    // the Snap types popover: the same box and rows; a ticked type shows its tick, an unticked one none
+    await t('snap-types-open').click(); await t('snap-types').waitFor({ state: 'visible' });
+    assert.deepEqual(await look('[data-testid=snap-types]'), want, 'the Snap types popover has the same border, shadow and row as the right-click menu');
+    const ticks = await t('snap-types').locator('label').evaluateAll((ls) => ls.map((l) => [l.querySelector('input').checked, getComputedStyle(l.querySelector('input'), '::before').visibility]));
+    assert.ok(ticks.length > 5 && ticks.every(([on, v]) => v === (on ? 'visible' : 'hidden')), 'the tick shows exactly where the box is checked');
+    assert.equal(await t('snap-types').locator('strong').evaluate((el) => getComputedStyle(el).borderBottomWidth), '1px', 'a separator under the title');
+    await shotBoth('rc388d-snap', async () => { if (!(await t('snap-types').isVisible())) await t('snap-types-open').click(); }, async () => { await page.keyboard.press('Escape'); });
+    // right-click on a swatch: the line colour is set at once (TODO 295), no menu of ours and the browser's is cancelled
+    const swatch = page.locator('[data-testid=swatch-strip] .strip-swatch').first();
+    const cancelled = await swatch.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
+    assert.equal(cancelled, true, 'the browser menu is cancelled on a swatch');
+    assert.equal(await t('ctx-menu').count(), 0, 'no menu of ours on a swatch');
+    await closeTabs(/./);
   });
 
   await step('TODO 111c: pasted picture', async () => {

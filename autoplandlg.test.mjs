@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts, partMatches, partsHeading } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { jumboView } from './web/printsize.js';
@@ -14,21 +14,23 @@ const BASE = { partL: 215, partW: 24.76, partArea: 53.2, jumboL: 123, jumboW: 42
 const typed = (over = {}) => ({ ...autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), ...over });
 const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
 
-test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no machine max, multiple print sizes off, strip step 5', () => {
+test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no print size limit, multiple print sizes off, strip step 5', () => {
   const t = typed();
   assert.deepEqual([t.upsAcross, t.upsAlong, t.gapX, t.grip, t.extraY], [r(1, 10), r(1, 10), r(8), r(15), r(0)]);
-  assert.deepEqual([t.machineL, t.machineW, t.multi, t.strips, t.stripStep], ['', '', false, '2', '5']);
+  assert.deepEqual([t.printL, t.printW, t.multi, t.strips, t.stripStep], [{ min: '0', max: '' }, { min: '0', max: '' }, false, '2', '5']);
+  assert.equal('machineL' in t || 'machineW' in t, false);
   const { input, total } = autoPlanInput(BASE, t);
   assert.equal(total, 200);                                      // 100 combinations on the sheet and on the roll
-  assert.deepEqual([input.machineL, input.machineW, input.gapX], [0, 0, { min: 8, max: 8, step: 1 }]);
+  assert.deepEqual([input.printL, input.printW, input.gapX], [{ min: 0, max: 0 }, { min: 0, max: 0 }, { min: 8, max: 8, step: 1 }]);
+  assert.equal('machineL' in input || 'machineW' in input, false);
 });
 
 test('an empty or refused field gives the reason', () => {
   const bad = (over, message) => assert.throws(() => autoPlanInput(BASE, typed(over)), { name: 'RangeError', message });
   bad({ gapX: { min: '', max: '8', step: '1' } }, 'Gap X: give min, max and step');
   bad({ upsAcross: r(3, 2) }, 'Ups across: min is more than max');
-  bad({ machineL: 'abc', machineW: '40' }, 'Machine max: a size in cm, or leave both empty');
-  bad({ machineL: '50' }, 'Machine max needs both a length and a width');
+  bad({ printL: { min: '0', max: 'abc' } }, 'Print size L: a size in cm, or leave it empty');
+  bad({ printW: { min: '5', max: '4' } }, 'Print size W: min is more than max');
   bad({ multi: true, strips: '5' }, 'Strips per side: 2, 3 or 4');
   bad({ multi: true, stripStep: '0.5' }, 'Strip step: 1 cm or more');
 });
@@ -44,11 +46,13 @@ test("planCells: the engine's own sheet and roll plans; strips of different size
   const { sheet, roll } = autoPlan(input);
   const s = planCells('sheet', sheet[0]), ro = planCells('roll', roll[0]);
   assert.equal(s.length, 7);
-  assert.deepEqual([s[0], s[2], s[3], s[4]], [['Sheet'], ['2 × 8'], ['8 × 8 + 7'], ['15']]);
+  assert.deepEqual([s[0], s[2], s[3], s[4]], [['Sheet'], ['2 × 8 (16)'], ['8 × 8 + 7'], ['15']]);
+  const ups = (cols, rows) => planCells('sheet', { ...sheet[0], strips: [{ ...sheet[0].strips[0], cols, rows }] })[2];
+  assert.deepEqual([ups(3, 4), ups(1, 1)], [['3 × 4 (12)'], ['1 × 1 (1)']]);
   assert.deepEqual(s[5], [`${sheet[0].parts} per jumbo`]);
   assert.match(s[6][0], /^\d+ cm²$/);
   assert.deepEqual(ro[0], ['Roll']);
-  assert.match(ro[5][0], /^\d+\.\d per m$/);
+  assert.match(ro[5][0], /^\d+(?:\.\d{1,2})? per m$/);
   assert.match(ro[6][0], /^\d+\.\d %$/);
 
   const cut = autoPlan({ ...input, multi: true, strips: 2, stripStep: 5 }).sheet.find((p) => p.sizes === 2);
@@ -69,8 +73,8 @@ test('TODO 374: a one-size cut row says the print size once and the sheets per j
   const c = planCells('sheet', sheet[0]);
   assert.deepEqual([c[1], c[5]], [['60.0 × 40.0'], ['8 per jumbo', '8 = 5 + 3 sheets']]);
   assert.equal(stripsDiffer(sheet[0]), false);
-  const [p] = oneSize({ rollW: 100 }, 400, 600).roll;
-  assert.deepEqual(planCells('roll', p)[5], ['4.2 per m', '4.17 = 2.5 + 1.67 sheets per m']);
+  const p = oneSize({ rollW: 100 }, 400, 600).roll.find((p) => p.side);
+  assert.deepEqual(planCells('roll', p)[5], ['4.17 per m', '4.17 = 2.5 + 1.67 sheets per m']);
 });
 
 test('TODO 374: a turned print sheet is the same print size; another grid is not', () => {
@@ -101,10 +105,10 @@ test('TODO 374: the strip cut kept in the layout is saved, reopened and drawn on
   assert.deepEqual(v.text, ['8 sheets (5 + 3) · Part use 96.0 % · wastage 800 cm²']);
   for (const change of [{ jumboW: 210 }, { sheetW: 500 }, { cut: null }]) assert.equal(jumboView({ ...opts, ...change }).strips, undefined);
 
-  const roll = oneSize({ rollW: 100 }, 400, 600), rollCut = stripCutOf('roll', roll.roll[0], roll.base);
+  const roll = oneSize({ rollW: 100 }, 400, 600), rollCut = stripCutOf('roll', roll.roll.find((p) => p.side), roll.base);
   const o = { kind: 'roll', rollW: 100, sheetW: 400, sheetH: 600, perSheet: 1, partArea: 2400, cut: rollCut };
   const per = jumboView(o);
-  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [60, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 100.0 % · wastage 0 cm²']);
+  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [100, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 100.0 % · wastage 0 cm²']);
   assert.equal(jumboView({ ...o, rollLen: 120 }).count, 5);        // 3 of the 60 cm strip's, 2 of the 40 cm one's
   assert.equal(stripCutOf('sheet', { side: null, strips: [{}] }, base), null);
 });
@@ -158,6 +162,14 @@ test('TODO 372: the run is saved with the layout and read back; an old file or a
   assert.equal(broken((c) => { c.sheet[0].side = '<b>'; }), null);
 });
 
+test('TODO 386 fix 4: a saved roll run of 12 rows reopens (10 equal + up to 3 unequal), 14 rows and 11 jumbo rows do not', () => {
+  const { sheet, roll } = autoPlan(autoPlanInput(BASE, typed({ multi: true })).input);
+  const run = (s, r) => ({ base: BASE, sheet: Array(s).fill(sheet[0]), roll: Array(r).fill(roll[0]), pct: 100, status: 'Done' });
+  assert.equal(autoPlanRun(run(10, 12))?.roll.length, 12);
+  assert.equal(autoPlanRun(run(10, 14)), null);
+  assert.equal(autoPlanRun(run(11, 1)), null);
+});
+
 test('TODO 372: stale only when the part or the jumbo changed, not on float noise', () => {
   const run = { base: BASE };
   assert.equal(autoPlanStale(run, { ...BASE }), false);
@@ -191,13 +203,25 @@ test('TODO 373a: print size ranges and Max sets go to the search; blank = no lim
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {
   const d = autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 });
   assert.deepEqual(autoPlanTyped(d, undefined), d);
-  const got = autoPlanTyped(d, { multi: true, split: true, strips: 3, machineL: '90', upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
-  assert.deepEqual(got, { ...d, multi: true, machineL: '90', upsAcross: { ...d.upsAcross, min: '2' } });
+  const got = autoPlanTyped(d, { multi: true, split: true, strips: 3, printL: { min: '0', max: '90' }, upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
+  assert.deepEqual(got, { ...d, multi: true, printL: { min: '0', max: '90' }, upsAcross: { ...d.upsAcross, min: '2' } });
+});
+
+test('TODO 378: a layout file saved with Machine max (machineL / machineW) opens without them and the dialog still reads its fields', () => {
+  const lay = newLayout('L');
+  lay.autoPlan = { ...typed({ multi: true }), machineL: '65', machineW: '40' };
+  const saved = layoutFromRaw(readDxf(writeDxf(layoutRaw(lay))), 'L').autoPlan;
+  assert.deepEqual([saved.machineL, saved.machineW], ['65', '40']);          // the file still holds them
+  const got = autoPlanTyped(autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), saved);
+  assert.equal('machineL' in got || 'machineW' in got, false);
+  assert.equal(got.multi, true);
+  const { input } = autoPlanInput(BASE, got);
+  assert.equal('machineL' in input || 'machineW' in input, false);
 });
 
 test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {
   const jumbo = { jumboL: 123, jumboW: 42, rollW: 74 }, input = (over) => manyInput(jumbo, typed({ gapX: r(3, 9), gapY: r(5), ...over }));
-  assert.deepEqual(input(), { ...jumbo, machineL: 0, machineW: 0, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
+  assert.deepEqual(input(), { ...jumbo, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
     mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
   const sets = input({ mode: 'sets', maxSets: '2', turns: 'free', upsAll: { min: '3', max: '12' } });
   assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'free', 3, 12]);
@@ -209,7 +233,6 @@ test('TODO 373b: the typed fields for several parts: the tightest gap and grippe
   const bad = (over, message) => assert.throws(() => input(over), { name: 'RangeError', message });
   bad({ upsAll: { min: '5', max: '4' } }, 'Ups (all parts): min is more than max');
   bad({ grip: r(-1) }, 'Grippers: give a min of 0 or more');
-  bad({ machineL: '50' }, 'Machine max needs both a length and a width');
   for (const turnStep of ['0', '181', '1.5', '']) bad({ turnStep }, 'Angle step: a whole number of degrees from 1 to 180');
   const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, waste: 13.46 };
   assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
@@ -220,8 +243,8 @@ test('TODO 373b: the typed fields for several parts: the tightest gap and grippe
 const SQUARE = [[0, 0], [10, 0], [10, 10], [0, 10]];
 const SHEET = { w: 1000, h: 700, area: { x: 10, y: 20, w: 980, h: 660 }, fixed: [SQUARE] };
 
-test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges, Machine max and Grippers are not read', () => {
-  const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, machineL: 'x', grip: r(-1) }));
+test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges and Grippers are not read', () => {
+  const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, grip: r(-1) }));
   assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed }, gap: 6, mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
 });
 
@@ -255,4 +278,15 @@ test('TODO 373c: another part set or size is not the same parts; This sheet is s
   assert.equal(moved([SQUARE, SQUARE]), true);
   assert.equal(moved([]), true);
   assert.equal(autoPlanStale(run, sheetBase({ ...SHEET, area: { ...SHEET.area, w: 900 } })), true);
+});
+
+test('TODO 379: the Parts search is trimmed, any case, contains; the heading counts ticked parts it hides', () => {
+  const parts = [{ id: 'a', name: 'Bracket 12' }, { id: 'b', name: 'Flange' }, { id: 'c', name: 'bracket 7' }];
+  assert.deepEqual(['bracket', '  BRACKET ', '12', '', '   ', 'x'].map((t) => partMatches('Bracket 12', t)), [true, true, true, true, true, false]);
+  assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), ''), 'Parts');
+  assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), 'bracket'), 'Parts (1 ticked hidden)');
+  assert.equal(partsHeading(parts, new Set(['b']), ' bracket '), 'Parts (1 ticked hidden)');
+  assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), 'zzz'), 'Parts (3 ticked hidden)');
+  assert.equal(partsHeading(parts, new Set(['a', 'c']), 'bracket'), 'Parts');          // hidden but unticked: plain
+  assert.equal(partsHeading(parts, new Set(), 'zzz'), 'Parts');
 });

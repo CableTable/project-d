@@ -14,7 +14,7 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL } from './layout.js';
-import { needCm, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
+import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -22,7 +22,7 @@ import * as Ed from './edit.js';
 import { follow as followGroups, remap as remapGroups, splice as spliceGroups, swap as swapGroups, copy as copyGroups, group as groupDrawing, ungroup as ungroupDrawing, groupOf, selectionOf, wholeGroup as wholeDrawingGroup } from './groups.js';
 import * as AD from './autodim.js';
 import { cyclePick } from './selection-cycle.js';
-import { SNAP_NAME, snapTypes, lineSnaps, preferSnap } from './snap.js';
+import { SNAP_NAME, SNAP_MENU, snapTypes, lineSnaps, preferSnap } from './snap.js';
 import { pushView, popView } from './viewhist.js';
 import { restoreView } from './doc-view.js';
 import { zoomScale, zoomLabel } from './zoom-level.js';
@@ -99,6 +99,7 @@ import * as RC from './recovery.js';                  // also read by the probes
 import { initAutosave, dropCopy, dropCopiesNow, autosaveNow, askRecover, recoverOne, ownsRecovery, offerRecovery } from './autosave.js';
 import { openExport, paintPage, today } from './export.js';
 import * as TB from './titleblock.js';
+import * as MT from './materials.js';
 import { batchFolder, batchOutDir, newBatch, outPath } from './batch-folder.js';
 import { pngSize } from './png-size.js';
 import { openNest } from './nestdlg.js';
@@ -210,10 +211,10 @@ const TOOLS = [
   { id: 'mirror', label: 'Mirror', join: 'round', svg: '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>' },
   { sep: true },
   { id: 'step', label: 'Step and repeat', svg: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>' },
-  { id: 'nest', label: 'Auto-nest', description: 'Auto-nest mixed parts', svg: '<rect x="3" y="3" width="10" height="8" rx="1"/><circle cx="18" cy="7" r="3.5"/><rect x="3" y="14" width="6" height="7" rx="1"/><rect x="11.5" y="14" width="9.5" height="7" rx="1"/>' },
+  { id: 'autoplan', label: 'Auto plan', description: 'Auto plan: print sizes and parts for the jumbo', svg: '<rect x="3" y="3" width="10" height="8" rx="1"/><circle cx="18" cy="7" r="3.5"/><rect x="3" y="14" width="6" height="7" rx="1"/><rect x="11.5" y="14" width="9.5" height="7" rx="1"/>' },
   { id: 'measure', label: 'Measure', join: 'round', svg: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>' },
 ];
-const BUILT = new Set(['select', 'pan', 'step', 'measure', 'dimension', 'leader', 'balloon', 'contour', 'text', 'move', 'copy', 'stretch', 'array', 'rotate', 'scale', 'fillet', 'chamfer', 'break', 'breakatpoint', 'lengthen', 'join', 'shape', 'close', 'reverse', 'divide', 'measurepoints', 'align', 'offset', 'trim', 'extend', 'mirror', 'nest', ...DR.KINDS]);
+const BUILT = new Set(['select', 'pan', 'step', 'measure', 'dimension', 'leader', 'balloon', 'contour', 'text', 'move', 'copy', 'stretch', 'array', 'rotate', 'scale', 'fillet', 'chamfer', 'break', 'breakatpoint', 'lengthen', 'join', 'shape', 'close', 'reverse', 'divide', 'measurepoints', 'align', 'offset', 'trim', 'extend', 'mirror', 'autoplan', ...DR.KINDS]);
 // the Dimension button's flyout (mock-up R8a, Option A): [type, name, typed command, icon (20 px box), the command line's name]
 const DIM_TYPES = [
   ['auto', 'Automatic', 'DIM', '<path d="M3 15L11 7M3 15l3-1M3 15l1-3M11 7l-3 1M11 7l1 3"/><circle cx="14.5" cy="13.5" r="3.5"/>', 'DIM'],
@@ -528,7 +529,7 @@ function numField(label, key, opts = {}) {
   ui[key] = input;
   input.id = 'nf-' + key;
   input.classList.add('nbox');
-  const box = numStepper(input, label, limits, { ...stepUndo, caption: h('label', { for: input.id }, caption) });       // not one <label> around it all: it would name the first button
+  const box = numStepper(input, label, limits, { ...stepUndo, chooseStep: !opts.int, caption: h('label', { for: input.id }, caption) });       // not one <label> around it all: it would name the first button
   stepBoxes.push(box);
   return box;
 }
@@ -665,6 +666,8 @@ function buildStartScreen() {
   return ui.startScreen;
 }
 
+/** Does this Modify command work here? Everywhere on a drawing; on a layout the LAY_MODS ones (Rotate: a placed part or loose objects only). */
+const modOk = (id) => !curLay() || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id));
 function buildMenus() {
   // an item: [text, action, shortcut hint (shown, and only a hint for a key that is really bound), enabled? (a function, asked when the menu opens)]
   const menus = {
@@ -698,7 +701,7 @@ function buildMenus() {
   };
   menus.Draw = [['Line', 'line', 'L'], ['Polyline', 'polyline', 'P'], ['Pen', 'pen', null], ['Rectangle', 'rect', 'R'], ['Rounded rectangle', 'rrect', 'RR'], ['Circle', 'circle', 'C'],
     ['Ellipse', 'ellipse', 'EL'], ['Arc', 'arc', 'A'], ['Text', 'text', 'T'], ['Divide', 'divide', 'DIV'], ['Measure points', 'measurepoints', 'ME']].map(([text, id, key]) => [text, () => setTool(id), key, null, null, false, undefined, id === 'circle' ? circleRows : id === 'arc' ? arcRows : null]);       // every draw tool works on a layout too (156b2); Circle and Arc open their modes as a submenu (346a, 347c)
-  menus.Modify = [['Move', 'move', 'MV'], ['Copy', 'copy', 'CO'], ['Stretch', 'stretch', 'STR'], ['Array', 'array', 'AR'], ['Rotate', 'rotate', 'RO'], ['Align', 'align', 'AL'], ['Scale', 'scale', 'SC'], ['Fillet', 'fillet', 'F'], ['Offset', 'offset', 'O'], ['Trim', 'trim', 'TR'], ['Extend', 'extend', 'EX'], ['Mirror', 'mirror', 'MI'], ['Reverse', 'reverse', null]].map(([text, id, key]) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => !curLay() || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id))]);
+  menus.Modify = [['Move', 'move', 'MV'], ['Copy', 'copy', 'CO'], ['Stretch', 'stretch', 'STR'], ['Array', 'array', 'AR'], ['Rotate', 'rotate', 'RO'], ['Align', 'align', 'AL'], ['Scale', 'scale', 'SC'], ['Fillet', 'fillet', 'F'], ['Offset', 'offset', 'O'], ['Trim', 'trim', 'TR'], ['Extend', 'extend', 'EX'], ['Mirror', 'mirror', 'MI'], ['Reverse', 'reverse', null]].map(([text, id, key]) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => modOk(id)]);
   menus.Modify.push(['Text to outlines', () => textToOutlines(), 'TXO']);
   menus.Modify.push(['Burst', burstSelected]);
   menus.Modify.push(['Explode', explodeSelected, 'X']);
@@ -893,8 +896,8 @@ function ribbonButton(label, svg, action, { small = false, enabled = () => true,
 }
 function ribbonTool(id, small = false) {
   const t = TOOLS.find((t) => t.id === id);
-  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'nest' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
-    { small, enabled: () => id === 'step' || id === 'nest' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
+  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'autoplan' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
+    { small, enabled: () => id === 'step' || id === 'autoplan' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
   if (id === 'dimension') {
     b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, '▾'));
     b.setAttribute('aria-haspopup', 'menu');
@@ -1006,7 +1009,7 @@ function ribbonContents(kind) {
       btn('Parts library', '<rect x="3" y="4" width="5" height="16"/><rect x="10" y="4" width="5" height="16"/><path d="M17 5l4 1-3 15-4-1z"/>', showLibrary, { command: 'library' }),
       btn('Extract part…', '<rect x="3" y="3" width="10" height="10" stroke-dasharray="2 2"/><path d="M10 10l10 10M14 20h6v-6"/>', extractPart, { command: 'extract' }),
       btn('Title block', '<rect x="3" y="4" width="18" height="16"/><path d="M11 20v-5h10M3 15h8M15 15v5"/>', titleBlockCommand, { description: 'One title block per sheet: a block with fields (title, drawing no., rev, scale, sheet size, date, drawn by, material, file). Pressed again it selects it' })),
-    group('Step and repeat', ribbonTool('step'), ribbonTool('nest')), group('Modify', stack(ribbonTool('copy', true), ribbonTool('stretch', true)), ribbonTool('rotate'), ribbonTool('fillet', true), ribbonTool('contour'), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))), group('Properties', stack(...colourBtns())), shaping()];
+    group('Step and repeat', ribbonTool('step'), ribbonTool('autoplan')), group('Modify', stack(ribbonTool('copy', true), ribbonTool('stretch', true)), ribbonTool('rotate'), ribbonTool('fillet', true), ribbonTool('contour'), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))), group('Properties', stack(...colourBtns())), shaping()];
   if (kind === 'drawing') {
     groups.push(group('Modify', stack(ribbonTool('move', true), ribbonTool('rotate', true), ribbonTool('mirror', true)),
       stack(ribbonTool('copy', true), ribbonTool('stretch', true), ribbonTool('scale', true)), stack(ribbonTool('offset', true), ribbonTool('array', true)),
@@ -1931,7 +1934,7 @@ function buildRail() {
     if (t.sep) return h('div', { class: 'sep', 'aria-hidden': 'true' });
     const off = !BUILT.has(t.id);                                  // not built yet: greyed, with its name in the tooltip, and a click only says so
     const b = h('button', { class: 'tool' + (off ? ' off' : ''), type: 'button', 'aria-label': t.label, title: off ? t.label + ' · Not built yet' : commandTooltip(t.label, t.id, t.description), 'aria-disabled': off ? 'true' : null, 'data-tool': t.id }, icon(t.svg, { cap: t.cap, join: t.join }));
-    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'nest') openAutoPlanDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
+    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'autoplan') openAutoPlanDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
     ui.toolBtns[t.id] = b;
     if (t.id === 'dimension') dimButton(b);
     if (t.id === 'circle' || t.id === 'arc') { modeButton(b, t.id); paintModeButton(t.id); }
@@ -2244,12 +2247,43 @@ function partAreaCm2(part) {
   return partAreas.get(part.raw) / 100;
 }
 
+function roundedSizeField(label, side, minSide) {
+  const input = h('input', { id: `rounded-${side}`, class: 'fld nbox', type: 'text', inputmode: 'decimal', 'data-testid': `rounded-${side}` });
+  let size;
+  const show = () => { input.value = Number.isInteger(size[side]) ? size[side].toFixed(1) : String(size[side]); };
+  input.addEventListener('input', () => {
+    const lay = curLay(), raw = input.value.trim(), typed = Number(raw);
+    if (!lay || !raw || !Number.isFinite(typed)) return;
+    const value = Math.max(size[minSide], typed);
+    if (size[side] === value) return;
+    const { needW, needH, w, h } = size;
+    pushLay(curDoc(), null, `rounded:${side}`, 'Rounded up print size');
+    lay.s.roundedPrintSize = { needW, needH, w, h, [side]: value };
+    touch(); renderSizes();
+  });
+  input.addEventListener('change', show);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); input.blur(); }
+  });
+  const box = numStepper(input, `rounded ${label}`, () => ({ step: 0.5, lo: size?.[minSide] ?? 0 }),
+    { ...stepUndo, caption: h('label', { for: input.id }, `${label} cm`) });
+  return Object.assign(box, { sync(next) {
+    size = next;
+    if (document.activeElement !== input) show();
+    box.paint();
+  } });
+}
+
 function buildSizeSection() {
   return ui.sizeSec = h('section', { class: 'sizebox', 'data-testid': 'size-panel' },
     h('h2', { class: 'sec' }, 'Sheet size'),
     ui.autoPlanBtn = h('button', { class: 'btn', type: 'button', title: 'Search ups, gaps and grippers for the best print sizes', 'data-testid': 'autoplan', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
     ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
     ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
+    ui.roundedSize = h('div', { class: 'sizeplans', role: 'group', 'aria-label': 'Rounded up print size', 'data-testid': 'rounded-size' },
+      h('span', null, 'Rounded up:'),
+      h('div', { class: 'grid2' }, ui.roundedL = roundedSizeField('L', 'w', 'minW'), ui.roundedW = roundedSizeField('W', 'h', 'minH')),
+      ui.gripOverlap = h('span', { class: 'lbl warn', role: 'status', 'data-testid': 'rounded-overlap' })),
     ui.sizeSheet = h('div', { class: 'sizeplans', 'data-testid': 'size-sheet' }),
     ui.sizeRoll = h('div', { class: 'sizeplans', 'data-testid': 'size-roll' },
       ui.rollPlans = h('div', { class: 'sizeplans' }),
@@ -2258,11 +2292,11 @@ function buildSizeSection() {
 }
 
 /** A grid part and a jumbo (sheet, roll or both) on the open Layout tab: what the Sheet size box and the Jumbo view need, or null. */
-function jumboCheck() {
+function jumboCheck(requireStock = true) {
   const lay = curLay(), s = lay?.s;
-  const part = s?.gridPart && lay.parts[s.gridPart];
+  const ups = lay && LD.upsOf(lay, placedNow), part = ups?.part;
   const sheet = !!(s && s.jumboL > 0 && s.jumboW > 0), roll = !!(s && s.rollW > 0);
-  return part && layout && (sheet || roll) ? { s, part, sheet, roll } : null;
+  return part && layout && (sheet || roll || !requireStock) ? { s, part, n: ups.n, sheet, roll } : null;
 }
 
 /** The Jumbo view of the open Layout tab (printsize.js jumboView), or null. Sheet and roll both set: the tab's Sheet | Roll pick. */
@@ -2270,21 +2304,21 @@ function jumboData() {
   const c = jumboCheck();
   if (!c) return null;
   const { s: st, part } = c, poly = outlineOf(part).poly;
-  const parts = placedNow.filter((p) => p.src === 'grid').map((p) => {
+  const parts = placedNow.filter((p) => p.partId === part.id).map((p) => {
     const th = p.rot * Math.PI / 180, co = Math.cos(th), si = Math.sin(th);
     return poly.map(([u, v]) => [p.x + co * u - si * v, p.y + si * u + co * v]);
   });
   return jumboView({ kind: c.sheet && c.roll ? curDoc().jumboKind || 'sheet' : c.sheet ? 'sheet' : 'roll', jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW, rollLen: st.rollLen,
-    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts, cut: st.stripCut });
+    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: c.n || (layout.cols && layout.rows ? 0 : 1), partArea: partAreaCm2(part), parts, cut: st.stripCut });
 }
 
 /** What the PDF dialog's Print data box reads live from the open Layout tab (pdf-export.js printDataTexts), or null (not a layout). */
 function printInfo() {
   const lay = curLay(), s = lay?.s;
   if (!s) return null;
-  const part = s.gridPart && lay.parts[s.gridPart];
+  const ups = LD.upsOf(lay, placedNow), part = ups?.part;
   return { value: curDoc().printData, kind: curDoc().jumboKind, jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, partW: part?.w, partH: part?.h, sheetW: s.sheetW, sheetH: s.sheetH,
-    grips: [s.gripTop, s.gripRight, s.gripBottom, s.gripLeft], gapX: s.gapX, gapY: s.gapY, ups: part && layout ? layout.count : 0 };
+    grips: [s.gripTop, s.gripRight, s.gripBottom, s.gripLeft], gapX: s.gapX, gapY: s.gapY, ups: ups?.n ?? 0 };
 }
 
 const jumboShown = () => !!ui.jumboBox && !ui.jumboBox.hidden;
@@ -2337,33 +2371,46 @@ function buildJumboSwitch() {
 }
 
 function renderSizes() {
-  const c = jumboCheck(), on = !!c;
+  const lay = curLay(), c = jumboCheck(false), on = !!(c && (c.sheet || c.roll));
   ui.sizeMsg.hidden = on;
   ui.autoPlanBtn.disabled = !on;
   ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
-  ui.sizeNeed.hidden = !on;
+  ui.sizeNeed.hidden = ui.roundedSize.hidden = !on;
   ui.sizeSheet.hidden = !on || !c.sheet;
   ui.sizeRoll.hidden = !on || !c.roll;
+  if (!c) { if (lay) lay.s.roundedPrintSize = null; return; }
+  const { s, part, n, sheet, roll } = c, L = layout, grid = !!(L.cols && L.rows);
+  if (!on && !s.roundedPrintSize) return;
+  const boxes = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p)); // no live grid: the box round the copies on the sheet
+  const side = (i) => Math.max(...boxes.map((b) => b[i + 2])) - Math.min(...boxes.map((b) => b[i]));
+  const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
+  const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  const edited = s.roundedPrintSize;
+  if (edited && (Math.abs(edited.needW - needW) > TOL || Math.abs(edited.needH - needH) > TOL)) s.roundedPrintSize = null;
   if (!on) return;
-  const { s, part, sheet, roll } = c;
-  const L = layout, needW = needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols), needH = needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
-  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: L.cols && L.rows ? L.count : 1, partArea: partAreaCm2(part) };
+  const width = roundedSide(needW, s.gripLeft + s.gripRight, s.roundedPrintSize?.w);
+  const height = roundedSide(needH, s.gripTop + s.gripBottom, s.roundedPrintSize?.h);
+  const size = { needW, needH, w: width.cm, h: height.cm, minW: width.min, minH: height.min };
+  ui.roundedL.sync(size); ui.roundedW.sync(size);
+  const overlap = r2(Math.max(needW - size.w, needH - size.h) * 10);
+  ui.gripOverlap.hidden = overlap <= 0;
+  ui.gripOverlap.textContent = overlap > 0 ? `Parts overlap the gripper by ${overlap} mm` : '';
+  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW: size.w, needH: size.h, perSheet: n, partArea: partAreaCm2(part) };
   const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
   ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
-  const card = (kind, p, i, ...lines) => h('div', { class: 'sizeplan', 'data-testid': 'size-plan' },
+  const card = (kind, p, i, summary, ...details) => h('div', { class: 'sizeplan', title: [`Cut use ${pct(p.cutPct)}`, ...details.filter(Boolean)].join('\n'), 'data-testid': 'size-plan' },
     h('button', { class: p.best ? 'btn sm primary' : 'btn sm', type: 'button', title: 'Set the print sheet to this size', 'data-testid': `use-${kind}-${i}`, onclick: () => useSheetSize(kind, i, p) }, `${cm(p.w)} × ${cm(p.h)} cm` + (p.best ? ' · best' : '')),
-    h('span', { class: 'big' }, `Part use ${pct(p.partPct)}`),
-    ...lines.filter(Boolean).map((t) => h('span', { class: 'lbl' }, t)));
+    h('span', { class: 'lbl' }, `${summary} · Part use ${pct(p.partPct)}`));
   const none = (text) => h('span', { class: 'lbl warn' }, text);
   if (sheet) {
     const plans = sheetPlans(o), over = jumboOver(o);
     ui.sizeSheet.replaceChildren(h('strong', null, `Jumbo sheet ${s.jumboL} × ${s.jumboW} cm`),
-      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none(`Too big for the jumbo by ${over.mm} mm (${over.side})`)]));
+      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `${n} parts / sheet`, `Wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW})`, `${p.parts} parts per jumbo`)) : [none(`Too big for the jumbo by ${over.mm} mm (${over.side})`)]));
   }
   if (roll) {
     const plans = rollPlans(o);
     ui.rollPlans.replaceChildren(h('strong', null, `Jumbo roll ${s.rollW} cm`),
-      ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
+      ...(plans.length ? plans.map((p, i) => card('roll', p, i, `${p.parts} parts / ${cm(p.along)} cm · ${p.n} across`, `Roll wastage ${pct(p.unusedPct)}`,
         s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none(`Too wide for the roll by ${rollOver(o)} mm`)]));
   }
 }
@@ -2470,7 +2517,7 @@ function buildPanel() {
       ribbonButton('Auto fit', '<rect x="3" y="4" width="18" height="16" stroke-dasharray="3 2"/><rect x="7" y="8" width="10" height="8"/>', autoFitSheet, { small: true, description: 'Fits the sheet to the selected parts, or to every part, plus the grippers.' })),
     ribbonGroup('Marks', check('crop', 'Crop marks'), check('reg', 'Reg marks')),
       ribbonGroup('Guides', ...[['y', '+ Horizontal'], ['x', '+ Vertical']].map(([axis, label]) => ribbonButton(label, axis === 'y' ? '<path d="M3 12h18" stroke-dasharray="3 2"/><path d="M12 5v4M10 7h4"/>' : '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M17 10h4M19 8v4"/>', () => addTypedGuide(axis, ui.ribbonGuide))), ribbonStack(ribbonField('x or y', ui.ribbonGuide = h('input', { class: 'fld', 'aria-label': 'Guide position in mm', oninput: (e) => flagInvalid(e.target, false) })))),
-    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest')));
+    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('autoplan')));
   ui.sheetSelBtn.dataset.testid = 'sheet-select';
   ui.ribbonCache.append(ui.sheetSec);
 
@@ -2527,12 +2574,10 @@ function buildPanel() {
       h('span', { class: 'lbl' }, 'Grippers, mm'),
       h('div', { class: 'grid2', role: 'group', 'aria-label': 'Grippers, mm', 'data-testid': 'grippers' }, ...Object.values(GRIP_KEYS).map(sheetField)),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Rotate', ui.rotate), h('label', { class: 'field' }, 'Align', ui.align))),
-    // the count line and Auto-nest stay in view at the bottom of the panel (sticky), however far the panel is scrolled
+    // The count line stays in view at the bottom of the panel as it scrolls.
     ui.stepFoot = h('div', { class: 'stepfoot', 'data-testid': 'step-foot' },
       h('div', { class: 'readout' }, ui.count, h('span', null, ui.grid), ui.pctSheet),
-      ui.fitNote, ui.stepHint,
-      h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openAutoPlanDialog() }, 'Auto-nest…'))),
+      ui.fitNote, ui.stepHint),
     ui.gapSec = h('section', { 'data-testid': 'gap-panel' },
       h('h2', { class: 'sec' }, 'Extra gaps'),
       h('span', { class: 'lbl' }, 'Click a gap between two rows or columns.'),
@@ -2733,40 +2778,117 @@ function freshLayout(base) {
   for (let n = 2; names.has(name); n++) name = base + ' ' + n;
   return { name, path: null, dirty: false, lay: LD.newLayout(name) };
 }
-/** New layout asks for its jumbo first: sheet (L x W), roll (width), both, or Skip. → the settings to set, cm ({} for Skip), or null when cancelled. */
+/** TODO 377: the saved materials on this PC ({ list, last } with the last one used), or null when the storage is blocked. */
+function loadMaterials() {
+  let raw, last;
+  try { raw = localStorage.getItem('pd-materials'); last = localStorage.getItem('pd-material-last') || ''; } catch { return null; }
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch { /* unreadable text: no materials */ }
+  return { list: MT.readMaterials(parsed, MAX_JUMBO), last };
+}
+function storeMaterials(list, last) {
+  try { localStorage.setItem('pd-materials', JSON.stringify(list)); localStorage.setItem('pd-material-last', last); }
+  catch { note('Could not save the materials on this PC; the layout is still created'); }
+}
+/** "Save these sizes as a material?" over the New layout dialog. sizes = { l, w, roll } cm. → { list, name } with the changed list and the material to remember, or null for Don't save. */
+function askSaveMaterial(list, picked, sizes) {
+  return new Promise((resolve) => {
+    const name = h('input', { class: 'fld', type: 'text', maxlength: MT.MAX_NAME, autocomplete: 'off', 'data-testid': 'material-name', 'aria-label': 'Material name', value: picked ? picked + ' 2' : '' });
+    const err = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'material-error' });
+    const button = (id, text, cls = 'btn') => h('button', { class: cls, type: 'button', 'data-testid': 'material-' + id }, text);
+    const upd = picked ? button('update', 'Update ' + picked) : null, add = button('new', 'Save as new', 'btn primary'), skip = button('skip', "Don't save");
+    const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Save material', 'data-testid': 'material-dialog' },
+      h('strong', null, 'Save these sizes as a material?'),
+      h('label', { class: 'field' }, 'Name for a new material', name), err,
+      h('div', { class: 'row end wrap' }, upd, add, skip));
+    const back = h('div', { class: 'pop-back', 'data-testid': 'material-back' }, dlg);
+    const finish = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const take = (r, kept) => { if (r.error) err.textContent = r.error; else finish({ list: r.list, name: kept }); };
+    const addNew = () => { if (name.value.trim()) take(MT.addMaterial(list, { name: name.value, ...sizes }, MAX_JUMBO), name.value.trim()); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+      else if (e.key === 'Enter' && document.activeElement === name) { e.preventDefault(); e.stopPropagation(); addNew(); }       // on a button, Enter presses that button
+    };
+    const sync = () => { add.disabled = !name.value.trim(); err.textContent = ''; };
+    name.addEventListener('input', sync); sync();
+    upd?.addEventListener('click', () => take(MT.updateMaterial(list, picked, sizes, MAX_JUMBO), picked));
+    add.addEventListener('click', addNew); skip.addEventListener('click', () => finish(null));
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(back);
+    name.focus();
+  });
+}
+/** New layout asks for its jumbo first: sheet (L x W), roll (width), both, or Skip. A saved material fills the sizes; Create with new sizes offers to save them (TODO 377). → the settings to set, cm ({} for Skip), or null when cancelled. */
 function askJumbo() {
   return new Promise((resolve) => {
     const was = document.activeElement;
+    const mats = loadMaterials();       // null: storage blocked, the dialog works as before
     const field = (id, label) => h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'data-testid': 'jumbo-' + id, 'aria-label': label });
     const l = field('l', 'Jumbo sheet L, cm'), w = field('w', 'Jumbo sheet W, cm'), roll = field('roll', 'Jumbo roll width, cm');
     const err = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'jumbo-error' });
     const button = (id, text, cls = 'btn') => h('button', { class: cls, type: 'button', 'data-testid': 'jumbo-' + id }, text);
     const cancel = button('cancel', 'Cancel'), skip = button('skip', 'Skip'), okBtn = button('ok', 'Create', 'btn primary');
+    const status = h('span', { class: 'lbl', role: 'status', 'data-testid': 'jumbo-note' });
+    const sel = h('select', { class: 'fld', 'data-testid': 'jumbo-material', 'aria-label': 'Material' });
+    const del = button('delete', 'Delete');
+    const paintMaterials = (pick) => {
+      sel.replaceChildren(h('option', { value: '' }, 'None'), ...mats.list.map((m) => h('option', { value: m.name }, m.name)));
+      sel.value = mats.list.some((m) => m.name === pick) ? pick : '';       // a gone or bad last one = None
+      del.disabled = !sel.value;
+    };
+    const pickMaterial = () => {
+      const m = mats.list.find((o) => o.name === sel.value);
+      for (const [input, v] of [[l, m?.l], [w, m?.w], [roll, m?.roll]]) input.value = v ? String(v) : '';
+      del.disabled = !m;
+    };
+    if (mats) { paintMaterials(mats.last); pickMaterial(); }
+    else { status.textContent = 'Saved materials are not available here: the browser storage is blocked'; note(status.textContent); }
+    del.addEventListener('click', () => {
+      const gone = sel.value;
+      if (!gone) return;
+      mats.list = MT.deleteMaterial(mats.list, gone); paintMaterials('');
+      storeMaterials(mats.list, ''); status.textContent = `Deleted ${gone}`; note(status.textContent);
+    });
+    sel.addEventListener('change', pickMaterial);
     const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'New layout', 'data-testid': 'jumbo-dialog' },
       h('strong', null, 'New layout'),
+      mats && h('div', { class: 'row mat-row' }, h('label', { class: 'field' }, 'Material', sel), del),
       h('span', { class: 'lbl' }, 'The jumbo the print sheets are cut from. Fill in one or both, or Skip.'),
       h('span', null, 'Jumbo sheet, cm'),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'L', l), h('label', { class: 'field' }, 'W', w)),
       h('span', null, 'Jumbo roll, cm'),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Width', roll)),
-      err, h('div', { class: 'row end' }, cancel, skip, okBtn));
+      err, status, h('div', { class: 'row end' }, cancel, skip, okBtn));
     const back = h('div', { class: 'pop-back', 'data-testid': 'jumbo-back' }, dlg);
     const finish = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); was?.focus(); resolve(v); };
-    const submit = () => {
+    const submit = async () => {
       const typed = [l, w, roll].map((i) => i.value.trim()), [jumboL, jumboW, rollW] = typed.map(Number);
       const bad = !typed.some(Boolean) ? 'Type a jumbo size, or press Skip'
         : typed.some((t) => t && !(Number(t) > 0 && Number(t) <= MAX_JUMBO)) ? `A jumbo size is more than 0 and at most ${MAX_JUMBO} cm`
           : !typed[0] !== !typed[1] ? JUMBO_PAIR : '';
       if (bad) { err.textContent = bad; return; }
+      if (mats) {                                          // TODO 377: sizes no material has are offered for saving; the layout is created whatever is chosen
+        const sizes = { l: jumboL, w: jumboW, roll: rollW };
+        let last = sel.value;
+        const hit = MT.findSizes(mats.list, sizes, last);
+        if (hit) last = hit.name;
+        else {
+          document.removeEventListener('keydown', onKey, true);       // Enter in the prompt must not run submit again
+          const saved = await askSaveMaterial(mats.list, last, sizes);
+          if (saved) { mats.list = saved.list; last = saved.name; }
+        }
+        storeMaterials(mats.list, last);
+      }
       finish({ jumboL, jumboW, rollW });                  // an empty field is Number('') = 0 = none
     };
     const onKey = (e) => {
+      const a = document.activeElement;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
-      else if (e.key === 'Enter' && dlg.contains(document.activeElement) && document.activeElement !== cancel && document.activeElement !== skip) { e.preventDefault(); e.stopPropagation(); submit(); }
+      else if (e.key === 'Enter' && dlg.contains(a) && a !== cancel && a !== skip && a !== del) { e.preventDefault(); e.stopPropagation(); submit(); }
     };
     okBtn.addEventListener('click', submit); skip.addEventListener('click', () => finish({})); cancel.addEventListener('click', () => finish(null));
     back.addEventListener('pointerdown', (e) => { if (e.target === back) finish(null); });
-    dlg.addEventListener('input', () => { err.textContent = ''; });
+    dlg.addEventListener('input', () => { err.textContent = ''; status.textContent = ''; });
     document.addEventListener('keydown', onKey, true);
     document.body.append(back);
     l.focus();
@@ -3632,13 +3754,33 @@ function layoutBoxSelect(r, e) {
 function layoutMenu(e) {
   const hit = e.target.closest && e.target.closest('[data-i]');
   if (hit) { const i = Number(hit.dataset.i); if (!selIdxs().includes(i)) { selectMany(groupIdxs(i), i); update(); } }
-  const items = selItems();
-  if (!items.length) return;
-  const many = items.length > 1;
-  popMenu(e.clientX, e.clientY, [['Duplicate', duplicate, 'Ctrl+D'], ['Mirror X', () => mirrorSel('x'), 'MX'], '-',
-    ['Group', groupSel, 'Ctrl+G', many && !wholeGroup()], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', items.some((x) => x.p.g)],
-    ['Lock', () => lockSel(true), null, items.some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, items.some((x) => x.p.lock)], '-',
-    ['Measure from here', () => { setTool('measure'); measurePoint(curDoc(), sheetAt(e.clientX, e.clientY)); }], ['Delete', deletePlaced, 'Del']]);
+  const items = selItems();                                        // Group, Ungroup and Delete are in the shared Edit menu (canvasMenu)
+  canvasMenu(e, items.length ? [['Duplicate', duplicate, 'Ctrl+D'], ['Mirror X', () => mirrorSel('x'), 'MX'],
+    ['Lock', () => lockSel(true), null, items.some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, items.some((x) => x.p.lock)],
+    ['Measure from here', () => { setTool('measure'); measurePoint(curDoc(), sheetAt(e.clientX, e.clientY)); }]] : []);
+}
+const deselectAll = () => { const d = editable(); if (d) setSel(d, new Set()); else if (curLay()) { selectMany([]); update(); } };
+/** TODO 388b: the canvas right-click menu with no tool on: AutoCAD's Default menu (nothing selected) or Edit menu (a selection), with the commands D has; `own` = this tab's own items, a group on top. */
+function canvasMenu(e, own = []) {
+  const lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
+  if (!n && activeCmd()) return;                                   // a tool is on: right-click is Enter there, not a menu
+  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name)), can = !!(lay || d);
+  const repeat = [last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !!last];
+  const paste = ['Paste', pasteSelection, 'Ctrl+V', can];
+  if (!n) {
+    popMenu(e.clientX, e.clientY, [repeat, '-', paste, '-',
+      ['Undo', () => undoCurrent(), 'Ctrl+Z', !!state.paste || !!state.grip || !!historyOf(curDoc())?.canUndo], ['Redo', () => undoCurrent(true), 'Ctrl+Y', !!historyOf(curDoc())?.canRedo],
+      ['Pan', cmd('pan')], ['Zoom extents', cmd('fit'), 'Ctrl+0'], '-',
+      ['Select all', cmd('selectall'), 'Ctrl+A', can], ['Quick select…', cmd('qselect'), null, can], ['Options…', showOptions]]);
+    return;
+  }
+  const grouped = lay ? n > 1 && !wholeGroup() : n > 1 && !wholeDrawingGroup(d.raw.groups, d.sel), grouping = lay ? items.some((x) => x.p.g) : [...d.sel].some((i) => groupOf(d.raw.groups, i));
+  popMenu(e.clientX, e.clientY, [...own, ...(own.length ? ['-'] : []), repeat, '-',
+    ['Cut', cutSelection, null, !!d], ['Copy', copySelection, 'Ctrl+C'], paste, '-',
+    ['Delete', () => (lay ? deletePlaced() : deleteSelection()), 'Del'], ['Move', cmd('move'), 'MV', modOk('move')], ['Copy selection', cmd('copy'), 'CO', modOk('copy')], ['Scale', cmd('scale'), 'SC', modOk('scale')],
+    ['Rotate', cmd('rotate'), 'RO', modOk('rotate')], ['Mirror', cmd('mirror'), 'MI', modOk('mirror')], '-',
+    ['Group', groupSel, 'Ctrl+G', grouped], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', grouping], '-',
+    ['Select similar…', () => popMenu(e.clientX, e.clientY, similarItems(d))], ['Deselect all', deselectAll, 'Esc'], '-', ['Properties', () => setPtab('drawing'), 'Ctrl+1']]);
 }
 
 // ---- Rulers and guides (TODO 38; mock-up R4c): mm rulers along the top and left of the canvas; guides are dragged out of them ----
@@ -4355,14 +4497,33 @@ function popMenu(x, y, items) {
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); hideMenu(); } };
   const away = (e) => { if (!m.contains(e.target)) hideMenu(); };
   setTimeout(() => { if (ui.ctx === m) document.addEventListener('pointerdown', away, true); }, 0);
-  document.addEventListener('keydown', esc, true);
+  window.addEventListener('keydown', esc, true);                      // window capture runs before a dialog's document capture Esc: the menu closes alone (388b)
   ui.ctx = m;
-  ui.ctxOff = () => { document.removeEventListener('keydown', esc, true); document.removeEventListener('pointerdown', away, true); };
+  ui.ctxOff = () => { window.removeEventListener('keydown', esc, true); document.removeEventListener('pointerdown', away, true); };
   return m;
 }
 function hideMenu() {
   if (ui.ctx) { ui.ctx.remove(); ui.ctx = null; }
   if (ui.ctxOff) { ui.ctxOff(); ui.ctxOff = null; }
+}
+
+/** TODO 388a: the browser's own right-click menu (Back / Refresh / Print / Inspect) never shows in D; a text box gets Cut / Copy / Paste / Select all. Capture phase: it runs even where a panel stops the event. */
+function guardContextMenu() {
+  const BOX = 'textarea, input:not([type]), input[type=text], input[type=search], input[type=number], input[type=url], input[type=email], input[type=tel]';
+  document.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const box = e.target.closest?.(BOX);
+    if (box) textMenu(e.clientX, e.clientY, box);
+  }, true);
+}
+async function textMenu(x, y, box) {
+  const ro = box.readOnly || box.disabled, has = box.selectionStart == null ? !!getSelection().toString() : box.selectionStart !== box.selectionEnd;   // a number box has no selectionStart
+  const clip = await navigator.clipboard?.readText().catch(() => '');
+  const run = (cmd, arg) => () => { box.focus(); document.execCommand(cmd, false, arg); };         // execCommand fires the same input event typing does
+  const m = popMenu(x, y, [
+    ['Cut', run('cut'), 'Ctrl+X', has && !ro], ['Copy', run('copy'), 'Ctrl+C', has], ['Paste', run('insertText', clip), 'Ctrl+V', !!clip && !ro],
+    '-', ['Select all', () => { box.focus(); box.select(); }, 'Ctrl+A', !!box.value]]);
+  m.addEventListener('mousedown', (e) => e.preventDefault());                                        // the click keeps the box focused and its selection
 }
 
 // ---- PDF / Print (export.js is the dialog, pdf-export.js the pages) ----
@@ -5594,7 +5755,7 @@ const DO = {
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
-  extract: () => extractPart(), nest: () => openAutoPlanDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
+  extract: () => extractPart(), autoplan: () => openAutoPlanDialog(), autofit: autoFitSheet, trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
   weld: () => shapeSelection('weld'), shapetrim: () => shapeSelection('trim'), intersect: () => shapeSelection('intersect'),
   explode: () => explodeSelected(),
   burst: () => burstSelected(),
@@ -6783,18 +6944,17 @@ function attachCanvasEvents() {
     if (gh && guideTarget()) { guideMenu(e, Number(gh.dataset.guide)); return; }
     if (curLay()) { layoutMenu(e); return; }
     const d = editable();
-    if (!d || state.setlen) return;
+    if (state.setlen) return;
+    if (!d) { canvasMenu(e); return; }                           // a Compare tab with nothing editable picked, a PDF: the Default menu
     const p = toDrawing(d, e.clientX, e.clientY), hit = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d));
     if (hit >= 0 && !d.sel.has(hit)) clickSelect(d, p, false);
-    if (!d.sel.size) return;
-    const items = [['Select connected', () => selectConnected(d)], ['Duplicate', duplicate, 'Ctrl+D'],
-      ['Group', groupSel, 'Ctrl+G', d.sel.size > 1 && !wholeDrawingGroup(d.raw.groups, d.sel)],
-      ['Ungroup', ungroupSel, 'Ctrl+Shift+G', [...d.sel].some((i) => groupOf(d.raw.groups, i))],
-      ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
-      ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }], ['Delete', deleteSelection]];
+    if (!d.sel.size) { canvasMenu(e); return; }
     const partial = Ed.connectedSelection(edIndex(d), d.sel, Ed.chainTol(drawBox(d.fl), d.factor)).size > d.sel.size;
-    const actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
-    popMenu(e.clientX, e.clientY, partial ? [items[0], ...actions, ...items.slice(1)] : [...actions, ...items]);
+    const connect = ['Select connected', () => selectConnected(d)], actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
+    canvasMenu(e, [...(partial ? [connect, ...actions] : [...actions, connect]),       // a part of a longer outline is picked: Select connected comes first
+      ['Duplicate', duplicate, 'Ctrl+D'],
+      ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
+      ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }]]);
   });
   const resize = () => {
     clearTimeout(snapTimer);
@@ -9479,7 +9639,7 @@ function toolMenu(e) {
     if (T.kind === 'polyline' || T.kind === 'pen') rows.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
     rows.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
   } else rows.push(['Cancel', () => { setTool('select'); note('Cancelled'); }]);
-  rows.push('-', ...Object.entries(SNAP_NAME).map(([kind, name]) => [tick(state.snapTypes[kind], 'Snap: ' + name), () => setSnapType(kind, !state.snapTypes[kind])]));
+  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : [tick(state.snapTypes[kind], 'Snap: ' + SNAP_NAME[kind]), () => setSnapType(kind, !state.snapTypes[kind])])));
   popMenu(e.clientX, e.clientY, rows);
   return true;
 }
@@ -12374,8 +12534,9 @@ function strandedDims() {
   return dims.some((x) => { const hit = linkedLine(raw, view.at.indexOf(x.p.i)); return !hit || !picked.has(view.at[hit.i]); });
 }
 /** Mode i (Space / Enter cycle it, the right-click menu picks it). */
+const gripModeBlocked = () => curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims());
 function gripModeTo(g, i) {
-  if (curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims())) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here: use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
+  if (gripModeBlocked()) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here: use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
   g.mode = i; g.opt = 0; g.move = null; g.res = null; g.err = null; g.next = null; g.val = null; g.to = null; g.ref = null; g.baseAsk = false; g.cursorPreview = false; g.cursorInput = null;
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   state.msg = null; ui.cmdUI.message(GM.header(GM.MODES[g.mode])); renderCommand(); paintOverlay();
@@ -12387,19 +12548,20 @@ function gripRefresh(g) {
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   renderCommand(); paintOverlay();
 }
-/** Right-click in a grip run (155e3): AutoCAD's grip menu; each item does what its key does. Reference only in Rotate / Scale, Undo only with a copy made. */
+/** Right-click in a grip run (155e3, 388c): AutoCAD's Grips Cursor Menu order; each item does what its key does. An item that cannot run now is greyed: a mode on a layout Part, Copy in an option run or twice, Reference outside Rotate / Scale, Undo before a copy is made. */
 function gripMenu(e) {
-  const M = GM.MODES[state.grip.mode], on = (fn) => () => { if (state.grip) fn(state.grip); };
+  const g0 = state.grip, M = GM.MODES[g0.mode], on = (fn) => () => { if (state.grip) fn(state.grip); }, stuck = gripModeBlocked();
+  const mode = (i) => [GM.nameOf(GM.MODES[i]), on((g) => gripModeTo(g, i)), g0.mode === i ? '✓' : null, !(stuck && g0.mode !== i)];
   popMenu(e.clientX, e.clientY, [
-    ['Enter', on(() => gripCycle())],
-    ...(state.grip.opt   // 163a: in an option run the grip's options stand in place of Stretch, the current one ticked
-      ? state.grip.opts.map((name, i) => [name, on((g) => gripOptionTo(g, i)), state.grip.opt === i ? '✓' : null])
-      : [[GM.nameOf(GM.MODES[0]), on((g) => gripModeTo(g, 0)), state.grip.mode === 0 ? '✓' : null]]),
-    ...GM.MODES.slice(1).map((m, i) => [GM.nameOf(m), on((g) => gripModeTo(g, i + 1)), state.grip.mode === i + 1 ? '✓' : null]),
-    ['Base Point', on(gripBaseAsk)], ['Copy', on(gripCopyOn)],
-    ...(M === 'ROTATE' || M === 'SCALE' ? [['Reference', on(gripRefOn)]] : []),
-    ...(state.grip.copy && state.grip.hist.length ? [['Undo', on(gripUndoCopy)]] : []),
-    ['Properties', () => { if (state.grip) gripExit(); if (!state.propsOn) toggleProps(); }],       // the run ends as Enter does, the panel opens
+    ['Enter', on(() => gripCycle())], '-',
+    ...(g0.opt   // 163a: in an option run the grip's options stand in place of Stretch, the current one ticked
+      ? g0.opts.map((name, i) => [name, on((g) => gripOptionTo(g, i)), g0.opt === i ? '✓' : null])
+      : [mode(0)]),
+    ...GM.MODES.slice(1).map((m, i) => mode(i + 1)), '-',
+    ['Base Point', on(gripBaseAsk)], ['Copy', on(gripCopyOn), null, !g0.copy && !g0.opt],
+    ['Reference', on(gripRefOn), null, M === 'ROTATE' || M === 'SCALE'],
+    ['Undo', on(gripUndoCopy), null, !!(g0.copy && g0.hist.length)], '-',
+    ['Properties', () => { if (state.grip) gripExit(); if (!state.propsOn) toggleProps(); }],       // D's own: the run ends as Enter does, the panel opens
     ['Exit', on(() => gripExit())],
   ]);
 }
@@ -13231,11 +13393,12 @@ function sheetMove(e, force = false) {
   if (!g) return;
   if (!g.moved && !g.hot && !force) { if (Math.hypot(e.clientX - g.cx, e.clientY - g.cy) <= 4) return; g.moved = true; }
   if (!g.moved && !g.hot) return;
-  // the dragged line (the side, or its gripper line: the side then lies its gripper's mm outside it) goes where the pointer is, unless it or the
-  // side's other line comes within 10 px of a part's outer edge: the nearer one goes onto it (TODO 348, 362; Alt skips): snapped to 0.01 mm, else whole mm
+  // the dragged line (the side, or its gripper line: the side then lies its gripper's mm outside it) goes where the pointer is, unless the line that
+  // meets the parts (the gripper line on a side with a gripper, else the side) comes within 10 px of a part's outer edge: it goes onto it, so the part
+  // ends where the gripper starts (TODO 348, 362, 382; Alt skips): snapped to 0.01 mm, else whole mm
   const lay = curLay(), x = g.side === 'left' || g.side === 'right', off = g.off || 0, pt = sheetAt(e.clientX, e.clientY), at = pt[x ? 0 : 1], axis = x ? 'x' : 'y';
   const other = (g.side === 'top' || g.side === 'right' ? 1 : -1) * (off || -gripOf(state, g.side));          // from the dragged line to the other one
-  const near = e.altKey || !lay ? [] : [0, other].flatMap((d) => { const edge = partEdgeSnap(lay.parts, snapPlaced(), axis, at + d, 10 / view.scale); return edge == null ? [] : [{ v: edge - d, edge }]; });
+  const near = e.altKey || !lay ? [] : [off ? 0 : other].flatMap((d) => { const edge = partEdgeSnap(lay.parts, snapPlaced(), axis, at + d, 10 / view.scale); return edge == null ? [] : [{ v: edge - d, edge }]; });
   near.sort((a, b) => Math.abs(a.v - at) - Math.abs(b.v - at));
   const v = near[0]?.v ?? at, lo = off ? Math.ceil(SHEET_MIN + gripOf(state, x ? 'left' : 'top') + gripOf(state, x ? 'right' : 'bottom')) : SHEET_MIN;
   g.snapped = near.length > 0;
@@ -13288,7 +13451,7 @@ function resizeSheet(side, newW, newH) {
 /** Auto fit (TODO 363): the sheet fits the selected parts / layout objects, else every part; what is on the screen stays where it is. One undo step. */
 function autoFitSheet() {
   const d = curDoc(), lay = d && d.lay;
-  if (!lay) return;
+  if (!lay) { note('Auto fit works on a layout'); return; }
   const picked = sheetSelOn() ? [] : selIdxs().map((i) => placedNow[i]);       // the sheet selected: its parts' own selection is not shown
   const f = LD.autoFit(lay, picked, SHEET_MAX);
   if (f.error) { note(f.error); return; }
@@ -13668,12 +13831,12 @@ function selectSimilar(by) {
   const what = by === 'layer' ? 'on layer ' + r.ref.layer : by === 'colour' ? PR.colourLabel(PR.effectiveColour(r.ref, r.layers || layerMap(d))).toLowerCase() : 'of the type ' + PR.typeName(r.ref).toLowerCase();
   note(`Selected ${r.list.length} shape${r.list.length === 1 ? '' : 's'} ${by === 'colour' ? 'in colour ' : ''}${what}`);
 }
+const similarItems = (d) => [['layer', 'Layer'], ['colour', 'Colour'], ['type', 'Type']].map(([by, text]) => { const r = similarList(d, by); return [`${text} (${r ? r.list.length : 0})`, () => selectSimilar(by), null, !!r && r.list.length > 0]; });
 function selectSimilarMenu(btn) {
   const d = editable();
   if (!d && !curLay()) return;
-  const items = [['layer', 'Layer'], ['colour', 'Colour'], ['type', 'Type']].map(([by, text]) => { const r = similarList(d, by); return [`${text} (${r ? r.list.length : 0})`, () => selectSimilar(by), null, !!r && r.list.length > 0]; });
   const b = btn.getBoundingClientRect();
-  popMenu(b.left, b.bottom + 2, items);
+  popMenu(b.left, b.bottom + 2, similarItems(d));
 }
 
 function fillTargets(d, targets, key) {
@@ -14925,7 +15088,7 @@ function cmpCommand(c) {
 }
 
 async function init() {
-  guardClose();
+  guardClose(); guardContextMenu();
   let shortcutError = '';
   try {
     const saved = (await shortcutStore.all()).find((r) => r.id === 'own');

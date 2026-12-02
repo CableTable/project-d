@@ -2,7 +2,7 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCm, fitDivision, roundUpHalf, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './web/printsize.js';
+import { needCm, fitDivision, roundUpHalf, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './web/printsize.js';
 import { planPdf } from './web/pdf-export.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -28,6 +28,15 @@ test('division: the smallest of /1../16 that holds the need, never rounded up pa
 
 test('roll length rounds up to 0.5 cm', () => {
   assert.deepEqual([40.1, 40.5, 29.108, 46.8].map(roundUpHalf), [40.5, 40.5, 29.5, 47]);
+  assert.deepEqual([65.0004, 65.001, 65.0011].map(roundUpHalf), [65, 65, 65.5]);   // TOL 0.001 cm (376)
+});
+
+test('rounded print size keeps exact half steps and clamps edits to the parts (TODO 385)', () => {
+  assert.deepEqual(roundedSide(30.8, 8), { min: 30, cm: 31 });
+  assert.equal(roundedSide(30.00000001, 0).cm, 30);
+  assert.equal(roundedSide(30.50000001, 0).cm, 30.5);
+  assert.equal(roundedSide(30.8, 8, 30.5).cm, 30.5);
+  assert.equal(roundedSide(30.8, 8, 29).cm, 30);
 });
 
 test('his Excel job: 2 x 1 print sheets from 123 x 42 (the 42 side is used once); turned does not fit', () => {
@@ -91,6 +100,23 @@ test('jumbo view: a typed roll length ranks both turns over that length', () => 
   assert.deepEqual([tie.count, tie.step], [24, [12.5, 33.33]], '24 either way: the turn with less waste');
   // the same 20 x 25 cm cut both ways round: only one turn fits 20 cm
   assert.equal(jumboView({ ...o, sheetW: 200, sheetH: 250, rollLen: 20 }).count, 4);
+});
+
+test('TODO 386: roll lanes repeat over one metre and show width waste and the end of each lane', () => {
+  const cut = { kind: 'roll', side: 'W', rollW: 123.5, strips: [
+    { size: 82.5, w: 40.5, h: 27.5, turned: false, ups: 1, nW: 3 },
+    { size: 41, w: 40.5, h: 27.5, turned: true, ups: 1, nW: 1 },
+  ] };
+  const v = jumboView({ kind: 'roll', rollW: 123.5, sheetW: 405, sheetH: 275, perSheet: 1, partArea: 40.5 * 27.5, cut });
+  assert.deepEqual([v.L, v.count, v.cuts], [100, 9, [[0, 0, 81, 82.5], [0, 82.5, 82.5, 40.5]]]);
+  assert.deepEqual(v.at.filter((p) => p[2] === 1), [[0, 82.5, 1], [27.5, 82.5, 1], [55, 82.5, 1]]);
+  assert.equal(v.text[0], '11.05 sheets per m (7.41 + 3.64) · Part use 99.6 % · wastage 50 cm²');   // only the 0.5 cm of lane width; the end leftover is not waste
+});
+
+test('TODO 386: a lane sheet longer than 100 cm still draws one sheet per lane', () => {
+  const cut = { kind: 'roll', side: 'W', rollW: 100, strips: [{ size: 60, w: 120, h: 60, turned: false, ups: 1, nW: 1 }] };
+  const v = jumboView({ kind: 'roll', rollW: 100, sheetW: 1200, sheetH: 600, perSheet: 1, partArea: 100, cut });
+  assert.deepEqual([v.L, v.count, v.cuts], [120, 1, [[0, 0, 120, 60]]]);
 });
 
 test('jumbo view page: one page after the print sheet page, on the chosen paper (A4 for a sheet-size print)', () => {

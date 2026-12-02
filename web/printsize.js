@@ -28,8 +28,14 @@ export function jumboOver({ jumboL, jumboW, needW, needH }) {
 /** No turn fits across the roll: mm over for the narrower side. */
 export const rollOver = ({ rollW, needW, needH }) => +((Math.min(needW, needH) - rollW) * 10).toFixed(2);
 
-/** A roll length, rounded up to the next 0.5 cm. */
-export const roundUpHalf = (cm) => Math.ceil(cm * 2 - 1e-6) / 2;
+/** A print size or roll length, rounded up to the next 0.5 cm. */
+export const roundUpHalf = (cm) => Math.ceil((cm - 0.001) * 2) / 2; // 0.001 cm = autoplan's TOL (DECISIONS 376)
+
+/** One side of the rounded print size: a typed value may go down to the parts' extent, in cm. */
+export function roundedSide(need, gripMm, edited) {
+  const min = +Math.max(0, need - gripMm / 10).toFixed(9);
+  return { min, cm: edited == null ? roundUpHalf(need) : Math.max(min, edited) };
+}
 
 /** The two turns' plans without a repeated size, the best one marked (better(a, b) < 0: a first). */
 function ranked(plans, better) {
@@ -105,7 +111,7 @@ function stripView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSh
   const same = (s) => (near(s.w, w) && near(s.h, h)) || (near(s.w, h) && near(s.h, w));
   if (cut.kind !== kind || !(roll ? near(cut.rollW, rollW) : near(cut.jumboL, jumboL) && near(cut.jumboW, jumboW)) || !cut.strips.some(same)) return null;
   const foot = cut.strips.map((s) => (s.turned ? [s.h, s.w] : [s.w, s.h]));        // x, y of one sheet on the drawing
-  const given = rollLen > 0, L = !roll ? jumboL : given ? rollLen : Math.max(...foot.map((f) => f[0])), W = roll ? rollW : jumboW;
+  const given = rollLen > 0, L = !roll ? jumboL : given ? rollLen : Math.max(100, ...foot.map((f) => f[0])), W = roll ? rollW : jumboW;
   const across = cut.side === 'L';             // strips side by side along x
   let off = 0;
   const strips = [], cuts = [], shapes = [], at = [], counts = [], rates = [];
@@ -127,10 +133,10 @@ function stripView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSh
   if (!count) return null;
   const ups = (i) => (same(cut.strips[i]) ? perSheet : cut.strips[i].ups);
   const perMetre = roll && !given, sum = (list) => list.reduce((a, v) => a + v, 0), two = (v) => Math.round(v * 100) / 100;
-  const use = perMetre ? sum(rates.map((r, i) => r / 100 * ups(i))) * partArea / W : sum(counts.map((n, i) => n * ups(i))) * partArea / (L * W);
-  // without a length the roll goes on, so only the width left over is wastage
-  const waste = perMetre ? sum(cut.strips.map((s, i) => s.size - s.nW * foot[i][1])) * L + (W - off) * L : L * W - sum(counts.map((n, i) => n * foot[i][0] * foot[i][1]));
-  const total = perMetre ? `${two(sum(rates))} sheets per m (${rates.map(two).join(' + ')})` : `${count} sheets (${counts.join(' + ')})`;
+  const per = perMetre ? rates : counts;       // per metre the roll goes on: the end leftover is not waste
+  const use = sum(per.map((n, i) => n * ups(i))) * partArea / (L * W);
+  const waste = L * W - sum(per.map((n, i) => n * foot[i][0] * foot[i][1]));
+  const total = perMetre ? `${two(sum(rates.map(two)))} sheets per m (${rates.map(two).join(' + ')})` : `${count} sheets (${counts.join(' + ')})`;
   const text = [`${total} · Part use ${(use * 100).toFixed(1)} % · wastage ${Math.round(Math.max(0, waste))} cm²`];
   if (perMetre) text.push('Type a roll length for the whole roll');
   return { L, W, nL: 0, nW: 0, count, step: [0, 0], size: [0, 0], at, parts: [], strips, cuts, shapes, partSheets: parts.length ? Math.floor(DRAW_PARTS / parts.length) : 0, text };

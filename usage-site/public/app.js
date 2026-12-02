@@ -2,22 +2,23 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js';
 import { getFirestore, doc, collection, addDoc, onSnapshot, setDoc, serverTimestamp, getDocFromServer } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js';
-import { activeBreaks, isTodayIst, resetLabel, stripChips, weeklyForecast, windowReading } from './usage-window.js';
+import { activeBreaks, fiveHourForecast, isTodayIst, resetLabel, stripChips, weeklyForecast, windowReading } from './usage-window.js';
 import { firebaseConfig } from './firebase-config.js';
 import { dailyTokens, niceStep } from './token-chart.js';
 
 const AGENT_COLOR = { Rook: 'var(--ud-rook)', Pip: 'var(--ud-pip)', Rowan: 'var(--ud-rowan)', Bishop: 'var(--ud-pip)', King: 'var(--ud-king)', Knight: 'var(--ud-rowan)' };
-const ACCOUNTS = ['Rook', 'Bishop', 'King']; // account cards and strip alerts: Knight is retired
+const ACCOUNTS = ['Rook', 'Bishop', 'King', 'Knight'];
 const label = (text) => String(text).replace(/\bPip\b/g, 'Bishop').replace(/\bRowan\b/g, 'Knight');
 const IST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short' });
 const WEEKDAY_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const WORK_DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'long' });
 const noComma = (text) => text.replace(/,/g, ''); // "Mon, 07:00" -> "Mon 07:00", as the mock-up writes it
 const chartDate = (time) => DAY.format(new Date(time)).replace(' ', '-').slice(0, 6);
 const compact = (n) => Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-const num = (x) => (x === '' || x == null ? null : Number(x));
+const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
 
 let data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] };
 let queueNext = [], queueNextWords = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
@@ -29,12 +30,23 @@ const wh = (a, w) => 'agent=' + encodeURIComponent(a) + '&window=' + encodeURICo
 let tabSettled = false; // once he taps a tab, or the first for-him doc is read, the page stays where it is
 function setPage(name, remember = true) {
   if (!['usage', 'todo', 'tickets', 'questions'].includes(name)) name = 'usage';
+  document.body.classList.toggle('show-usage', name === 'usage');
+  document.getElementById('top').textContent = name === 'usage' ? 'Project D' : 'Usage';
   document.querySelectorAll('[data-page]').forEach((page) => { page.hidden = page.id !== name; });
   document.querySelectorAll('[data-tab]').forEach((button) => button.setAttribute('aria-pressed', button.dataset.tab === name));
   if (remember) try { localStorage.setItem('usage-tab', name); } catch { /* Private browsing can deny storage. */ }
   if (name === 'usage') drawTokenChart();
 }
 document.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => { tabSettled = true; setPage(button.dataset.tab); }));
+document.getElementById('answer-bar').addEventListener('click', () => {
+  tabSettled = true;
+  setPage('questions');
+  document.querySelector('[data-tab=questions]').focus();
+});
+document.querySelectorAll('[data-dialog]').forEach((button) => button.addEventListener('click', () => {
+  document.getElementById(button.dataset.dialog).showModal();
+  if (button.dataset.dialog === 'usage-history') drawTokenChart();
+}));
 let savedPage = 'usage';
 try { savedPage = localStorage.getItem('usage-tab'); } catch { /* Use Usage when storage is unavailable. */ }
 setPage(savedPage);
@@ -42,7 +54,7 @@ setPage(savedPage);
 let query = '';
 document.getElementById('q').addEventListener('input', (e) => { query = e.target.value.toLowerCase(); draw(); });
 
-// The token chart's Knight bar and legend show only while its tokens appear in the uploaded window (Knight is retired: no card).
+// The token chart's Knight bar and legend show only while its tokens appear in the uploaded window.
 function knightSeen() { return data.tokens.some((r) => Number(r.Knight) > 0); } // a function: setPage draws the chart before this line runs
 function svg(tag, attrs, parent, text) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -50,85 +62,85 @@ function svg(tag, attrs, parent, text) {
   if (text != null) node.textContent = text;
   parent?.append(node); return node;
 }
-const RING = 2 * Math.PI * 28;
 const until = (secs) => { const m = Math.max(0, Math.round((secs * 1000 - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' m' : m + ' m'; };
+const accountName = (name) => label(String(name).replace(/^pip$/i, 'Pip').replace(/^rowan$/i, 'Rowan')).toLowerCase();
+const hitLabel = (window, hit, reset, now) => {
+  const outcome = (window === '5h' ? '5 h' : 'Week') + ' hits 100%';
+  if (hit <= now) return reset > now ? outcome + ' before reset' : outcome;
+  return outcome + ' ' + (window === '5h' ? '~' + HM.format(hit) : noComma(WEEKDAY_HM.format(hit)));
+};
 
-function drawAgents(limits) {
-  const box = document.getElementById('agents');
+function drawLimits(limits) {
+  const now = Date.now(), breaks = activeBreaks(docs.breaks, now);
+  const box = document.getElementById('agents'), outlook = document.getElementById('outlook-list');
+  const summaries = [];
   box.replaceChildren();
-  const fk = new Map(limits.filter((r) => r.window === 'week').map((r) => [r.agent, weeklyForecast(r)]));
-  ACCOUNTS.forEach((a) => {
-    const rows = limits.filter((r) => r.agent === a);
-    if (!rows.length) return;
-    const h5 = rows.find((x) => x.window === '5h'), wk = rows.find((x) => x.window === 'week');
-    const color = AGENT_COLOR[a], card = el('div', 'ud-card'), top = el('div', 'ud-acc-top'), name = el('div', 'ud-acc-name');
-    let h5Line;
-    if (h5) {
-      const [used, resets] = windowReading(a, h5), ring = el('div', 'ud-ring'), s = svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' }, ring);
-      svg('circle', { class: 't', cx: 32, cy: 32, r: 28 }, s);
-      svg('circle', { class: 'v', cx: 32, cy: 32, r: 28, stroke: used >= 85 ? 'var(--color-bad)' : color, 'stroke-dasharray': RING * Math.max(0, Math.min(100, used)) / 100 + ' ' + RING }, s);
-      const big = el('span'); big.append(mark(el('span', null, String(used)), 'limits', 'used_pct', wh(a, '5h')), document.createTextNode('%'));
-      ring.append(big); top.append(ring);
-      h5Line = mark(el('div', 'ud-muted', '5 h: ' + (resets == null ? 'window not started' : 'resets in ' + until(resets) + ' (' + HM.format(new Date(resets * 1000)) + ')')), 'limits', 'resets', wh(a, '5h'));
+  for (const a of ACCOUNTS) {
+    const name = a.toLowerCase(), rows = limits.filter((r) => accountName(r.agent) === name);
+    const h5 = rows.find((r) => r.window === '5h'), week = rows.find((r) => r.window === 'week');
+    const short = h5 && fiveHourForecast(h5, now), long = week && weeklyForecast(week, now);
+    const windows = [['5h', h5, short], ['week', week, long]];
+    const forecasts = windows.flatMap(([window, row, fc]) => {
+      const used = num(row?.used_pct);
+      const reset = Date.parse(row?.resets);
+      const capped = used >= 100 && (!row.resets || reset > now);
+      const estimate = fc?.hit_at ? Date.parse(fc.hit_at) : null;
+      if (!capped && estimate == null) return [];
+      const hit = estimate ?? Math.min(now, Date.parse(row.as_of) || now);
+      return [{ window, hit, reset, estimate, rank: window === '5h' || hit <= now ? 0 : 1 }];
+    }).sort((a, b) => a.rank - b.rank || a.hit - b.hit);
+    summaries.push({ a, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
+
+    if (!h5 && !week) continue;
+    const detail = el('div', 'ud-limit-detail');
+    detail.append(el('h3', null, a));
+    for (const [window, row, fc] of windows) {
+      if (!row) continue;
+      const [used, resets] = windowReading(a, row), where = wh(a, window);
+      const reading = el('p'), value = Number.isFinite(used) && row.used_pct !== '' && row.used_pct != null ? used + '%' : '—';
+      const reset = window === '5h'
+        ? resets == null ? 'window not started' : 'resets in ' + until(resets) + ' (' + HM.format(resets * 1000) + ')'
+        : resetLabel(resets, (s) => noComma(IST.format(s * 1000)));
+      reading.append(window === '5h' ? '5 h ' : 'Week ', mark(el('b', null, value), 'limits', 'used_pct', where),
+        mark(el('span', 'ud-muted', ' · ' + reset), 'limits', 'resets', where));
+      if (fc?.at_reset_pct != null) {
+        const hit = Date.parse(fc.hit_at);
+        const text = fc.hit_at ? hitLabel(window, hit, Date.parse(row.resets), now) : '~' + fc.at_reset_pct + '% at reset';
+        reading.append(mark(el('span', 'ud-muted', ' · ' + text), 'forecast', fc.hit_at ? 'hit_at' : 'at_reset_pct', where));
+      }
+      detail.append(reading);
     }
-    const cap = num(wk?.cap_pct), wkUsed = wk ? windowReading(a, wk)[0] : 0;
-    const title = el('div', 'ud-agent'), h3 = el('h3'), dot = el('i', 'ud-dot');
-    dot.style.background = color; h3.append(dot, document.createTextNode(label(a)));
-    const off = activeBreaks(docs.breaks).find((b) => label(b.account) === a); // a is never Pip / Rowan here
-    const chip = el('span', 'ud-chip ' + (off ? 'bad' : cap == null ? 'ok' : wkUsed >= cap ? 'bad' : 'warn'));
-    if (off) chip.textContent = 'break till ' + noComma(WEEKDAY_HM.format(new Date(off.to)));
-    else if (cap == null) chip.textContent = 'no cap today'; else chip.append(document.createTextNode('cap '), mark(el('span', null, String(cap)), 'limits', 'cap_pct', wh(a, 'week')), document.createTextNode('%'));
-    title.append(h3, chip); name.append(title);
-    if (h5Line) name.append(h5Line);
-    top.append(name); card.append(top);
-    if (wk) {
-      const [used, resets] = windowReading(a, wk), fc = fk.get(a), m = el('div', 'ud-meter');
-      const row = el('div', 'ud-mrow'), wl = el('span'); wl.append(document.createTextNode('Week '), mark(el('b', null, String(used)), 'limits', 'used_pct', wh(a, 'week')), document.createTextNode('%'));
-      row.append(wl, mark(el('span', 'ud-muted', resetLabel(resets, (s) => noComma(IST.format(new Date(s * 1000))))), 'limits', 'resets', wh(a, 'week')));
-      const tr = el('div', 'ud-track'), f = el('div', 'ud-fill');
-      f.style.width = Math.min(100, used) + '%'; f.style.background = color; tr.append(f);
-      const to = fc?.hit_at ? 100 : fc?.at_reset_pct != null ? Math.min(100, fc.at_reset_pct) : 0;
-      if (to > used) { const g = el('div', 'ud-ghost'); g.style.left = Math.min(100, used) + '%'; g.style.width = to - Math.min(100, used) + '%'; tr.append(g); }
-      if (cap != null) { const k = el('div', 'ud-tick cap'); k.style.left = 'calc(' + cap + '% - 1px)'; k.title = 'Today’s cap'; tr.append(k); }
-      m.append(row, tr);
-      const foot = el('div', 'ud-mrow ud-muted'), forecast = 'agent=' + encodeURIComponent(a); // two columns: the cap, then the forecast
-      let pace;
-      if (fc?.hit_at) { const hit = new Date(fc.hit_at); pace = mark(el('span', 'ud-hit', 'hits 100% ' + (hit > Date.now() ? noComma(WEEKDAY_HM.format(hit)) : 'before reset')), 'forecast', 'hit_at', forecast); pace.title = noComma(IST.format(hit)); }
-      else if (fc?.at_reset_pct != null) pace = mark(el('span', fc.at_reset_pct >= 95 ? 'ud-hit' : '', '~' + fc.at_reset_pct + '% at reset'), 'forecast', 'at_reset_pct', forecast);
-      else pace = el('span', null, 'too early to tell');
-      foot.append(el('span', null, cap == null ? 'no cap today' : 'red tick = today’s cap ' + cap + '%'), pace);
-      m.append(foot); card.append(m);
-    }
-    box.append(card);
-  });
-  const queen = el('div', 'ud-card ud-empty'); queen.append(el('b', null, 'Queen'), el('span', 'ud-muted', 'empty slot, no account yet')); box.append(queen);
+    const cap = num(week?.cap_pct), off = breaks.find((b) => accountName(b.account) === name);
+    if (week) detail.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
+    if (off) detail.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
+    box.append(detail);
+  }
+  summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
+  outlook.replaceChildren(...summaries.map(({ a, rank, hit, reset, estimate, window }) => {
+    const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot', rank === 0 ? '▲' : '●');
+    row.dataset.account = a;
+    dot.setAttribute('aria-hidden', 'true');
+    const line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
+    if (estimate != null) outcome.title = noComma(IST.format(estimate));
+    line.append(el('strong', null, a), ' · ', outcome);
+    row.append(dot, line);
+    return row;
+  }));
 }
 
-// The one-line strip on top: who is building what, then alerts from the usage % alone (week >= 95%, 5h >= 85%).
-function drawStrip() {
-  const box = document.getElementById('strip'), alerts = el('div', 'ud-alerts');
-  box.replaceChildren();
-  const running = [...data.queue].reverse().filter((row) => row.state === 'running');
-  if (!running.length) box.append(el('span', 'ud-muted', 'Nothing running'));
-  for (const row of running) {
-    const { who, text, item: id } = queueParts(row), item = el('span'), cut = text.endsWith(id) ? text.length - id.length : text.length, start = who && text.startsWith(who + ' ') ? who.length : 0;
-    if (start) { const b = el('b', null, who); b.style.color = AGENT_COLOR[who] || ''; item.append(b); }
-    item.append(cutSha(text.slice(start, cut)), el('b', null, cutSha(text.slice(cut))));
-    box.append(item);
-  }
-  for (const a of ACCOUNTS) for (const [w, at, cls] of [['week', 95, 'bad'], ['5h', 85, 'warn']]) {
-    const r = data.limits.find((x) => x.agent === a && x.window === w);
-    if (!r) continue;
-    const [used] = windowReading(a, r);
-    if (used >= at) alerts.append(el('span', 'ud-chip ' + cls, a + ' ' + w + ' ' + used + '%'));
-  }
-  for (const a of ACCOUNTS) { // today's cap, as the mock's "Bishop cap 50%" chip
-    const r = data.limits.find((x) => x.agent === a && x.window === 'week'), cap = num(r?.cap_pct);
-    if (cap != null) alerts.append(el('span', 'ud-chip ' + (windowReading(a, r)[0] >= cap ? 'bad' : 'warn'), a + ' cap ' + cap + '%'));
-  }
-  const forhim = { open: openCount(docs.forhim) }; // the chip takes a count; `open` is a list now
-  for (const { cls, text, plain } of stripChips({ ...docs, forhim })) (plain ? box : alerts).append(plain ? el('span', 'ud-muted', text) : el('span', 'ud-chip ' + cls, text)); // a break is a plain muted line before the chips
-  box.append(alerts);
+function drawDispatch() {
+  const bar = document.getElementById('answer-bar'), count = openCount(docs.forhim);
+  const first = Array.isArray(docs.forhim?.open) ? docs.forhim.open[0] : null;
+  const detail = document.getElementById('answer-detail'), questionsTab = document.querySelector('[data-tab=questions]');
+  bar.hidden = count <= 0;
+  document.getElementById('answer-title').textContent = count === 1 ? 'Rook needs one answer' : count > 1 ? 'Rook needs ' + count + ' answers' : '';
+  detail.textContent = first ? 'Q' + first.n + (first.needed ? ' · Decide by ' + first.needed : '') : '';
+  detail.hidden = !first;
+  questionsTab.toggleAttribute('data-open', count > 0);
+  questionsTab.dataset.count = String(count);
+  const strip = document.getElementById('strip');
+  strip.replaceChildren(...stripChips({ breaks: docs.breaks, ci: docs.ci }).map(({ cls, text, plain }) =>
+    el('span', plain ? 'ud-muted' : 'ud-chip ' + cls, text)));
 }
 
 function drawRuns(runs) {
@@ -342,11 +354,10 @@ function drawQuestions() {
   document.getElementById('questions').append(card);
 }
 
-// One Work card on the Usage page: Now / Next / Done today, each row an account chip, the bold item and its TODO title; it always shows all three parts and says why one is empty.
-// Done today = rows whose end time (`ended`) is today's IST date (none, left out); the last 5 show, the rest fold into "N earlier today". Minutes and tokens per job are not in the queue doc: not shown.
-function renderWork(box) {
-  const old = box.querySelector('details.ud-fold'); if (old) workFoldOpen = old.open; // a redraw keeps the fold as the user left it
-  box.replaceChildren();
+function renderWork() {
+  const queue = document.getElementById('work-list'), today = document.getElementById('done-list');
+  const old = today.querySelector('details.ud-fold'); if (old) workFoldOpen = old.open;
+  queue.replaceChildren(); today.replaceChildren();
   const rows = [...data.queue].reverse(), running = (row) => row.state === 'running'; // newest first
   const job = (chip, lead, bold, title) => { const item = el('div', 'job'), main = el('span'); if (lead) main.append(lead); main.append(el('strong', null, bold)); if (title) main.append(el('span', null, ' ' + title)); item.append(chip, main); return item; };
   const rowJob = (row) => {
@@ -355,19 +366,31 @@ function renderWork(box) {
     const rest = who && text.startsWith(who + ' ') ? text.slice(who.length + 1) : text, cut = rest.endsWith(item) ? rest.length - item.length : rest.length; // only the id is bold, the verb before it plain
     return job(chip, cutSha(rest.slice(0, cut)), cutSha(rest.slice(cut)), cutSha(todoTitle(base).slice(3)));
   };
-  const part = (name, empty, jobs, tail = '') => {
+  const part = (box, name, empty, jobs, tail = '') => {
     if (!jobs.length) { box.append(el('p', 'ud-muted', `${name}: ${empty}`)); return; }
     const head = el('h2', null, name); if (tail) head.append(el('span', 'ud-muted', tail));
     const list = el('div', 'ud-jobs'); list.append(...jobs); box.append(head, list);
   };
   const now = rows.filter(running), next = queueNext.map(String), done = rows.filter((row) => !running(row) && isTodayIst(row.ended));
-  part('Now', 'nothing running', now.map(rowJob));
-  part('Next', 'nothing planned (no next: line in the queue)', next.map((id, i) => job(el('span', 'ud-chip muted', 'next'), '', id, todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim()))), queueNextFrom === 'todo' ? ' · from TODO order' : '');
-  part('Done today', 'nothing yet', done.slice(0, 5).map(rowJob), ` · ${done.length} ${done.length === 1 ? 'job' : 'jobs'}`);
+  const nextTitle = (id, i) => todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim());
+  const first = now.length ? queueParts(now[0]) : null, nextSummary = document.getElementById('next-summary');
+  const title = first ? todoTitle(first.base).slice(3) : '';
+  document.getElementById('running-title').textContent = first ? label(cutSha(title || first.text)) : 'Nothing running';
+  const jobDetail = first && title ? first.text.replace(/^(\S+) (\w)/, (match, account, letter) =>
+    account === first.who ? account + ' · ' + letter.toUpperCase() : match) : '';
+  const more = now.length > 1 ? '+' + (now.length - 1) + ' running' : '';
+  document.getElementById('running-detail').textContent = label(cutSha([jobDetail, more].filter(Boolean).join(' · ')));
+  document.getElementById('queue-link').firstChild.textContent = 'Full queue' + (next.length ? ' · ' + next.length + ' next ' : ' ');
+  nextSummary.replaceChildren(...(next.length
+    ? [el('span', 'ud-muted', cutSha(next[0])), el('strong', null, cutSha(nextTitle(next[0], 0)))]
+    : [el('span', 'ud-muted', 'Nothing planned')]));
+  part(queue, 'Now', 'nothing running', now.map(rowJob));
+  part(queue, 'Next', 'nothing planned (no next: line in the queue)', next.map((id, i) => job(el('span', 'ud-chip muted', 'next'), '', id, nextTitle(id, i))), queueNextFrom === 'todo' ? ' · from TODO order' : '');
+  part(today, 'Done today', 'nothing yet', done.slice(0, 5).map(rowJob), ` · ${done.length} ${done.length === 1 ? 'job' : 'jobs'}`);
   if (done.length > 5) {
     const fold = el('details', 'ud-fold'), more = el('div', 'ud-jobs');
     more.append(...done.slice(5).map(rowJob)); fold.append(el('summary', null, `${done.length - 5} earlier today`), more);
-    fold.open = workFoldOpen; box.append(fold);
+    fold.open = workFoldOpen; today.append(fold);
   }
 }
 
@@ -410,7 +433,7 @@ function drawRelease(value) {
 }
 
 function draw() {
-  drawAgents(data.limits); drawStrip(); drawTokenChart();
+  drawLimits(data.limits); drawDispatch(); drawTokenChart();
   drawRuns(data.runs);
   const groups = new Map();
   for (const r of data.runs) {
@@ -450,16 +473,20 @@ function showStatus() {
   const heartbeat = currentStatus.agentHeartbeat?.toMillis();
   const errorAt = currentStatus.lastErrorAt?.toMillis();
   lastUpdateLabel.textContent = 'Last update: ' + (last ? IST.format(new Date(last)) + ' IST' : '—');
+  const updated = last ? 'Updated ' + HM.format(last) + ' IST' : 'Awaiting update';
+  document.getElementById('usage-updated').textContent = updated;
+  document.getElementById('work-date').textContent = WORK_DATE.format(Date.now()).replace(/^(\w+) /, '$1, ');
   lastErrorLabel.hidden = !allowed || !currentStatus.lastError;
   const shortError = currentStatus.lastError && /^(?:(?:Rook|Bishop|King|Knight) usage probe failed, exit (?:\d+|unknown)|(?:Main|Second|Third) account: 100%, limit reached|Usage refresh failed; see the local agent log)$/.test(currentStatus.lastError)
     ? currentStatus.lastError : 'Usage refresh failed; see the local agent log';
   lastErrorLabel.textContent = currentStatus.lastError ? shortError : '';
   offline.hidden = !allowed || (heartbeat != null && Date.now() - heartbeat <= 180_000);
+  document.getElementById('pc-state').textContent = (offline.hidden ? 'PC online' : 'PC offline') + ' · ' + updated;
   if (pending?.requestedAt != null && last > pending.requestedAt) finishUpdate('Updated.');
   else if (pending?.requestedAt != null && errorAt > pending.requestedAt) finishUpdate('');
 }
 setInterval(showStatus, 10_000);
-setInterval(() => { drawStrip(); drawAgents(data.limits); }, 60_000); // a break ends on its own
+setInterval(() => { drawDispatch(); drawLimits(data.limits); }, 60_000); // a break ends on its own
 
 if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   message.textContent = 'Setup needed: fill the placeholders in firebase-config.js.';
@@ -473,6 +500,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   function report(error) {
     if (error.code === 'permission-denied' && auth.currentUser) {
       allowed = false; dashboard.hidden = pageTabs.hidden = true; stopListening();
+      document.querySelector('#usage dialog[open]')?.close();
       finishUpdate('Not allowed. Your uid: ' + auth.currentUser.uid);
       showStatus();
     } else finishUpdate('Could not load/update usage: ' + error.message);
@@ -491,8 +519,10 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   getRedirectResult(auth).catch(report);
   onAuthStateChanged(auth, (user) => {
     stopListening(); allowed = false; currentStatus = {};
+    document.querySelector('#usage dialog[open]')?.close();
+    document.getElementById('limits').open = false;
     data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; docs = {};
-    drawTodo([]); drawTickets(); renderWork(document.getElementById('work-list')); drawQuestions(); drawRookStuck(); drawRelease();
+    drawTodo([]); drawTickets(); renderWork(); drawQuestions(); drawRookStuck(); drawRelease();
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
     if (!user) return;
@@ -511,7 +541,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         else data[name] = (value.rows || []).map((r) => (r.agent === 'Pip' ? { ...r, agent: 'Bishop' } : r)); // rows uploaded before the rename
         if (name === 'tickets') drawTickets();
         if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; }
-        if (name === 'queue' || name === 'todo') renderWork(document.getElementById('work-list')); // a TODO upload can fill in titles
+        if (name === 'queue' || name === 'todo') renderWork(); // a TODO upload can fill in titles
         if (name === 'forhim') {
           drawQuestions();
           // He answers from the phone: with a question to answer, Questions comes up first (not remembered as his tab); a count-only doc has none.

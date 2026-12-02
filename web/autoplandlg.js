@@ -3,7 +3,7 @@
 // (with no jumbo, on this sheet). Part names come from files, so they go in as text, via h().
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
-import { countCombos } from './autoplan.js';
+import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
 import { polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
@@ -23,7 +23,7 @@ export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   const print = () => ({ min: '0', max: '' });
   return { mode: 'fill', maxSets: '', turns: 'all', turnStep: '90', upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
-    printL: print(), printW: print(), machineL: '', machineW: '', multi: false, strips: '2', stripStep: '5' };
+    printL: print(), printW: print(), multi: false, strips: '2', stripStep: '5' };
 }
 
 /** The - / + rule of a dialog box (TODO 371): Min / Max go by their row's Step, a Step box by 0.5 (Ups: whole, as the search wants), the rest by 1. part: min | max | step, none for the single boxes. */
@@ -35,7 +35,7 @@ export function autoPlanRule(key, part, rowStep) {
   if (part) return { step: Number(rowStep) > 0 ? Number(rowStep) : 1, lo: key.startsWith('ups') ? 1 : 0 };
   if (key === 'stripStep') return { step: 0.5, lo: 1 };
   if (key === 'strips') return { lo: 2, hi: 4 };
-  return {};       // Machine max: 1 cm, down to 0 = none
+  return {};
 }
 
 /** The fields a layout file holds, over the defaults: only the ones we know, of the right type (the file is not trusted). */
@@ -54,8 +54,8 @@ export function autoPlanRun(saved) {
   const extra = (a) => list(a, MAX_LINE, (e) => from(e.after) && from(e.mm));
   const strip = (s) => from(s.w, 0.1) && from(s.h, 0.1) && [s.gapX, s.gapY, s.grip].every((v) => from(v))      // 0.1 cm: a sheet of 1 mm or more
     && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && [s.size, s.sheets, s.n, s.along, s.nL, s.nW].every((v) => v === undefined || from(v)) && extra(s.extraCols) && extra(s.extraRows);
-  const rows = (a, keys) => list(a, 10, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
-  if (!saved || !rows(saved.sheet, ['parts', 'waste']) || !rows(saved.roll, ['perMetre', 'unusedPct'])) return null;
+  const rows = (a, max, keys) => list(a, max, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
+  if (!saved || !rows(saved.sheet, 10, ['parts', 'waste']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct'])) return null;
   const { base, sheet, roll, on, partId } = saved;
   return { base, ...(typeof partId === 'string' && { partId }), sheet, roll, on, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
 }
@@ -77,6 +77,15 @@ export function autoPlanManyRun(saved) {
     || !list(rows, 10, row)) return null;
   return { base, parts, mode, names, gap, grip, rows, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped',
     ...(Number.isInteger(on) && { on }), latest: saved.latest === true };
+}
+
+/** The Parts list search (TODO 379), as the Parts library's: the text trimmed, any case, contained in the name. */
+export const partMatches = (name, text) => name.toLowerCase().includes(text.trim().toLowerCase());
+
+/** The Parts heading: "Parts (2 ticked hidden)" when the search hides ticked parts (they still count in the plan), else "Parts". */
+export function partsHeading(parts, ticked, text) {
+  const hidden = parts.filter((p) => ticked.has(p.id) && !partMatches(p.name, text)).length;
+  return hidden ? `Parts (${hidden} ticked hidden)` : 'Parts';
 }
 
 /** The ticked parts are the ones that run searched, at the same size. */
@@ -148,10 +157,9 @@ const limit = (text, message) => {
   return v;
 };
 
-/** Machine max and the print size ranges, cm. */
+/** The print size ranges, cm (Max is the machine limit). */
 function sizeLimits(typed) {
   const input = {};
-  for (const key of ['machineL', 'machineW']) input[key] = limit(typed[key], 'Machine max: a size in cm, or leave both empty');
   for (const [key, name] of PRINT) {
     const [min, max] = ['min', 'max'].map((k) => limit(typed[key][k], `${name}: a size in cm, or leave it empty`));
     if (max > 0 && min > max) bad(`${name}: min is more than max`);
@@ -189,12 +197,10 @@ function packInput(typed) {
 
 /** The typed fields → autoplanmany.js's input, less the parts. jumbo: { jumboL, jumboW, rollW } (cm). */
 export function manyInput(jumbo, typed) {
-  const input = { ...jumbo, ...sizeLimits(typed), grip: minOf(typed, 'grip', 'Grippers'), ...packInput(typed) };
-  if ((input.machineL > 0) !== (input.machineW > 0)) bad('Machine max needs both a length and a width');
-  return input;
+  return { ...jumbo, ...sizeLimits(typed), grip: minOf(typed, 'grip', 'Grippers'), ...packInput(typed) };
 }
 
-/** The same for "This sheet" (no jumbo): its own grippers; print size ranges, Machine max and the Grippers box are not used. sheet: as sheetBase takes it. */
+/** The same for "This sheet" (no jumbo): its own grippers; print size ranges and the Grippers box are not used. sheet: as sheetBase takes it. */
 export const thisSheetInput = (sheet, typed) => ({ sheet: { w: sheet.w / 10, h: sheet.h / 10, area: sheet.area, fixed: sheet.fixed }, ...packInput(typed) });
 
 /** The layout settings a many-part row sets (layoutdoc.js keys, mm): its print sheet, grippers and gap. null for "This sheet": the sheet stays. */
@@ -236,25 +242,42 @@ export function autoPlanInput(base, typed) {
 }
 
 const size = (v) => v.toFixed(1);
-const n = (v) => String(Math.round(v * 100) / 100);
+const round2 = (v) => Math.round(v * 100) / 100;
+const n = (v) => String(round2(v));
+const rollSheetsPerMetre = (s) => s.n * 100 / s.along;
+
+// Add the displayed lane rates so the total and gain agree with the breakdown.
+function rollRateShown(plan) {
+  const rate = plan.strips.reduce((sum, s) => sum + round2(rollSheetsPerMetre(s) * s.cols * s.rows), 0);
+  return Number.isFinite(rate) ? round2(rate) : round2(plan.perMetre);
+}
 
 /**
  * One plan as the table's cells. One print size cut into strips says it once, with the sheets per jumbo (roll: per metre) of each strip;
  * strips that differ give "60x40 x5 + 50x35 x4" and a line each for the grid. kind: 'sheet' | 'roll'.
  */
-export function planCells(kind, plan) {
-  const differ = stripsDiffer(plan), per = (s) => (kind === 'roll' ? s.n * 100 / s.along : s.sheets);
+export function planCells(kind, plan, bestEqual) {
+  const roll = kind === 'roll', differ = stripsDiffer(plan), per = roll ? rollSheetsPerMetre : (s) => s.sheets;
   const lines = (f) => (differ ? plan.strips : plan.strips.slice(0, 1)).map(f);
   const gap = (extra) => (extra.length ? ` + ${extra.map((e) => n(e.mm)).join(', ')}` : '');
-  const parts = [kind === 'roll' ? `${size(plan.perMetre)} per m` : `${plan.parts} per jumbo`];
+  const rate = roll ? rollRateShown(plan) : plan.parts;
+  const parts = [roll ? `${n(rate)} per m` : `${rate} per jumbo`];
+  const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`);
   if (!differ && plan.strips.length > 1) {
-    const each = plan.strips.map(per);
-    parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${kind === 'roll' ? ' per m' : ''}`);
+    const each = plan.strips.map((s) => round2(per(s)));
+    parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${roll ? ' per m' : ''}`);
+  }
+  if (roll && unequalLanes(plan)) {
+    printSizes.push(`Lanes ${plan.strips.map((s) => n(s.size)).join(' + ')} cm`);
+    if (bestEqual?.perMetre > 0 && plan.perMetre > bestEqual.perMetre + 1e-6) {
+      const gain = size((rate / rollRateShown(bestEqual) - 1) * 100);
+      if (+gain > 0 && Number.isFinite(+gain)) parts.push(`+${gain} %`);
+    }
   }
   return [
     [kind === 'roll' ? 'Roll' : 'Sheet'],
-    differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`),
-    lines((s) => `${s.cols} × ${s.rows}`),
+    printSizes,
+    lines((s) => `${s.cols} × ${s.rows} (${s.cols * s.rows})`),
     lines((s) => `${n(s.gapX)}${gap(s.extraCols)} × ${n(s.gapY)}${gap(s.extraRows)}`),
     lines((s) => n(s.grip)),
     parts,
@@ -288,15 +311,16 @@ export function openAutoPlan(cfg) {
   const save = () => cfg.onTyped({ ...typed, ...(kept && { run: kept }), ...(keptMany && { many: keptMany }) });
 
   const boxes = [];       // greyed again when the fields lock and unlock around a run
-  const field = (testid, label, get, set, rule) => {
+  const field = (testid, label, get, set, rule, chooseStep = true) => {
     const input = h('input', { class: 'fld nbox', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
     input.addEventListener('input', () => { set(input.value); count(); save(); });
-    const box = numStepper(input, label, rule);
+    const box = numStepper(input, label, rule, { chooseStep });
     boxes.push(box);
     return box;
   };
   const rangeRow = ([key, label], parts = ['min', 'max', 'step']) => [h('span', null, label),
-    ...parts.map((end) => field(`${key}-${end}`, `${label} ${end}`, () => typed[key][end], (v) => { typed[key][end] = v; }, () => autoPlanRule(key, end, typed[key].step))),
+    ...parts.map((end) => field(`${key}-${end}`, `${label} ${end}`, () => typed[key][end], (v) => { typed[key][end] = v; },
+      () => autoPlanRule(key, end, typed[key].step), end === 'step' || key.startsWith('print'))),
     ...(parts.length < 3 ? [h('span')] : [])];
   const upsRows = RANGES.slice(0, 2).flatMap((r) => rangeRow(r)), upsAllRow = rangeRow(['upsAll', 'Ups (all parts)'], ['min', 'max']);
   const heads = [h('span'), h('span', { class: 'lbl' }, 'Min'), h('span', { class: 'lbl' }, 'Max'), h('span', { class: 'lbl' }, 'Step')];
@@ -343,8 +367,22 @@ export function openAutoPlan(cfg) {
     return h('label', { class: 'nrow', 'data-testid': `ap-row-${i}` }, box, h('span', { class: 'nth' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
       h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`));
   });
+  const partsHead = h('span', { class: 'lbl', 'data-testid': 'ap-parts-head' }, 'Parts');
+  const search = h('input', { class: 'fld', type: 'text', placeholder: 'Search by name', 'aria-label': 'Search parts by name', 'data-testid': 'ap-search', autocomplete: 'off' });
+  const noMatch = h('span', { class: 'lbl', 'data-testid': 'ap-nomatch', hidden: true });
+  // rows that do not match hide, their ticks stay; the heading says how many ticked ones are hidden
+  const filterParts = () => {
+    const text = search.value;
+    cfg.parts.forEach((p, i) => { list[i].hidden = !partMatches(p.name, text); });
+    const none = !!text.trim() && list.every((row) => row.hidden);
+    noMatch.hidden = !none;
+    noMatch.textContent = none ? `No part matches "${text.trim()}"` : '';
+    partsHead.textContent = partsHeading(cfg.parts, ticked, text);
+  };
+  search.addEventListener('input', filterParts);
   const left = h('div', { class: 'pd-left' },
-    h('span', { class: 'lbl' }, 'Parts'),
+    partsHead,
+    list.length ? search : null, list.length ? noMatch : null,
     list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
     h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
     h('span', { class: 'lbl' }, 'Turns'), turns, turnStep);
@@ -363,8 +401,6 @@ export function openAutoPlan(cfg) {
   const right = h('div', { class: 'pd-right' }, partText,
     h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
     ranges,
-    h('span', { class: 'lbl' }, 'Machine max print size, cm (empty = none)'),
-    h('div', { class: 'grid2' }, named('L', one('machineL', 'Machine max L, cm')), named('W', one('machineW', 'Machine max W, cm'))),
     h('label', { class: 'row swrow' }, h('span', null, 'Multiple print sizes'), multi),
     more, countText, warn, stale, none, table);
 
@@ -419,6 +455,7 @@ export function openAutoPlan(cfg) {
   /** The ticks changed (or the dialog opened): one part searches and shows the layout's last run; several show its other rows. */
   function pick() {
     chosen = cfg.parts.filter((p) => ticked.has(p.id));
+    filterParts();
     const many = chosen.length > 1;
     part = chosen.length === 1 ? chosen[0] : null;
     base = part && { partL: part.w, partW: part.h, partArea: part.area(), jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW };
@@ -471,6 +508,7 @@ export function openAutoPlan(cfg) {
     // strips that differ: a button each in the first cell, and the row itself applies nothing
     // shortcut: "on layout" is the row applied last, not read back from the layout (Undo or typed values leave the mark)
     let pinned = null;                                          // that row goes first, the rest keep their rank order
+    const bestEqual = last.roll.find((plan) => !unequalLanes(plan));
     const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan, n) => {
       const differ = stripsDiffer(plan), each = differ && typed.multi, on = { kind, i: n }, here = last.on?.kind === kind && last.on.i === n;
       // a row of different sizes kept from an earlier run, the toggle now off: shown, applies nothing
@@ -481,7 +519,7 @@ export function openAutoPlan(cfg) {
         : btn(t, off ? { disabled: true } : undefined));
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
         : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
-        planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+        planCells(kind, plan, bestEqual).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
       if (here) { tr.classList.add('on'); pinned = tr; }
       return tr;
     }));
@@ -636,10 +674,14 @@ export function openAutoPlan(cfg) {
   }
   /** Closed with no row applied: Close / Skip, ×, Escape. */
   function dismiss() { close(); cfg.onSkip?.(); }
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); } };
+  const onKey = (e) => {
+    if (e.key !== 'Escape' || dlg.querySelector('.numstep-menu:popover-open')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (document.activeElement === search && search.value) { search.value = ''; filterParts(); } else dismiss();   // Esc in a filled search box only clears it
+  };
 
   document.addEventListener('keydown', onKey, true);
   document.body.append(back);
   pick();
-  dlg.querySelector('.pd-body input')?.focus();
+  dlg.querySelector('.pd-body input:not([data-testid="ap-search"])')?.focus();      // as before the search box: the first tick
 }

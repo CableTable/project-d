@@ -14,7 +14,7 @@
 <div class="ud">
   <header class="ud-head">
     <div class="ud-top">
-      <h1 id="top">Usage</h1>
+      <div class="ud-brand"><span class="ud-brand-icon" aria-hidden="true"></span><div><h1 id="top">Usage</h1><p id="usage-updated" class="ud-muted"></p></div></div>
       <nav class="page-tabs" aria-label="Page" hidden>
         <button type="button" data-tab="usage" aria-pressed="true" aria-controls="usage">Usage</button>
         <button type="button" data-tab="todo" aria-pressed="false" aria-controls="todo">Todo</button>
@@ -30,55 +30,94 @@
 
   <main id="dashboard" class="ud-sec" hidden>
   <div id="usage" class="ud-sec" data-page>
-    <div class="ud-strip" id="strip" aria-label="Status"></div>
-  <div class="ud-main">
-    <section class="ud-sec" id="limits" aria-label="Limits now">
-      <div class="ud-col" id="agents"></div>
+    <button id="answer-bar" type="button" hidden>
+      <span><strong id="answer-title"></strong><small id="answer-detail" hidden></small></span><span aria-hidden="true">↗</span>
+    </button>
+    <section aria-labelledby="work-title">
+      <h2 id="work-title">Work now</h2>
+      <p id="work-date" class="ud-kicker"></p>
+      <div class="ud-card" id="work">
+        <div class="ud-running">
+          <p class="ud-kicker"><span aria-hidden="true">●</span> Running</p>
+          <h3 id="running-title"></h3>
+          <p id="running-detail" class="ud-muted"></p>
+        </div>
+        <div class="ud-next">
+          <div class="ud-split"><h3 class="ud-kicker">Next</h3><button id="queue-link" class="ud-text-link" type="button" data-dialog="full-queue">Full queue <span aria-hidden="true">›</span></button></div>
+          <p id="next-summary"></p>
+        </div>
+      </div>
     </section>
-    <div class="ud-col">
-      <section class="ud-card" id="work" aria-label="Work">
-        <div class="ud-work" id="work-list"></div>
-      </section>
-      <div class="ud-card" id="tokens">
-        <h2>Tokens per day</h2>
-        <div class="ud-chart" id="token-chart"></div>
-        <div class="legend" id="token-legend" aria-label="Agents"></div>
-        <p class="ud-muted" id="token-note"></p>
-      </div>
+    <section id="outlook" aria-labelledby="outlook-title">
+      <h2 id="outlook-title">Limit outlook</h2>
+      <p class="ud-muted">Estimates in IST</p>
+      <ul id="outlook-list"></ul>
+    </section>
+    <div class="ud-usage-links">
+      <button class="ud-split" type="button" data-dialog="usage-history">History &amp; latest exe <span aria-hidden="true">›</span></button>
+      <button class="ud-split" type="button" data-dialog="pc-ci">PC &amp; CI <span aria-hidden="true">›</span></button>
     </div>
-  </div>
+    <dialog id="full-queue" aria-labelledby="queue-title">
+      <div class="ud-dialog">
+        <div class="ud-split"><h2 id="queue-title">Full queue</h2><form method="dialog"><button>Close</button></form></div>
+        <div id="work-list" class="ud-work"></div>
+      </div>
+    </dialog>
+    <details id="limits" class="ud-fold">
+      <summary>All limits</summary>
+      <div id="agents"></div>
+      <section id="done-list" class="ud-work" aria-label="Done today"></section>
+    </details>
+    <dialog id="pc-ci" aria-labelledby="pc-ci-title">
+      <div class="ud-dialog">
+        <div class="ud-split"><h2 id="pc-ci-title">PC &amp; CI</h2><form method="dialog"><button>Close</button></form></div>
+        <p id="pc-state"></p>
+        <div class="ud-strip" id="strip" aria-label="Status"></div>
+      </div>
+    </dialog>
+    <dialog id="usage-history" aria-labelledby="history-title">
+      <div class="ud-dialog">
+        <div class="ud-split"><h2 id="history-title">History &amp; latest exe</h2><form method="dialog"><button>Close</button></form></div>
+        <div class="ud-card" id="tokens">
+          <h2>Tokens per day</h2>
+          <div class="ud-chart" id="token-chart"></div>
+          <div class="legend" id="token-legend" aria-label="Agents"></div>
+          <p class="ud-muted" id="token-note"></p>
+        </div>
 
-  <section class="ud-sec" id="release" hidden>
-    <h2>Latest exe</h2>
-    <div class="ud-card" id="release-card"></div>
-  </section>
+        <section class="ud-sec" id="release" hidden>
+          <h2>Latest exe</h2>
+          <div class="ud-card" id="release-card"></div>
+        </section>
 
-  <section class="ud-sec" id="runs">
-    <h2>Runs</h2>
-    <div class="ud-grid">
-      <div class="ud-card">
-        <div><h3>New tokens by agent</h3><p class="ud-muted">Per session. New tokens move the limits; cache reads barely do.</p></div>
-        <div class="ud-twrap"><table>
-          <thead><tr><th>Session</th><th>Agent</th><th class="num">Runs</th><th class="num">New tokens</th></tr></thead>
-          <tbody id="byagent"></tbody>
-        </table></div>
+        <section class="ud-sec" id="runs">
+          <h2>Runs</h2>
+          <div class="ud-grid">
+            <div class="ud-card">
+              <div><h3>New tokens by agent</h3><p class="ud-muted">Per session. New tokens move the limits; cache reads barely do.</p></div>
+              <div class="ud-twrap"><table>
+                <thead><tr><th>Session</th><th>Agent</th><th class="num">Runs</th><th class="num">New tokens</th></tr></thead>
+                <tbody id="byagent"></tbody>
+              </table></div>
+            </div>
+          </div>
+          <div class="ud-card">
+            <div class="ud-agent">
+              <div><h3>Every run</h3><p class="ud-muted">Builds, reviews and tests by Bishop, King and Knight. Bars share one scale.</p></div>
+              <input type="search" id="q" placeholder="Search runs" aria-label="Search runs">
+            </div>
+            <div class="ud-twrap"><table class="run-table">
+              <thead><tr>
+                <th>S</th><th>Agent</th><th>Task</th>
+                <th class="num">New</th><th class="num hide-narrow">Total</th>
+                <th class="hide-narrow">Verdict</th>
+              </tr></thead>
+              <tbody id="runrows"></tbody>
+            </table></div>
+          </div>
+        </section>
       </div>
-    </div>
-    <div class="ud-card">
-      <div class="ud-agent">
-        <div><h3>Every run</h3><p class="ud-muted">Builds, reviews and tests by Bishop, King and Knight. Bars share one scale.</p></div>
-        <input type="search" id="q" placeholder="Search runs" aria-label="Search runs">
-      </div>
-      <div class="ud-twrap"><table class="run-table">
-        <thead><tr>
-          <th>S</th><th>Agent</th><th>Task</th>
-          <th class="num">New</th><th class="num hide-narrow">Total</th>
-          <th class="hide-narrow">Verdict</th>
-        </tr></thead>
-        <tbody id="runrows"></tbody>
-      </table></div>
-    </div>
-  </section>
+    </dialog>
   </div>
   <section class="ud-sec" id="todo" data-page hidden>
     <h2>TODO</h2>

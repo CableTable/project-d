@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlan, countCombos, printSizeFits } from './web/autoplan.js';
+import { planCells } from './web/autoplandlg.js';
 import { needCm, sheetPlans, rollPlans } from './web/printsize.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -27,16 +28,49 @@ test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42
   close(roll[0].unusedPct, 0);
 });
 
-test('TODO 372 (376 Low): a size a hair over the machine max still fits: 65.0004 x 40 on a 195.01 x 40 jumbo, max 65 x 40', () => {
+test('TODO 372 (376 Low): a size a hair over the Print size Max still fits: 65.0004 x 40 on a 195.01 x 40 jumbo, max 65 x 40', () => {
+  const max = (L, W) => ({ printL: { min: 0, max: L }, printW: { min: 0, max: W } });
   const o = { partL: 307.502, partW: 120, upsAcross: r(2), upsAlong: r(3), gapX: r(5), gapY: r(5), grip: r(15), jumboL: 195.01, jumboW: 40, rollW: 0 };
   const sizes = (more) => autoPlan({ ...o, ...more }).sheet.map((p) => [p.strips[0].w, p.strips[0].h]);
   assert.deepEqual(sizes({}), [[65.0004, 40]]);
-  assert.deepEqual(sizes({ machineL: 65, machineW: 40 }), [[65.0004, 40]]);
-  assert.deepEqual(sizes({ machineL: 64.99, machineW: 40 }), []);
+  assert.deepEqual(sizes(max(65, 40)), [[65.0004, 40]]);
+  assert.deepEqual(sizes(max(64.99, 40)), []);
 });
 
 // TODO 374: one print size, cut both ways. 600 x 400 mm part, 1 up, no gaps: the print sheet is 60 x 40 cm
 const ONE = { partL: 600, partW: 400, upsAcross: r(1), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0) };
+
+test('TODO 386: a 123 cm roll prefers three 41 cm lanes; 82.5 + 40.5 gains 1.3% below the equal rows', () => {
+  const { roll } = autoPlan({ ...ONE, partL: 405, partW: 275, rollW: 123 });
+  assert.deepEqual(roll.map((p) => p.strips.map((s) => s.size)), [[undefined], [undefined], [82.5, 40.5]]);
+  const [equal, , unequal] = roll;
+  assert.deepEqual(equal.strips.map((s) => [s.n, s.w, s.h]), [[3, 41, 27.5]]);
+  close(equal.perMetre, 300 / 27.5);
+  close(unequal.perMetre, 300 / 40.5 + 100 / 27.5);
+  assert.deepEqual(planCells('roll', unequal, equal)[5], ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
+});
+
+test('TODO 386 fix 3: with ups 1-3 and 1-10 the 82.5 + 40.5 row still shows below the 10 equal rows', () => {
+  for (const max of [3, 10]) {
+    const { roll } = autoPlan({ ...ONE, partL: 405, partW: 275, rollW: 123, upsAcross: r(1, max), upsAlong: r(1, max) });
+    const at = roll.findIndex((p) => p.strips.map((s) => s.size).join() === '82.5,40.5');
+    assert.ok(at >= 0, `ups 1-${max}: no 82.5 + 40.5 row`);
+    assert.ok(roll.slice(0, at).every((p) => !p.side) && roll.slice(at).every((p) => p.side), `ups 1-${max}: unequal rows not below the equal ones`);
+    assert.equal(roll.filter((p) => !p.side).length, 10);
+    close(roll[at].perMetre, 300 / 40.5 + 100 / 27.5);
+    assert.equal(planCells('roll', roll[at], roll[0])[5][2], '+1.3 %');
+  }
+});
+
+test('TODO 386: an unequal multi cut keeps its own row when an equal cut has the same print size', () => {
+  const { roll } = autoPlan({ ...ONE, partL: 100, partW: 100, rollW: 50, multi: true });
+  assert.deepEqual(roll.map((p) => p.strips.map((s) => s.size)), [[undefined], [25, 25], [10, 40], [15, 35]]);
+  assert.equal(keyOf(roll[0]), keyOf(roll[2]));
+  assert.ok(roll[1].perMetre < roll[2].perMetre);
+  const cells = planCells('roll', roll[2], roll[0]);
+  assert.deepEqual(cells[1], ['10.0 × 10.0', 'Lanes 10 + 40 cm']);
+  assert.ok(!cells[5].some((line) => line.startsWith('+')));
+});
 
 test('TODO 374: 100 x 200 at 60 x 40 cuts into 60 and 40 cm strips of the same size, 5 + 3 = 8 sheets (plain: 6)', () => {
   const [p] = autoPlan({ ...ONE, jumboL: 100, jumboW: 200 }).sheet;
@@ -46,7 +80,7 @@ test('TODO 374: 100 x 200 at 60 x 40 cuts into 60 and 40 cm strips of the same s
 });
 
 test('TODO 374: a roll of 100 at 40 x 60 slits into 40 and 60 cm, per metre', () => {
-  const [p] = autoPlan({ ...ONE, partL: 400, partW: 600, rollW: 100 }).roll;
+  const p = autoPlan({ ...ONE, partL: 400, partW: 600, rollW: 100 }).roll.find((p) => p.side);
   assert.deepEqual(p.strips.map((s) => [s.size, s.w, s.h, s.n, s.along]).sort((a, b) => a[0] - b[0]), [[40, 40, 60, 1, 60], [60, 40, 60, 1, 40]]);
   close(p.perMetre, 100 / 60 + 100 / 40);                                // plain: 2 across, 3.33 per metre
 });
@@ -173,8 +207,8 @@ test('a strip too narrow for one print sheet of one part is not a choice', () =>
   assert.equal(countCombos({ ...input, grip: r(60) }), countCombos({ ...input, multi: false }));
 });
 
-test('machine max drops a print size only when neither turn fits', () => {
-  const sheet = (machineL, machineW) => autoPlan({ ...EXCEL, machineL, machineW }).sheet.length;   // 61.5 x 42
+test('Print size Max drops a print size only when neither turn fits', () => {
+  const sheet = (L, W) => autoPlan({ ...EXCEL, printL: { min: 0, max: L }, printW: { min: 0, max: W } }).sheet.length;   // 61.5 x 42
   assert.deepEqual([sheet(61.5, 42), sheet(42, 61.5), sheet(61, 61), sheet(100, 41)], [1, 1, 0, 0]);
 });
 
@@ -192,7 +226,6 @@ test('bad input is a RangeError with a plain message', () => {
   bad({ upsAlong: r(1, Infinity) }, 'Ups along: give min, max and step');
   bad({ partL: 0 }, 'The part needs a length and a width');
   bad({ jumboL: 0, rollW: 0 }, 'Give a jumbo sheet or a roll width');
-  bad({ machineL: 50 }, 'Machine max needs both a length and a width');
   bad({ multi: true, strips: 0 }, 'Strips per side: a whole number from 1');
   for (const stripStep of [0, -5, NaN]) bad({ multi: true, stripStep }, 'Strip step: a number above 0');
 });

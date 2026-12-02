@@ -1,10 +1,11 @@
 // autoplan.js — pure: the Auto plan search (no DOM) — autoplan.test.mjs; TODO 364d.
-// Part, gaps, grippers and extra gaps in mm; jumbo, roll, machine max, print sheet and stripStep (split's cut points) in cm; areas in cm².
+// Part, gaps, grippers and extra gaps in mm; jumbo, roll, print sheet and stripStep (split's cut points) in cm; areas in cm².
 // printsize.js is the only size maths.
 import { needCm, sheetPlans, rollPlans, roundUpHalf } from './printsize.js';
 
 const RANGES = { upsAcross: 'Ups across', upsAlong: 'Ups along', gapX: 'Gap X', gapY: 'Gap Y', grip: 'Grippers', extraX: 'Extra gap X', extraY: 'Extra gap Y' };
 const TOP = 10;
+export const ROLL_TOP = TOP + 3;    // a roll's list: TOP rows + up to 3 better unequal-lane rows (rollRows)
 const TOL = 0.001;   // cm (0.01 mm): a size this far over still counts as fitting, as the panel shows it
 
 const bad = (message) => { throw new RangeError(message); };
@@ -64,7 +65,7 @@ function bothWays(L, W, w, h) {
 
 /** The checked search: the ranges, the pieces to fill (the whole jumbo and, with multi on, each strip width), the cuts and the count. */
 function setup(input) {
-  const { partL, partW, jumboL, jumboW, rollW, machineL, machineW, multi = false, strips = 2, stripStep = 5 } = input;
+  const { partL, partW, jumboL, jumboW, rollW, multi = false, strips = 2, stripStep = 5 } = input;
   if (!(partL > 0 && partW > 0 && Number.isFinite(partL + partW))) bad('The part needs a length and a width');
   const ranges = Object.entries(RANGES).map(([key, name]) => {
     const r = input[key] || (key.startsWith('extra') ? { min: 0, max: 0, step: 1 } : null);
@@ -78,7 +79,6 @@ function setup(input) {
   });
   if (multi && !(Number.isInteger(strips) && strips >= 1)) bad('Strips per side: a whole number from 1');
   if (multi && !(stripStep > 0)) bad('Strip step: a number above 0');
-  if ((machineL > 0) !== (machineW > 0)) bad('Machine max needs both a length and a width');
   const sheet = jumboL > 0 && jumboW > 0, roll = rollW > 0;
   if (!sheet && !roll) bad('Give a jumbo sheet or a roll width');
   const most = multi ? strips : 1;
@@ -110,12 +110,18 @@ function setup(input) {
 /** The size of the search: every combination of the ranges on the whole jumbo and on each strip width, plus the cut choices. */
 export const countCombos = (input) => setup(input).total;
 
-// Best first: most parts (sheet: per jumbo, roll: per metre), least wastage (most jumbo used), fewer print sizes, fewer strips.
+/** A roll cut whose lanes have different widths, even if they use the same print size. */
+export function unequalLanes({ strips }) {
+  return strips.some((s) => Math.abs(s.size - strips[0].size) > 1e-6);
+}
+
+// Equal lanes first on rolls, then most parts, least wastage, fewer print sizes, fewer strips.
 const diff = (d) => (Math.abs(d) < 1e-6 ? 0 : d);
-const compare = (a, b) => diff(b.rate - a.rate) || diff(b.used - a.used) || a.sizes.length - b.sizes.length || a.strips.length - b.strips.length;
-/** One plan per set of print sizes, the best kept (a tie keeps the first). */
-function keep(map, plan) {
-  const key = plan.sizes.join(' '), old = map.get(key);
+const compare = (a, b) => Number(!!a.unequal) - Number(!!b.unequal) || diff(b.rate - a.rate) || diff(b.used - a.used) || a.sizes.length - b.sizes.length || a.strips.length - b.strips.length;
+/** One plan per set of print sizes and lane group, the best kept (a tie keeps the first). */
+function keep(map, plan, roll = false) {
+  if (roll && unequalLanes(plan)) plan.unequal = true;
+  const key = plan.sizes.join(' ') + (plan.unequal ? ' lanes' : ''), old = map.get(key);
   if (!old || compare(plan, old) < 0) map.set(key, plan);
 }
 /** The first `count` of a stable sort, in one pass: the running top 10 is asked for every 1000 combos. */
@@ -132,7 +138,7 @@ function best(map, count) {
 }
 const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');   // either turn
 
-/** A print sheet w × h cm inside the print size L and W ranges, either turn (as Machine max). L, W: { min, max } in cm; 0 or none = no limit. */
+/** A print sheet w × h cm inside the print size L and W ranges, either turn (Max is the machine limit). L, W: { min, max } in cm; 0 or none = no limit. */
 export function printSizeFits(w, h, L, W) {
   const within = (v, r) => !r || (v >= (r.min || 0) - TOL && (!(r.max > 0) || v <= r.max + TOL));
   return (within(w, L) && within(h, W)) || (within(h, L) && within(w, W));
@@ -141,7 +147,7 @@ export function printSizeFits(w, h, L, W) {
 /**
  * The top 10 plans for the jumbo sheet and for the roll: { sheet, roll }.
  * input: partL, partW (mm); upsAcross, upsAlong, gapX, gapY, grip (all four sides), extraX, extraY (optional) each { min, max, step };
- * jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, optional); partArea (cm², optional);
+ * jumboL + jumboW and / or rollW (cm); partArea (cm², optional);
  * printL, printW (optional, printSizeFits) and maxUps (optional, ups on one print sheet) only drop plans, countCombos ignores them.
  * Every print size is also tried cut both ways (bothWays), kept only with more sheets than the plain cut. multi: strips may also hold
  * different print sizes, strips (per side, default 2), stripStep (cm between the places a side may be cut, default 5, above 0).
@@ -154,15 +160,20 @@ export function printSizeFits(w, h, L, W) {
  */
 export function autoPlan(input, { stop, progress } = {}) {
   const { ranges, pieces, cuts, combos, total, most } = setup(input);
-  const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, machineL, machineW, printL, printW, maxUps = Infinity } = input;
-  const inside = (w, h) => w <= machineL + TOL && h <= machineW + TOL;
-  const fits = (p) => (!(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w)) && printSizeFits(p.w, p.h, printL, printW);
+  const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, printL, printW, maxUps = Infinity } = input;
+  const fits = (p) => printSizeFits(p.w, p.h, printL, printW);
 
   const lists = { sheet: new Map(), roll: new Map() };
   const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list
+  // a roll keeps up to 3 unequal-lane rows that beat the best equal row even when equal rows fill the TOP (Map.values via an array)
+  const rollRows = () => {
+    const rows = best(lists.roll, TOP), first = rows[0];
+    const better = first && !first.unequal ? best([...lists.roll.values()].filter((p) => p.unequal && p.rate > first.rate + 1e-6), ROLL_TOP - TOP) : [];
+    return [...rows, ...better.filter((p) => !rows.includes(p))];
+  };
   const top = () => ({
     sheet: best(lists.sheet, TOP).map(({ rate, used, sizes, side, strips }) => ({ parts: rate, waste: Math.max(0, jumboL * jumboW - used), sizes: sizes.length, side, strips })),
-    roll: best(lists.roll, TOP).map(({ rate, used, sizes, side, strips }) => ({ perMetre: rate, unusedPct: Math.max(0, rollW - used) / rollW * 100, sizes: sizes.length, side, strips })),
+    roll: rollRows().map(({ rate, used, sizes, side, strips }) => ({ perMetre: rate, unusedPct: Math.max(0, rollW - used) / rollW * 100, sizes: sizes.length, side, strips })),
   });
   let done = 0, stopped = false;
   search: for (let i = 0; i < combos; i++) {
@@ -193,7 +204,7 @@ export function autoPlan(input, { stop, progress } = {}) {
             used: roll ? cut.strips.reduce((a, s) => a + s.n * (s.turned ? h : w), 0) : cut.score * w * h,
             sizes: [sizeKey({ w, h })], side: cut.side,
             strips: cut.strips.map(({ rate, ...s }) => ({ ...set, ...s, w, h, parts: (s.sheets ?? s.n) * o.perSheet })),
-          });
+          }, roll);
         }
       }
       for (const { best: _, ...p } of plans) {
@@ -226,7 +237,7 @@ export function autoPlan(input, { stop, progress } = {}) {
       }
       partial = best(next, TOP + most);
     }
-    for (const plan of partial) keep(lists[kind], plan);
+    for (const plan of partial) keep(lists[kind], plan, kind === 'roll');
   }
   if (!stopped) progress?.(total, total, top);
 

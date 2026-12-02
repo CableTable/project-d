@@ -318,6 +318,30 @@ test('usage, grid and marks follow what is placed', () => {
   assert.equal(LD.marksOf(lay, []).crop.length, 0);
 });
 
+test('upsOf counts every copy of the grid part, or of the part with most copies once a move loosened the grid (TODO 384)', () => {
+  const lay = sample(), L = LD.gridOf(lay), all = LD.placedAll(lay, L);
+  const u = LD.upsOf(lay, all);
+  assert.equal(u.part.id, 'a'); assert.equal(u.n, 6, 'the live grid: its six copies; the second part is not counted');
+  lay.placed.push({ partId: 'a', x: 5, y: 5, rot: 0 });                // a loose copy of the grid part adds to the live grid's
+  const both = LD.placedAll(lay), copies = both.filter((p) => p.partId === 'a').length;
+  assert.equal(LD.upsOf(lay, both).n, copies); assert.ok(copies >= 2);
+  lay.s.gridPart = null;                                                // a move ran gLooseMany: the grid is placed parts, no grid part
+  lay.placed.push(...both.filter((p) => p.src === 'grid').map(({ partId, x, y, rot }) => ({ partId, x, y, rot })));
+  const moved = LD.upsOf(lay, LD.placedAll(lay));
+  assert.equal(moved.part.id, 'a'); assert.equal(moved.n, lay.placed.filter((p) => p.partId === 'a').length);
+  const one = LD.upsOf(lay, LD.placedAll(lay).filter((p) => p.partId === 'b'));
+  assert.equal(one.part.id, 'b'); assert.equal(one.n, 1);
+  assert.equal(LD.upsOf(lay, []), null, 'no copies, no part: Ups stays empty');
+  lay.s.gridPart = 'a';
+  assert.equal(LD.upsOf(lay, []).n, 0, 'a grid part with no copies counts 0');
+});
+
+test('upsOf skips an off-sheet copy of the grid part (TODO 385)', () => {
+  const lay = sample(), placed = LD.placedAll(lay);
+  placed.find((p) => p.partId === lay.s.gridPart).off = true;
+  assert.equal(LD.upsOf(lay, placed).n, 5);
+});
+
 test('any angle and a mirror: saved, reopened, drawn in the file and in the PDF where the app drew them', () => {
   const lay = LD.newLayout('turned');
   lay.parts.a = LD.makePart('a', 'plate', plate(100, 60), 1);

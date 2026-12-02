@@ -20,7 +20,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Apply**: Commits the current preview, which in Step and repeat turns the grid into separate placed parts. Where: `web/app.js`. Avoid: Save.
 
-**Auto-nest**: Packs mixed parts by their actual outlines from the sheet's bottom-left, using allowed quarter turns and keeping gaps and grippers clear. Where: `DECISIONS.md`, Auto-nest method and UI.
+**Auto-nest**: The former tool for packing mixed parts by their actual outlines. Folded into Auto plan (TODO 373 / 381). Where: `DECISIONS.md`, Auto-nest method and UI.
 
 **Automatic dimension**: The `DIM` command: hover a line, arc or circle to see the dimension a click would make, click it, then place it; it repeats until Enter or Esc. Where: `DECISIONS.md`, TODO 155l1, 155l2. Avoid: Dimension type picker.
 
@@ -107,15 +107,21 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Jumbo roll**: The stock roll, given by its width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
 
+**Material**: A named stock the user keeps on this PC, holding its Jumbo sheet size, its Jumbo roll width, or both, picked when a layout is started. Where: `rook-hq/runs63/grill-377.md` (TODO 377).
+
 **Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
 
 **Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.
+
+**Lane**: A strip slit along a Jumbo roll, with its own print sheet repeat. Auto plan prefers cuts with lanes of equal width. Where: `rook-hq/runs63/grill-386.md` (TODO 386).
 
 **Strip step**: The distance in cm (5 unless changed) between the places Auto plan's split may cut a jumbo side or the roll width; the equal cut is tried too. Where: `web/autoplan.js` (`stripStep`); `rook-hq/runs61/grill-364e.md` Part A.
 
 **Jumbo view**: The read-only picture of the current print sheet cut from the Jumbo sheet or Jumbo roll, on screen (Print layout switch) or as a PDF page. Where: `rook-hq/runs61/grill-364c.md` (TODO 364c1). Avoid: sheet view.
 
 **Print layout**: The panel tab on a Layout tab for planning how parts are printed on sheets cut from the jumbo. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Layout tab (the whole tab).
+
+**Rounded up print size**: The editable L / W used by the Sizes cards. Each side starts at the print size needed rounded up to 0.5 cm. Where: `rook-hq/runs63/grill-385.md` (TODO 385).
 
 **Drawing tab**: A tab for editing a drawing and preparing parts before putting them on a layout. Where: `DECISIONS.md`, Layout page.
 
@@ -198,7 +204,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Micro piece**: An entity whose own path length is at most the Join gaps tolerance and whose end is within that tolerance of an entity longer than the tolerance. Join gaps removes these pieces before joining, reports the count and restores them with the joins in one Undo. A lone tiny entity stays. Where: `web/edit.js`; `DECISIONS.md`, Join gaps: micro pieces.
 
-**Nest**: The packed arrangement of parts produced by Auto-nest, also the command name that opens its dialog. Where: `DECISIONS.md`, Auto-nest method and UI.
+**Nest**: The packed arrangement of parts. The command that opens Auto plan is `autoplan` (aliases `ap`, `nest` and `n`). Where: `DECISIONS.md`, Auto plan (TODO 381).
 
 **Centre on page**: The layout command that moves the selection as one block until its bounding-box centre meets the whole sheet's centre, ignoring grippers. Where: Arrange section, Arrange menu, typed `cp`.
 
@@ -239,7 +245,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Sheet**: The physical output rectangle with a typed width and height in mm, whose bottom-left is the layout origin. In a multi-page PDF tab, a sheet is one original PDF page, with its own drawing edits and Undo; deleting another sheet keeps its original page number. Where: `DECISIONS.md`, Sheets and Open DXF; PDF sheets keep their edits (TODO 117). Avoid: Drawing extents; the whole canvas.
 
-**Step and repeat**: Fills a layout with a regular grid of one part using rows, columns, rotation and gaps. Where: `TODO.md`, items 7 and 8; `web/layout.js`. Avoid: Auto-nest of mixed parts.
+**Step and repeat**: Fills a layout with a regular grid of one part using rows, columns, rotation and gaps. Where: `TODO.md`, items 7 and 8; `web/layout.js`. Avoid: Auto plan for mixed parts.
 
 **Tiny gaps**: Nearly meeting outline ends found within a chosen tolerance and joined by moving the ends together. Where: `TODO.md`, item 46; `DECISIONS.md`, Preflight: warn, not block.
 
@@ -476,6 +482,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 **TODO sub-step**: An indented numbered line such as `66a.` under its parent item in `TODO.md`; a leading ✅ after its number marks it done. The usage page folds these lines under “N of M done” and remembers opened lists. Avoid: Inferring sub-steps from progress prose such as “(a built, b next)”.
 
 **Tokens used, running total**: The usage page's cumulative lines across 14 IST days for Rook, Bishop and Knight. Each day adds input + output + cache-creation tokens, excluding cache reads; Codex cached input is subtracted from input. Where: usage page, Usage. Avoid: Lifetime totals, usage-limit percentages or the per-session runs table.
+
+**Limit outlook** shows the most urgent 5 h or weekly hit estimate in IST for each account. All limits folds out the full readings and Done today on the Usage tab.
 
 **Title block**: The optional 22 mm box at the bottom of a fitted/check PDF print. Its file name, scale, part / size / page, date and footnote can be edited in PDF / Print; Reset restores automatic text. Turning it off gives its space to the drawing. Settings belong to the file. Avoid: Job strip (the separate label on a 1:1 sheet or tile).
 

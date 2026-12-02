@@ -6,21 +6,18 @@ import { roundUpHalf } from './printsize.js';
 
 // ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
 export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
-const TOP = 10, TOL = 0.001, MAX_TRIES = 300;
+const TOP = 10, MAX_TRIES = 300;
 const division = (side, n) => Math.floor(side / n * 100 + 1e-6) / 100;   // cm, cut down to 0.01 as printsize.js fitDivision
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 
-function fitsLimits({ machineL, machineW, printL, printW }) {
-  const inside = (w, h) => w <= machineL + TOL && h <= machineW + TOL;
-  return (w, h) => (!(machineL > 0) || inside(w, h) || inside(h, w)) && printSizeFits(w, h, printL, printW);
-}
+const fitsLimits = ({ printL, printW }) => (w, h) => printSizeFits(w, h, printL, printW);
 
 /**
  * The print sizes to try, biggest first: [{ kind: 'sheet' | 'roll', w, h (cm) }]. Sheet: each side / 1..16. Roll: the width / 1..16, and as h
  * the longest it may be (a size limit, or the roll width when none allows more); the search cuts it to what the parts use.
  */
 export function divisions(input) {
-  const { jumboL, jumboW, rollW, machineL, machineW, printL, printW } = input, fits = fitsLimits(input);
+  const { jumboL, jumboW, rollW, printL, printW } = input, fits = fitsLimits(input);
   const out = new Map();
   const add = (kind, w, h) => {
     const key = `${kind} ${[w, h].sort((a, b) => a - b).join(' ')}`;
@@ -30,7 +27,7 @@ export function divisions(input) {
     if (jumboL > 0 && jumboW > 0) for (let b = 1; b <= 16; b++) add('sheet', division(jumboL, a), division(jumboW, b));
     if (rollW > 0) {
       const w = division(rollW, a);
-      add('roll', w, Math.max(0, ...[rollW, machineL, machineW, printL?.max, printW?.max].filter((c) => c > 0 && fits(w, c))));
+      add('roll', w, Math.max(0, ...[rollW, printL?.max, printW?.max].filter((c) => c > 0 && fits(w, c))));
     }
   }
   return [...out.values()].sort((a, b) => b.w * b.h - a.w * a.h);
@@ -130,7 +127,7 @@ function plan(input, size, { now, budget, end }) {
 
 /**
  * The top 10 print sizes for two or more parts, best first.
- * input: parts [{ id, poly (mm, lower-left 0,0) }]; jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, 0 = none); printL, printW
+ * input: parts [{ id, poly (mm, lower-left 0,0) }]; jumboL + jumboW and / or rollW (cm); printL, printW
  * (autoplan.js printSizeFits); gap, grip (mm); mode 'fill' | 'sets', maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
