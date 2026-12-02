@@ -22,7 +22,7 @@ import * as Ed from './edit.js';
 import { follow as followGroups, remap as remapGroups, splice as spliceGroups, swap as swapGroups, copy as copyGroups, group as groupDrawing, ungroup as ungroupDrawing, groupOf, selectionOf, wholeGroup as wholeDrawingGroup } from './groups.js';
 import * as AD from './autodim.js';
 import { cyclePick } from './selection-cycle.js';
-import { SNAP_NAME, snapTypes, lineSnaps, preferSnap } from './snap.js';
+import { SNAP_NAME, SNAP_MENU, snapTypes, lineSnaps, preferSnap } from './snap.js';
 import { pushView, popView } from './viewhist.js';
 import { restoreView } from './doc-view.js';
 import { zoomScale, zoomLabel } from './zoom-level.js';
@@ -9639,7 +9639,7 @@ function toolMenu(e) {
     if (T.kind === 'polyline' || T.kind === 'pen') rows.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
     rows.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
   } else rows.push(['Cancel', () => { setTool('select'); note('Cancelled'); }]);
-  rows.push('-', ...Object.entries(SNAP_NAME).map(([kind, name]) => [tick(state.snapTypes[kind], 'Snap: ' + name), () => setSnapType(kind, !state.snapTypes[kind])]));
+  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : [tick(state.snapTypes[kind], 'Snap: ' + SNAP_NAME[kind]), () => setSnapType(kind, !state.snapTypes[kind])])));
   popMenu(e.clientX, e.clientY, rows);
   return true;
 }
@@ -12534,8 +12534,9 @@ function strandedDims() {
   return dims.some((x) => { const hit = linkedLine(raw, view.at.indexOf(x.p.i)); return !hit || !picked.has(view.at[hit.i]); });
 }
 /** Mode i (Space / Enter cycle it, the right-click menu picks it). */
+const gripModeBlocked = () => curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims());
 function gripModeTo(g, i) {
-  if (curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims())) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here: use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
+  if (gripModeBlocked()) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here: use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
   g.mode = i; g.opt = 0; g.move = null; g.res = null; g.err = null; g.next = null; g.val = null; g.to = null; g.ref = null; g.baseAsk = false; g.cursorPreview = false; g.cursorInput = null;
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   state.msg = null; ui.cmdUI.message(GM.header(GM.MODES[g.mode])); renderCommand(); paintOverlay();
@@ -12547,19 +12548,20 @@ function gripRefresh(g) {
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   renderCommand(); paintOverlay();
 }
-/** Right-click in a grip run (155e3): AutoCAD's grip menu; each item does what its key does. Reference only in Rotate / Scale, Undo only with a copy made. */
+/** Right-click in a grip run (155e3, 388c): AutoCAD's Grips Cursor Menu order; each item does what its key does. An item that cannot run now is greyed: a mode on a layout Part, Copy in an option run or twice, Reference outside Rotate / Scale, Undo before a copy is made. */
 function gripMenu(e) {
-  const M = GM.MODES[state.grip.mode], on = (fn) => () => { if (state.grip) fn(state.grip); };
+  const g0 = state.grip, M = GM.MODES[g0.mode], on = (fn) => () => { if (state.grip) fn(state.grip); }, stuck = gripModeBlocked();
+  const mode = (i) => [GM.nameOf(GM.MODES[i]), on((g) => gripModeTo(g, i)), g0.mode === i ? '✓' : null, !(stuck && g0.mode !== i)];
   popMenu(e.clientX, e.clientY, [
-    ['Enter', on(() => gripCycle())],
-    ...(state.grip.opt   // 163a: in an option run the grip's options stand in place of Stretch, the current one ticked
-      ? state.grip.opts.map((name, i) => [name, on((g) => gripOptionTo(g, i)), state.grip.opt === i ? '✓' : null])
-      : [[GM.nameOf(GM.MODES[0]), on((g) => gripModeTo(g, 0)), state.grip.mode === 0 ? '✓' : null]]),
-    ...GM.MODES.slice(1).map((m, i) => [GM.nameOf(m), on((g) => gripModeTo(g, i + 1)), state.grip.mode === i + 1 ? '✓' : null]),
-    ['Base Point', on(gripBaseAsk)], ['Copy', on(gripCopyOn)],
-    ...(M === 'ROTATE' || M === 'SCALE' ? [['Reference', on(gripRefOn)]] : []),
-    ...(state.grip.copy && state.grip.hist.length ? [['Undo', on(gripUndoCopy)]] : []),
-    ['Properties', () => { if (state.grip) gripExit(); if (!state.propsOn) toggleProps(); }],       // the run ends as Enter does, the panel opens
+    ['Enter', on(() => gripCycle())], '-',
+    ...(g0.opt   // 163a: in an option run the grip's options stand in place of Stretch, the current one ticked
+      ? g0.opts.map((name, i) => [name, on((g) => gripOptionTo(g, i)), g0.opt === i ? '✓' : null])
+      : [mode(0)]),
+    ...GM.MODES.slice(1).map((m, i) => mode(i + 1)), '-',
+    ['Base Point', on(gripBaseAsk)], ['Copy', on(gripCopyOn), null, !g0.copy && !g0.opt],
+    ['Reference', on(gripRefOn), null, M === 'ROTATE' || M === 'SCALE'],
+    ['Undo', on(gripUndoCopy), null, !!(g0.copy && g0.hist.length)], '-',
+    ['Properties', () => { if (state.grip) gripExit(); if (!state.propsOn) toggleProps(); }],       // D's own: the run ends as Enter does, the panel opens
     ['Exit', on(() => gripExit())],
   ]);
 }

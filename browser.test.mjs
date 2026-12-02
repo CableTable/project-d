@@ -24,7 +24,7 @@ import { closest, pathOf } from './web/modify.js';
 import { svgPath } from './web/draw.js';
 import { bezierOf, nodeType } from './web/shape.js';
 import { COMMANDS, placeBar } from './web/cmdbar.js';
-import { SNAP_NAME } from './web/snap.js';
+import { SNAP_NAME, SNAP_MENU } from './web/snap.js';
 import { Page, writePdf, winAnsi } from './web/pdf-write.js';
 import { tileGrid, readTitleBlock, PAPERS as PDF_PAPERS } from './web/pdf-export.js';
 import { titlePartOf, titleTexts } from './web/titleblock.js';
@@ -18908,13 +18908,13 @@ try {
     // the right-click grip menu
     await selectTwo(); await clickGrip('0:a');
     await rightClick(70, 45);
-    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit']);
+    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);       // TODO 388c: Reference and Undo are greyed here, not left out
     await shotBoth('grip-menu', async () => { await rightClick(70, 45); await t('ctx-menu').waitFor(); }, async () => { await page.keyboard.press('Escape'); await t('ctx-menu').waitFor({ state: 'detached' }); });
     await rightClick(70, 45); await menuTexts();
     await menuPick('Rotate');
     assert.match(await hist(), /\*\* ROTATE \*\*/);
     await rightClick(70, 45);
-    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch', 'Move', 'Rotate✓', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Properties', 'Exit']);
+    assert.deepEqual(await menuTexts(), ['Enter', 'Stretch', 'Move', 'Rotate✓', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);
     await menuPick('Exit'); await hotWhen(0);
     assert.ok(close(await lineOf(0), [20, 30, 120, 30]), 'Exit with no pick changes nothing');
     // Copy, one copy, then the menu offers Undo; Exit keeps the copy
@@ -19615,12 +19615,12 @@ try {
     await hover('0:b'); await list(); await pickItem('Lengthen'); await hotWhen(1);
     const rc = await at(70, 45); await page.mouse.click(rc.x, rc.y, { button: 'right' });
     await t('ctx-menu').waitFor();
-    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Lengthen✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit']);
+    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Lengthen✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);
     await pickItem('Stretch'); await frames();
     assert.match(await prompt(), /^Specify stretch point/); assert.match(await hist(), /\*\* STRETCH \*\*/);
     await page.mouse.click(rc.x, rc.y, { button: 'right' });
     await t('ctx-menu').waitFor();
-    assert.deepEqual(await list(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit'], 'a plain Stretch run keeps the old menu');
+    assert.deepEqual(await list(), ['Enter', 'Stretch✓', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit'], 'a plain Stretch run keeps the old menu');
     await pickItem('Exit'); await hotWhen(0);
     // an arc: end Stretch / Lengthen (typed = the end angle), middle Stretch / Radius (typed = the radius, the centre stays), no list on the centre
     await pick(60, 130, 4);
@@ -19871,7 +19871,7 @@ try {
     await clickGrip('0:v1'); await ctrl();
     const rc = await at(60, 45); await page.mouse.click(rc.x, rc.y, { button: 'right' });
     await t('ctx-menu').waitFor();
-    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Insert vertex✓', 'Remove vertex', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Properties', 'Exit']);
+    assert.deepEqual(await list(), ['Enter', 'Stretch', 'Insert vertex✓', 'Remove vertex', 'Move', 'Rotate', 'Scale', 'Mirror', 'Base Point', 'Copy', 'Reference', 'Undo', 'Properties', 'Exit']);
     await pickItem('Remove vertex'); await hotWhen(0);
     assert.equal((await g163bVerts(0)).length, 3, 'Remove vertex from the run menu');
     await undo(); assert.equal((await g163bVerts(0)).length, 4);
@@ -36436,7 +36436,7 @@ try {
     await t('ctx-menu').waitFor();
   };
   const menuRows = () => page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => [b.childNodes[0].textContent, b.disabled]));
-  const SNAP_ROWS = Object.entries(SNAP_NAME).map(([kind, name]) => [(kind === 'extreme' ? ' ' : '✓') + ' Snap: ' + name, false]);
+  const SNAP_ROWS = SNAP_MENU.filter((kind) => kind !== '-').map((kind) => [(kind === 'extreme' ? ' ' : '✓') + ' Snap: ' + SNAP_NAME[kind], false]);       // TODO 388c: AutoCAD's order
 
   await step('TODO 72: Shift+right-click while a tool is on opens Enter / Cancel / Close / Undo last point and the snap types; plain right-click still finishes', async () => {
     await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
@@ -42728,6 +42728,73 @@ try {
     await becomes(() => box.inputValue(), 'Plate 388b', 'the typed name stays');
     await page.keyboard.press('Escape');
     assert.equal(await t('name-dialog').count(), 0, 'a second Esc closes the dialog');
+  });
+
+  await step('TODO 388c: the hot-grip menu in AutoCAD\'s order with greyed items, Shift+right-click in a tool lists the snaps in AutoCAD\'s order, with no tool it is the Default menu; the same on a layout', async () => {
+    await menuItem('View', 'Theme: light');
+    const rows = () => page.locator('[data-testid=ctx-menu] > *').evaluateAll((els) => els.map((e) => (e.classList.contains('msep') ? '-' : e.textContent.replace(/^[✓\s]+(?=Snap:)/, '') + (e.disabled ? ' (off)' : ''))));
+    const rc = async (x, y, shift = false) => {
+      const p = await at(x, y);
+      if (shift) await page.keyboard.down('Shift');
+      try { await page.mouse.click(p.x, p.y, { button: 'right' }); } finally { if (shift) await page.keyboard.up('Shift'); }
+      await t('ctx-menu').waitFor();
+    };
+    const pickRow = async (name) => { await page.locator('[data-testid=ctx-menu] .mi', { hasText: name }).first().click(); await frames(); };
+    const hotGrip = async (id) => { const a = await gripBox(id); await page.mouse.click(a.x, a.y); await frames(); };
+    const GRIPS = (mode, copied = false) => ['Enter', '-', ...['Stretch', 'Move', 'Rotate', 'Scale', 'Mirror'].map((m) => m + (m === mode ? '✓' : '')), '-', 'Base Point', 'Copy' + (copied ? ' (off)' : ''),
+      'Reference' + (/Rotate|Scale/.test(mode) ? '' : ' (off)'), 'Undo' + (copied ? '' : ' (off)'), '-', 'Properties', 'Exit'];
+    const SNAPS = SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k]));
+    const snapMenu = async (toolRows) => {
+      await rc(110, 60, true);
+      assert.deepEqual(await rows(), [...toolRows, '-', ...SNAPS]);
+    };
+    const raw = newDoc(4); addEntities(raw, dxfLine(20, 30, 120, 30));
+    await openGrips(writeDxf(raw), 'rc388c.dxf'); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
+    // the grip menu: Stretch run first (Reference and Undo greyed), Rotate (Reference on), then a copy made (Copy greyed, Undo on)
+    await pick(70, 30, 3); await hotGrip('0:a');
+    await rc(70, 45);
+    assert.deepEqual(await rows(), GRIPS('Stretch'));
+    await shotBoth('rc388c-grips', async () => { if (!(await t('ctx-menu').count())) await rc(70, 45); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(70, 45); await pickRow('Rotate'); await rc(70, 45);
+    assert.deepEqual(await rows(), GRIPS('Rotate'));
+    await pickRow('Copy'); await typeCmd('90'); await rc(70, 45);
+    assert.deepEqual(await rows(), GRIPS('Rotate', true));
+    await pickRow('Exit'); await page.keyboard.press('Escape');
+    // Shift+right-click in a Line: Enter / Cancel / Undo last point, then the snap types in AutoCAD's order
+    const TOOL = ['EnterEnter', 'Cancel', 'Undo last point'];       // Enter's key hint is in its text
+    await page.locator('[data-tool=line]').click(); await click(40, 50); await click(70, 70);
+    await snapMenu(TOOL);
+    await shotBoth('rc388c-snaps', async () => { if (!(await t('ctx-menu').count())) await rc(110, 60, true); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(110, 60, true); await pickRow('Cancel');
+    // no tool: Shift+right-click is the Default menu, as a plain right-click
+    await rc(110, 60); const plain = await rows(); await page.keyboard.press('Escape');
+    await rc(110, 60, true);
+    assert.deepEqual(await rows(), plain, 'Shift+right-click with no tool: the same menu as a plain right-click');
+    assert.ok(plain[0].startsWith('Repeat ') && plain.some((r) => r.startsWith('Select all')) &&!plain.some((r) => /^Snap:/.test(r)), 'it is the Default menu, no snap rows');
+    await page.keyboard.press('Escape');
+    // a layout: the same grip menu on a loose line, the snap menu in its Line, the Default menu with no tool
+    await freshLayoutWithPlate();
+    await typeCmd('line'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd('');
+    await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await click(175, 600); await frames(); await gripWhen(3);
+    await hotGrip(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip).find((x) => x.endsWith(':a'))));
+    await rc(175, 650);
+    assert.deepEqual(await rows(), GRIPS('Stretch'), 'the grip menu on a layout');
+    await pickRow('Exit'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    // a placed Part in the selection too: Move, Rotate, Scale and Mirror cannot run, so they are greyed (Stretch stays)
+    await page.keyboard.press('Control+a'); await frames(); await gripWhen(3);
+    await hotGrip(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip).find((x) => x.endsWith(':b'))));
+    await rc(175, 650);
+    assert.deepEqual(await rows(), GRIPS('Stretch').map((r) => (/^(Move|Rotate|Scale|Mirror)$/.test(r) ? r + ' (off)' : r)), 'a Part in the selection: the modes are greyed');
+    await pickRow('Exit'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await typeCmd('line'); await typeCmd('100,700'); await typeCmd('150,700');
+    await snapMenu(TOOL);
+    await pickRow('Cancel');
+    await rc(500, 500); const lplain = await rows(); await page.keyboard.press('Escape');
+    await rc(500, 500, true);
+    assert.deepEqual(await rows(), lplain, 'a layout: Shift+right-click with no tool is the same menu');
+    assert.ok(lplain[0].startsWith('Repeat ') && !lplain.some((r) => /^Snap:/.test(r)));
+    await page.keyboard.press('Escape');
+    await closeTabs(/./);
   });
 
   await step('TODO 111c: pasted picture', async () => {

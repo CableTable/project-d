@@ -1,5 +1,7 @@
 // Snap types use the same keys as the drawing index and marker names.
 export const SNAP_NAME = { end: 'end', mid: 'middle', centre: 'centre', geometric: 'geometric centre', node: 'point', quadrant: 'quadrant', extreme: 'extreme', intersection: 'intersection', extension: 'extension', insertion: 'insertion', perpendicular: 'perpendicular', tangent: 'tangent', near: 'nearest', apparent: 'apparent intersection', parallel: 'parallel' };
+/** The Shift+right-click snap menu's order: AutoCAD's Object Snap Cursor Menu (acad.CUIX), only the snaps D has ('-' = separator); Extreme is D's own, beside Quadrant. AutoCAD's None has no D twin (a snap row here ticks the type for good). */
+export const SNAP_MENU = ['end', 'mid', 'intersection', 'apparent', 'extension', '-', 'centre', 'geometric', 'quadrant', 'extreme', 'tangent', '-', 'perpendicular', 'parallel', 'node', 'insertion', 'near'];
 export const DEFAULT_TYPES = Object.freeze(Object.fromEntries(Object.keys(SNAP_NAME).map((k) => [k, k !== 'extreme'])));
 
 /** Stored settings are optional and untrusted; Extreme alone defaults off. */
