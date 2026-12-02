@@ -107,6 +107,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Jumbo roll**: The stock roll, given by its width in cm, that print sheets are cut from. Where: `rook-hq/runs60/grill-T125.md` (TODO 364).
 
+**Material**: A named stock the user keeps on this PC, holding its Jumbo sheet size, its Jumbo roll width, or both, picked when a layout is started. Where: `rook-hq/runs63/grill-377.md` (TODO 377).
+
 **Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
 
 **Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.
