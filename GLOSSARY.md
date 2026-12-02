@@ -113,6 +113,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.
 
+**Lane**: A strip slit along a Jumbo roll, with its own print sheet repeat. Auto plan prefers cuts with lanes of equal width. Where: `rook-hq/runs63/grill-386.md` (TODO 386).
+
 **Strip step**: The distance in cm (5 unless changed) between the places Auto plan's split may cut a jumbo side or the roll width; the equal cut is tried too. Where: `web/autoplan.js` (`stripStep`); `rook-hq/runs61/grill-364e.md` Part A.
 
 **Jumbo view**: The read-only picture of the current print sheet cut from the Jumbo sheet or Jumbo roll, on screen (Print layout switch) or as a PDF page. Where: `rook-hq/runs61/grill-364c.md` (TODO 364c1). Avoid: sheet view.

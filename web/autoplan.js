@@ -109,12 +109,18 @@ function setup(input) {
 /** The size of the search: every combination of the ranges on the whole jumbo and on each strip width, plus the cut choices. */
 export const countCombos = (input) => setup(input).total;
 
-// Best first: most parts (sheet: per jumbo, roll: per metre), least wastage (most jumbo used), fewer print sizes, fewer strips.
+/** A roll cut whose lanes have different widths, even if they use the same print size. */
+export function unequalLanes({ strips }) {
+  return strips.some((s) => Math.abs(s.size - strips[0].size) > 1e-6);
+}
+
+// Equal lanes first on rolls, then most parts, least wastage, fewer print sizes, fewer strips.
 const diff = (d) => (Math.abs(d) < 1e-6 ? 0 : d);
-const compare = (a, b) => diff(b.rate - a.rate) || diff(b.used - a.used) || a.sizes.length - b.sizes.length || a.strips.length - b.strips.length;
-/** One plan per set of print sizes, the best kept (a tie keeps the first). */
-function keep(map, plan) {
-  const key = plan.sizes.join(' '), old = map.get(key);
+const compare = (a, b) => Number(!!a.unequal) - Number(!!b.unequal) || diff(b.rate - a.rate) || diff(b.used - a.used) || a.sizes.length - b.sizes.length || a.strips.length - b.strips.length;
+/** One plan per set of print sizes and lane group, the best kept (a tie keeps the first). */
+function keep(map, plan, roll = false) {
+  if (roll && unequalLanes(plan)) plan.unequal = true;
+  const key = plan.sizes.join(' ') + (plan.unequal ? ' lanes' : ''), old = map.get(key);
   if (!old || compare(plan, old) < 0) map.set(key, plan);
 }
 /** The first `count` of a stable sort, in one pass: the running top 10 is asked for every 1000 combos. */
@@ -191,7 +197,7 @@ export function autoPlan(input, { stop, progress } = {}) {
             used: roll ? cut.strips.reduce((a, s) => a + s.n * (s.turned ? h : w), 0) : cut.score * w * h,
             sizes: [sizeKey({ w, h })], side: cut.side,
             strips: cut.strips.map(({ rate, ...s }) => ({ ...set, ...s, w, h, parts: (s.sheets ?? s.n) * o.perSheet })),
-          });
+          }, roll);
         }
       }
       for (const { best: _, ...p } of plans) {
@@ -224,7 +230,7 @@ export function autoPlan(input, { stop, progress } = {}) {
       }
       partial = best(next, TOP + most);
     }
-    for (const plan of partial) keep(lists[kind], plan);
+    for (const plan of partial) keep(lists[kind], plan, kind === 'roll');
   }
   if (!stopped) progress?.(total, total, top);
 

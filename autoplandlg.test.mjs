@@ -50,7 +50,7 @@ test("planCells: the engine's own sheet and roll plans; strips of different size
   assert.deepEqual(s[5], [`${sheet[0].parts} per jumbo`]);
   assert.match(s[6][0], /^\d+ cm²$/);
   assert.deepEqual(ro[0], ['Roll']);
-  assert.match(ro[5][0], /^\d+\.\d per m$/);
+  assert.match(ro[5][0], /^\d+(?:\.\d{1,2})? per m$/);
   assert.match(ro[6][0], /^\d+\.\d %$/);
 
   const cut = autoPlan({ ...input, multi: true, strips: 2, stripStep: 5 }).sheet.find((p) => p.sizes === 2);
@@ -71,8 +71,8 @@ test('TODO 374: a one-size cut row says the print size once and the sheets per j
   const c = planCells('sheet', sheet[0]);
   assert.deepEqual([c[1], c[5]], [['60.0 × 40.0'], ['8 per jumbo', '8 = 5 + 3 sheets']]);
   assert.equal(stripsDiffer(sheet[0]), false);
-  const [p] = oneSize({ rollW: 100 }, 400, 600).roll;
-  assert.deepEqual(planCells('roll', p)[5], ['4.2 per m', '4.17 = 2.5 + 1.67 sheets per m']);
+  const p = oneSize({ rollW: 100 }, 400, 600).roll.find((p) => p.side);
+  assert.deepEqual(planCells('roll', p)[5], ['4.17 per m', '4.17 = 2.5 + 1.67 sheets per m']);
 });
 
 test('TODO 374: a turned print sheet is the same print size; another grid is not', () => {
@@ -103,10 +103,10 @@ test('TODO 374: the strip cut kept in the layout is saved, reopened and drawn on
   assert.deepEqual(v.text, ['8 sheets (5 + 3) · Part use 96.0 % · wastage 800 cm²']);
   for (const change of [{ jumboW: 210 }, { sheetW: 500 }, { cut: null }]) assert.equal(jumboView({ ...opts, ...change }).strips, undefined);
 
-  const roll = oneSize({ rollW: 100 }, 400, 600), rollCut = stripCutOf('roll', roll.roll[0], roll.base);
+  const roll = oneSize({ rollW: 100 }, 400, 600), rollCut = stripCutOf('roll', roll.roll.find((p) => p.side), roll.base);
   const o = { kind: 'roll', rollW: 100, sheetW: 400, sheetH: 600, perSheet: 1, partArea: 2400, cut: rollCut };
   const per = jumboView(o);
-  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [60, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 100.0 % · wastage 0 cm²']);
+  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [100, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 72.0 % · wastage 2800 cm²']);
   assert.equal(jumboView({ ...o, rollLen: 120 }).count, 5);        // 3 of the 60 cm strip's, 2 of the 40 cm one's
   assert.equal(stripCutOf('sheet', { side: null, strips: [{}] }, base), null);
 });

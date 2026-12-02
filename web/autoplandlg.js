@@ -3,7 +3,7 @@
 // (with no jumbo, on this sheet). Part names come from files, so they go in as text, via h().
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
-import { countCombos } from './autoplan.js';
+import { countCombos, unequalLanes } from './autoplan.js';
 import { divisions, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
 import { polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
@@ -242,24 +242,41 @@ export function autoPlanInput(base, typed) {
 }
 
 const size = (v) => v.toFixed(1);
-const n = (v) => String(Math.round(v * 100) / 100);
+const round2 = (v) => Math.round(v * 100) / 100;
+const n = (v) => String(round2(v));
+const rollSheetsPerMetre = (s) => s.n * 100 / s.along;
+
+// Add the displayed lane rates so the total and gain agree with the breakdown.
+function rollRateShown(plan) {
+  const rate = plan.strips.reduce((sum, s) => sum + round2(rollSheetsPerMetre(s) * s.cols * s.rows), 0);
+  return Number.isFinite(rate) ? round2(rate) : round2(plan.perMetre);
+}
 
 /**
  * One plan as the table's cells. One print size cut into strips says it once, with the sheets per jumbo (roll: per metre) of each strip;
  * strips that differ give "60x40 x5 + 50x35 x4" and a line each for the grid. kind: 'sheet' | 'roll'.
  */
-export function planCells(kind, plan) {
-  const differ = stripsDiffer(plan), per = (s) => (kind === 'roll' ? s.n * 100 / s.along : s.sheets);
+export function planCells(kind, plan, bestEqual) {
+  const roll = kind === 'roll', differ = stripsDiffer(plan), per = roll ? rollSheetsPerMetre : (s) => s.sheets;
   const lines = (f) => (differ ? plan.strips : plan.strips.slice(0, 1)).map(f);
   const gap = (extra) => (extra.length ? ` + ${extra.map((e) => n(e.mm)).join(', ')}` : '');
-  const parts = [kind === 'roll' ? `${size(plan.perMetre)} per m` : `${plan.parts} per jumbo`];
+  const rate = roll ? rollRateShown(plan) : plan.parts;
+  const parts = [roll ? `${n(rate)} per m` : `${rate} per jumbo`];
+  const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`);
   if (!differ && plan.strips.length > 1) {
-    const each = plan.strips.map(per);
-    parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${kind === 'roll' ? ' per m' : ''}`);
+    const each = plan.strips.map((s) => round2(per(s)));
+    parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${roll ? ' per m' : ''}`);
+  }
+  if (roll && unequalLanes(plan)) {
+    printSizes.push(`Lanes ${plan.strips.map((s) => n(s.size)).join(' + ')} cm`);
+    if (bestEqual?.perMetre > 0 && plan.perMetre > bestEqual.perMetre + 1e-6) {
+      const gain = size((rate / rollRateShown(bestEqual) - 1) * 100);
+      if (+gain > 0 && Number.isFinite(+gain)) parts.push(`+${gain} %`);
+    }
   }
   return [
     [kind === 'roll' ? 'Roll' : 'Sheet'],
-    differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`),
+    printSizes,
     lines((s) => `${s.cols} × ${s.rows}`),
     lines((s) => `${n(s.gapX)}${gap(s.extraCols)} × ${n(s.gapY)}${gap(s.extraRows)}`),
     lines((s) => n(s.grip)),
@@ -491,6 +508,7 @@ export function openAutoPlan(cfg) {
     // strips that differ: a button each in the first cell, and the row itself applies nothing
     // shortcut: "on layout" is the row applied last, not read back from the layout (Undo or typed values leave the mark)
     let pinned = null;                                          // that row goes first, the rest keep their rank order
+    const bestEqual = last.roll.find((plan) => !unequalLanes(plan));
     const rows = ['sheet', 'roll'].flatMap((kind) => last[kind].map((plan, n) => {
       const differ = stripsDiffer(plan), each = differ && typed.multi, on = { kind, i: n }, here = last.on?.kind === kind && last.on.i === n;
       // a row of different sizes kept from an earlier run, the toggle now off: shown, applies nothing
@@ -501,7 +519,7 @@ export function openAutoPlan(cfg) {
         : btn(t, off ? { disabled: true } : undefined));
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
         : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
-        planCells(kind, plan).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+        planCells(kind, plan, bestEqual).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
       if (here) { tr.classList.add('on'); pinned = tr; }
       return tr;
     }));

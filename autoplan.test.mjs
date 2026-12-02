@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlan, countCombos, printSizeFits } from './web/autoplan.js';
+import { planCells } from './web/autoplandlg.js';
 import { needCm, sheetPlans, rollPlans } from './web/printsize.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -39,6 +40,26 @@ test('TODO 372 (376 Low): a size a hair over the Print size Max still fits: 65.0
 // TODO 374: one print size, cut both ways. 600 x 400 mm part, 1 up, no gaps: the print sheet is 60 x 40 cm
 const ONE = { partL: 600, partW: 400, upsAcross: r(1), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0) };
 
+test('TODO 386: a 123 cm roll prefers three 41 cm lanes; 82.5 + 40.5 gains 1.3% below the equal rows', () => {
+  const { roll } = autoPlan({ ...ONE, partL: 405, partW: 275, rollW: 123 });
+  assert.deepEqual(roll.map((p) => p.strips.map((s) => s.size)), [[undefined], [undefined], [82.5, 40.5]]);
+  const [equal, , unequal] = roll;
+  assert.deepEqual(equal.strips.map((s) => [s.n, s.w, s.h]), [[3, 41, 27.5]]);
+  close(equal.perMetre, 300 / 27.5);
+  close(unequal.perMetre, 300 / 40.5 + 100 / 27.5);
+  assert.deepEqual(planCells('roll', unequal, equal)[5], ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
+});
+
+test('TODO 386: an unequal multi cut keeps its own row when an equal cut has the same print size', () => {
+  const { roll } = autoPlan({ ...ONE, partL: 100, partW: 100, rollW: 50, multi: true });
+  assert.deepEqual(roll.map((p) => p.strips.map((s) => s.size)), [[undefined], [25, 25], [10, 40], [15, 35]]);
+  assert.equal(keyOf(roll[0]), keyOf(roll[2]));
+  assert.ok(roll[1].perMetre < roll[2].perMetre);
+  const cells = planCells('roll', roll[2], roll[0]);
+  assert.deepEqual(cells[1], ['10.0 × 10.0', 'Lanes 10 + 40 cm']);
+  assert.ok(!cells[5].some((line) => line.startsWith('+')));
+});
+
 test('TODO 374: 100 x 200 at 60 x 40 cuts into 60 and 40 cm strips of the same size, 5 + 3 = 8 sheets (plain: 6)', () => {
   const [p] = autoPlan({ ...ONE, jumboL: 100, jumboW: 200 }).sheet;
   assert.deepEqual([p.parts, p.sizes, p.side], [8, 1, 'L']);
@@ -47,7 +68,7 @@ test('TODO 374: 100 x 200 at 60 x 40 cuts into 60 and 40 cm strips of the same s
 });
 
 test('TODO 374: a roll of 100 at 40 x 60 slits into 40 and 60 cm, per metre', () => {
-  const [p] = autoPlan({ ...ONE, partL: 400, partW: 600, rollW: 100 }).roll;
+  const p = autoPlan({ ...ONE, partL: 400, partW: 600, rollW: 100 }).roll.find((p) => p.side);
   assert.deepEqual(p.strips.map((s) => [s.size, s.w, s.h, s.n, s.along]).sort((a, b) => a[0] - b[0]), [[40, 40, 60, 1, 60], [60, 40, 60, 1, 40]]);
   close(p.perMetre, 100 / 60 + 100 / 40);                                // plain: 2 across, 3.33 per metre
 });

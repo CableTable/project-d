@@ -12604,6 +12604,63 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 386: Auto plan ranks equal roll lanes first and Jumbo view draws each lane across one metre', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 405, 275, 0));
+    const file = 'roll-lanes.dxf', made = newLayout(file), id = 'roll386';
+    made.parts[id] = makePart(id, 'Roll lanes part', doc, 1);
+    Object.assign(made.s, { gridPart: id, rows: 1, cols: 1, fit: false, rollW: 123, sheetW: 450, sheetH: 300 });
+    await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, file); await t('ptab-step').click();
+
+    const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind=roll]');
+    await t('autoplan').click(); await dlg.waitFor();
+    for (const [key, value] of Object.entries({ upsAcross: '1', upsAlong: '1', gapX: '0', gapY: '0', grip: '0' })) {
+      await t(`ap-${key}-min`).fill(value); await t(`ap-${key}-max`).fill(value);
+    }
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done');
+    const lines = (row, col) => rows.nth(row).locator('td').nth(col).locator('div').allTextContents();
+    assert.equal(await rows.count(), 3);
+    assert.deepEqual(await lines(0, 1), ['41.0 × 27.5']);
+    assert.deepEqual(await lines(0, 5), ['10.91 per m']);
+    assert.deepEqual(await lines(1, 1), ['40.5 × 30.8']);
+    assert.deepEqual(await lines(2, 1), ['40.5 × 27.5', 'Lanes 82.5 + 40.5 cm']);
+    assert.deepEqual(await lines(2, 5), ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
+    const looks = async (what) => {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        await page.screenshot({ path: `${shotDir}/todo386-roll-${what}-${theme}.png` });
+      }
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    await looks('plans');
+
+    const mixed = rows.filter({ hasText: 'Lanes 82.5 + 40.5 cm' });
+    await mixed.getByRole('button', { name: 'Roll' }).click(); await dlg.waitFor({ state: 'detached' });
+    await t('jumbo-view-switch').check();
+    const view = page.locator('.jv-draw svg');
+    await becomes(() => t('jumbo-view-l').textContent(), '100 cm');
+    await becomes(() => view.locator('.jv-one').count(), 9);
+    const geometry = await view.evaluate((svg) => {
+      const num = (el, name) => Number(el.getAttribute(name));
+      const waste = svg.querySelector('.jv-waste'), k = num(waste, 'width') / 100;
+      const offset = (el, axis) => +((num(el, axis) - num(waste, axis)) / k).toFixed(2);
+      const span = (el, axis) => +(num(el, axis) / k).toFixed(2);
+      return {
+        lane2: [...svg.querySelectorAll('.jv-sheet')].filter((el) => offset(el, 'y') === 82.5).map((el) => offset(el, 'x')),
+        cuts: [...svg.querySelectorAll('.jv-cut')].map((el) => [offset(el, 'x'), offset(el, 'y'), span(el, 'width'), span(el, 'height')]),
+      };
+    });
+    assert.deepEqual(geometry, { lane2: [0, 27.5, 55], cuts: [[0, 0, 81, 82.5], [0, 82.5, 82.5, 40.5]] });
+    await looks('view');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    await becomes(() => view.locator('.jv-strip').count(), 0, 'one Undo takes the cut off the layout');
+    await becomes(() => sheetMm(page.locator('[data-key=sheetW]')), 450);
+    await closeTabs(/./);
+  });
+
   await step('TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan parts');

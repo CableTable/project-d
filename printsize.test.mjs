@@ -102,6 +102,17 @@ test('jumbo view: a typed roll length ranks both turns over that length', () => 
   assert.equal(jumboView({ ...o, sheetW: 200, sheetH: 250, rollLen: 20 }).count, 4);
 });
 
+test('TODO 386: roll lanes repeat over one metre and show width waste and the end of each lane', () => {
+  const cut = { kind: 'roll', side: 'W', rollW: 123.5, strips: [
+    { size: 82.5, w: 40.5, h: 27.5, turned: false, ups: 1, nW: 3 },
+    { size: 41, w: 40.5, h: 27.5, turned: true, ups: 1, nW: 1 },
+  ] };
+  const v = jumboView({ kind: 'roll', rollW: 123.5, sheetW: 405, sheetH: 275, perSheet: 1, partArea: 40.5 * 27.5, cut });
+  assert.deepEqual([v.L, v.count, v.cuts], [100, 9, [[0, 0, 81, 82.5], [0, 82.5, 82.5, 40.5]]]);
+  assert.deepEqual(v.at.filter((p) => p[2] === 1), [[0, 82.5, 1], [27.5, 82.5, 1], [55, 82.5, 1]]);
+  assert.equal(v.text[0], '11.05 sheets per m (7.41 + 3.64) · Part use 81.2 % · wastage 2326 cm²');
+});
+
 test('jumbo view page: one page after the print sheet page, on the chosen paper (A4 for a sheet-size print)', () => {
   const jumbo = jumboView({ kind: 'sheet', jumboL: 123, jumboW: 42, sheetW: 410, sheetH: 140, perSheet: 6, partArea: 60 });
   const fl = { items: [], layers: [], mats: [] }, src = { fl, factor: 1, sheetW: 410, sheetH: 140, name: 'x' };

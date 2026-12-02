@@ -167,6 +167,7 @@
   "TODO 364e1: Auto plan on a layout with a jumbo: live count, Run fills Sheet and Roll rows, warns above a million, Stop mid-run keeps the rows; not on a drawing tab": 4,
   "TODO 364e2: an Auto plan row clicked sets the layout in one undo step, a split row all its strips or one strip at a time; the typed ranges are saved with the layout": 4,
   "TODO 374: an Auto plan row cuts the jumbo into strips (8 = 5 + 3), the Jumbo view draws them, a tie stays plain; Multiple print sizes: Apply all strips puts each size on its own layout, one Undo per tab": 4,
+  "TODO 386: Auto plan ranks equal roll lanes first and Jumbo view draws each lane across one metre": 3,
   "TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part": 2,
   "TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets; one part with no jumbo says so": 7,
   "TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it": 7.4,
