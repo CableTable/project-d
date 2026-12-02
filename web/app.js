@@ -529,7 +529,7 @@ function numField(label, key, opts = {}) {
   ui[key] = input;
   input.id = 'nf-' + key;
   input.classList.add('nbox');
-  const box = numStepper(input, label, limits, { ...stepUndo, caption: h('label', { for: input.id }, caption) });       // not one <label> around it all: it would name the first button
+  const box = numStepper(input, label, limits, { ...stepUndo, chooseStep: !opts.int, caption: h('label', { for: input.id }, caption) });       // not one <label> around it all: it would name the first button
   stepBoxes.push(box);
   return box;
 }

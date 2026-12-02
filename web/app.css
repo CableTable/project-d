@@ -1339,6 +1339,9 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line
 .numstep > label { grid-column: 1 / -1; }
 .numstep > .btn, .rowcol > .btn { width: 28px; height: 34px; padding: 0; flex: none; justify-content: center; user-select: none; touch-action: manipulation; }
 .numstep > .fld.nbox { height: 34px; font-size: 14px; padding: 0 2px; text-align: center; }
+.numstep-menu { position: fixed; inset: auto; margin: 0; padding: 4px; width: 128px; color: var(--text); }
+.numstep-menu .mi { display: flex; justify-content: space-between; }
+.numstep-menu .fld { margin-top: 4px; }
 .rowcol { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-end; }
 /* a narrow panel (down to 220 px) puts the boxes under each other rather than squeeze the number away */
 .rowcol > .numstep, .size-strip .numstep { flex: 1 1 100px; }

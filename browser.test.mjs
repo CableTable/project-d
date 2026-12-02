@@ -13276,6 +13276,86 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 387: right-click a number box button to choose a step, remembered per field', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Step choices');
+    const part = newDoc(4);
+    addEntities(part, roundRect(0, 0, 100, 60, 0));
+    made.parts.grid = makePart('grid', 'Grid part', part, 1);
+    Object.assign(made.s, { sheetW: 400, sheetH: 300, gridPart: 'grid', rows: 2, cols: 3, fit: false, jumboL: 1000, jumboW: 700 });
+    const open = async () => {
+      await t('picker').setInputFiles({ name: 'step-choices.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, 'step-choices.dxf');
+      await t('ptab-step').click();
+    };
+    const width = page.locator('#nf-sheetW'), height = page.locator('#nf-sheetH');
+    const btn = (name) => page.locator('aside.panel').getByRole('button', { name, exact: true });
+    const plus = btn('Increase Width'), minus = btn('Decrease Width');
+    const menu = page.getByTestId('numstep-menu'), custom = menu.getByRole('spinbutton', { name: 'Custom step' });
+    const preset = (step) => menu.getByRole('button', { name: step, exact: true });
+    const rightClick = async (button) => {
+      await button.click({ button: 'right' });
+      await menu.waitFor({ timeout: 2000 });
+    };
+    const choose = async (step) => { await preset(step).click(); await menu.waitFor({ state: 'hidden' }); };
+    const typeStep = async (step) => { await custom.fill(step); await custom.press('Enter'); };
+    try {
+      await open();
+      await rightClick(plus);
+      assert.equal(await preset('1').getAttribute('aria-pressed'), 'true', 'the default is marked');
+      await choose('0.5');
+      assert.equal(await plus.getAttribute('title'), 'Increase W cm by 0.5 (Shift: × 10; hold to repeat; right-click: change step)');
+      await plus.click(); await becomes(() => width.inputValue(), '40.5');
+      await plus.click(); await becomes(() => width.inputValue(), '41');
+      await page.keyboard.press('Control+z'); await becomes(() => width.inputValue(), '40.5', 'one Undo takes back one press');
+      await height.press('ArrowUp'); await becomes(() => height.inputValue(), '31', 'the other field still steps by 1');
+      await page.reload(); await t('count').waitFor({ state: 'attached' });
+      await open();
+      await rightClick(minus);
+      assert.equal(await preset('0.5').getAttribute('aria-pressed'), 'true', 'the choice survives reload');
+      await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+      await width.press('ArrowUp'); await becomes(() => width.inputValue(), '40.5', 'the arrow uses the saved step');
+      await width.press('ArrowDown'); await becomes(() => width.inputValue(), '40', 'the down arrow uses it too');
+
+      await rightClick(plus);
+      await typeStep('0.25'); await menu.waitFor({ state: 'hidden' });
+      assert.match(await plus.getAttribute('title'), /by 0\.25 /);
+      await plus.click(); await becomes(() => width.inputValue(), '40.3', 'the sheet still rounds to a whole mm on release');
+      await rightClick(plus);
+      await typeStep('0'); assert.equal(await menu.isVisible(), true, 'zero leaves the menu open');
+      await page.locator('label[for=nf-sheetH]').click();
+      await menu.waitFor({ state: 'hidden' });
+      assert.match(await plus.getAttribute('title'), /by 0\.25 /, 'zero leaves the chosen step alone');
+      await rightClick(plus);
+      await choose('0.5');
+      await plus.click({ modifiers: ['Shift'] }); await becomes(() => width.inputValue(), '45.3', 'Shift adds ten steps');
+      await btn('Increase Rows').click({ button: 'right' });
+      assert.equal(await menu.isVisible(), false, 'whole-number fields have no step menu');
+
+      await t('autoplan').click();
+      const dlg = t('ap-dialog');
+      const ap = (name) => dlg.getByRole('button', { name, exact: true });
+      await ap('Increase Gap X, mm max').click({ button: 'right' });
+      assert.equal(await menu.isVisible(), false, 'the row Step box controls Min and Max');
+      await rightClick(ap('Increase Gap X, mm step'));
+      assert.equal(await preset('0.5').getAttribute('aria-pressed'), 'true', 'a half-step rule is the default');
+      await choose('0.1');
+      await ap('Increase Gap X, mm step').click();
+      await becomes(() => t('ap-gapX-step').inputValue(), '1.1');
+      await rightClick(ap('Increase Print size L, cm max'));
+      assert.equal(await preset('0.5').getAttribute('aria-pressed'), 'true', 'Print size has no row Step box');
+      await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+      assert.equal(await dlg.isVisible(), true, 'Escape closes just the step menu');
+      await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    } finally {
+      await page.evaluate(() => {
+        localStorage.removeItem('numstep:nf-sheetW');
+        localStorage.removeItem('numstep:ap-gapX-step');
+      });
+      await page.reload(); await t('count').waitFor({ state: 'attached' });
+    }
+  });
+
   await step('placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark', async () => {
     await freshLayoutWithPlate();
     await partTab(); await t('px').fill('200'); await t('px').press('Enter'); await partTab(); await t('py').fill('300'); await t('py').press('Enter');

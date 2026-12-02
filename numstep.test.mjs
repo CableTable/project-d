@@ -1,7 +1,7 @@
 // web/numstep.js and the Auto plan dialog's step rule (TODO 371): the value one - / + press leads to, never past a limit.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepValue } from './web/numstep.js';
+import { parseStep, stepValue } from './web/numstep.js';
 import { autoPlanRule, autoPlanInput, autoPlanDefaults } from './web/autoplandlg.js';
 
 test('TODO 371: a press steps by 1 or the given step, and stops at the cap and the floor', () => {
@@ -37,4 +37,11 @@ test('TODO 371: the Auto plan boxes: Min / Max by the row Step, Step boxes by 0.
   const base = { partL: 100, partW: 60, partArea: 60, jumboL: 123, jumboW: 42, rollW: 0 }, typed = { ...autoPlanDefaults({ gapX: 0, gapY: 0, grip: 0 }), split: true, stripStep: '1' };
   typed.gapX = { min: '0', max: '0', step: '0.5' };
   assert.ok(autoPlanInput(base, typed).total > 0);
+});
+
+test('TODO 387: a step choice must be finite and positive, without a cap', () => {
+  for (const [typed, step] of [['1', 1], ['0.5', 0.5], ['0.1', 0.1], [' 0.25 ', 0.25], ['1e300', 1e300]]) {
+    assert.equal(parseStep(typed), step);
+  }
+  for (const bad of [null, '', ' ', '0', '-0.5', 'text', 'Infinity', '1e999']) assert.equal(parseStep(bad), undefined);
 });

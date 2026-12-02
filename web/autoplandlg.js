@@ -294,15 +294,16 @@ export function openAutoPlan(cfg) {
   const save = () => cfg.onTyped({ ...typed, ...(kept && { run: kept }), ...(keptMany && { many: keptMany }) });
 
   const boxes = [];       // greyed again when the fields lock and unlock around a run
-  const field = (testid, label, get, set, rule) => {
+  const field = (testid, label, get, set, rule, chooseStep = true) => {
     const input = h('input', { class: 'fld nbox', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
     input.addEventListener('input', () => { set(input.value); count(); save(); });
-    const box = numStepper(input, label, rule);
+    const box = numStepper(input, label, rule, { chooseStep });
     boxes.push(box);
     return box;
   };
   const rangeRow = ([key, label], parts = ['min', 'max', 'step']) => [h('span', null, label),
-    ...parts.map((end) => field(`${key}-${end}`, `${label} ${end}`, () => typed[key][end], (v) => { typed[key][end] = v; }, () => autoPlanRule(key, end, typed[key].step))),
+    ...parts.map((end) => field(`${key}-${end}`, `${label} ${end}`, () => typed[key][end], (v) => { typed[key][end] = v; },
+      () => autoPlanRule(key, end, typed[key].step), end === 'step' || key.startsWith('print'))),
     ...(parts.length < 3 ? [h('span')] : [])];
   const upsRows = RANGES.slice(0, 2).flatMap((r) => rangeRow(r)), upsAllRow = rangeRow(['upsAll', 'Ups (all parts)'], ['min', 'max']);
   const heads = [h('span'), h('span', { class: 'lbl' }, 'Min'), h('span', { class: 'lbl' }, 'Max'), h('span', { class: 'lbl' }, 'Step')];
@@ -656,7 +657,7 @@ export function openAutoPlan(cfg) {
   /** Closed with no row applied: Close / Skip, ×, Escape. */
   function dismiss() { close(); cfg.onSkip?.(); }
   const onKey = (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || dlg.querySelector('.numstep-menu:popover-open')) return;
     e.preventDefault(); e.stopPropagation();
     if (document.activeElement === search && search.value) { search.value = ''; filterParts(); } else dismiss();   // Esc in a filled search box only clears it
   };
