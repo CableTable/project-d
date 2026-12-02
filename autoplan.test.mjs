@@ -27,12 +27,13 @@ test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42
   close(roll[0].unusedPct, 0);
 });
 
-test('TODO 372 (376 Low): a size a hair over the machine max still fits: 65.0004 x 40 on a 195.01 x 40 jumbo, max 65 x 40', () => {
+test('TODO 372 (376 Low): a size a hair over the Print size Max still fits: 65.0004 x 40 on a 195.01 x 40 jumbo, max 65 x 40', () => {
+  const max = (L, W) => ({ printL: { min: 0, max: L }, printW: { min: 0, max: W } });
   const o = { partL: 307.502, partW: 120, upsAcross: r(2), upsAlong: r(3), gapX: r(5), gapY: r(5), grip: r(15), jumboL: 195.01, jumboW: 40, rollW: 0 };
   const sizes = (more) => autoPlan({ ...o, ...more }).sheet.map((p) => [p.strips[0].w, p.strips[0].h]);
   assert.deepEqual(sizes({}), [[65.0004, 40]]);
-  assert.deepEqual(sizes({ machineL: 65, machineW: 40 }), [[65.0004, 40]]);
-  assert.deepEqual(sizes({ machineL: 64.99, machineW: 40 }), []);
+  assert.deepEqual(sizes(max(65, 40)), [[65.0004, 40]]);
+  assert.deepEqual(sizes(max(64.99, 40)), []);
 });
 
 // TODO 374: one print size, cut both ways. 600 x 400 mm part, 1 up, no gaps: the print sheet is 60 x 40 cm
@@ -173,8 +174,8 @@ test('a strip too narrow for one print sheet of one part is not a choice', () =>
   assert.equal(countCombos({ ...input, grip: r(60) }), countCombos({ ...input, multi: false }));
 });
 
-test('machine max drops a print size only when neither turn fits', () => {
-  const sheet = (machineL, machineW) => autoPlan({ ...EXCEL, machineL, machineW }).sheet.length;   // 61.5 x 42
+test('Print size Max drops a print size only when neither turn fits', () => {
+  const sheet = (L, W) => autoPlan({ ...EXCEL, printL: { min: 0, max: L }, printW: { min: 0, max: W } }).sheet.length;   // 61.5 x 42
   assert.deepEqual([sheet(61.5, 42), sheet(42, 61.5), sheet(61, 61), sheet(100, 41)], [1, 1, 0, 0]);
 });
 
@@ -192,7 +193,6 @@ test('bad input is a RangeError with a plain message', () => {
   bad({ upsAlong: r(1, Infinity) }, 'Ups along: give min, max and step');
   bad({ partL: 0 }, 'The part needs a length and a width');
   bad({ jumboL: 0, rollW: 0 }, 'Give a jumbo sheet or a roll width');
-  bad({ machineL: 50 }, 'Machine max needs both a length and a width');
   bad({ multi: true, strips: 0 }, 'Strips per side: a whole number from 1');
   for (const stripStep of [0, -5, NaN]) bad({ multi: true, stripStep }, 'Strip step: a number above 0');
 });

@@ -32,7 +32,7 @@ test('TODO 371: the Auto plan boxes: Min / Max by the row Step, Step boxes by 0.
   }
   assert.deepEqual(autoPlanRule('stripStep'), { step: 0.5, lo: 1 });
   assert.deepEqual(autoPlanRule('strips'), { lo: 2, hi: 4 });
-  assert.deepEqual(autoPlanRule('machineL'), {});
+  assert.deepEqual(autoPlanRule('printL', 'max'), { step: 0.5, lo: 0 });
   // what the lowest values - can reach are still accepted by the search
   const base = { partL: 100, partW: 60, partArea: 60, jumboL: 123, jumboW: 42, rollW: 0 }, typed = { ...autoPlanDefaults({ gapX: 0, gapY: 0, grip: 0 }), split: true, stripStep: '1' };
   typed.gapX = { min: '0', max: '0', step: '0.5' };

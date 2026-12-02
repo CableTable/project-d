@@ -23,7 +23,7 @@ export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   const print = () => ({ min: '0', max: '' });
   return { mode: 'fill', maxSets: '', turns: 'all', turnStep: '90', upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
-    printL: print(), printW: print(), machineL: '', machineW: '', multi: false, strips: '2', stripStep: '5' };
+    printL: print(), printW: print(), multi: false, strips: '2', stripStep: '5' };
 }
 
 /** The - / + rule of a dialog box (TODO 371): Min / Max go by their row's Step, a Step box by 0.5 (Ups: whole, as the search wants), the rest by 1. part: min | max | step, none for the single boxes. */
@@ -35,7 +35,7 @@ export function autoPlanRule(key, part, rowStep) {
   if (part) return { step: Number(rowStep) > 0 ? Number(rowStep) : 1, lo: key.startsWith('ups') ? 1 : 0 };
   if (key === 'stripStep') return { step: 0.5, lo: 1 };
   if (key === 'strips') return { lo: 2, hi: 4 };
-  return {};       // Machine max: 1 cm, down to 0 = none
+  return {};
 }
 
 /** The fields a layout file holds, over the defaults: only the ones we know, of the right type (the file is not trusted). */
@@ -148,10 +148,9 @@ const limit = (text, message) => {
   return v;
 };
 
-/** Machine max and the print size ranges, cm. */
+/** The print size ranges, cm (Max is the machine limit). */
 function sizeLimits(typed) {
   const input = {};
-  for (const key of ['machineL', 'machineW']) input[key] = limit(typed[key], 'Machine max: a size in cm, or leave both empty');
   for (const [key, name] of PRINT) {
     const [min, max] = ['min', 'max'].map((k) => limit(typed[key][k], `${name}: a size in cm, or leave it empty`));
     if (max > 0 && min > max) bad(`${name}: min is more than max`);
@@ -189,12 +188,10 @@ function packInput(typed) {
 
 /** The typed fields → autoplanmany.js's input, less the parts. jumbo: { jumboL, jumboW, rollW } (cm). */
 export function manyInput(jumbo, typed) {
-  const input = { ...jumbo, ...sizeLimits(typed), grip: minOf(typed, 'grip', 'Grippers'), ...packInput(typed) };
-  if ((input.machineL > 0) !== (input.machineW > 0)) bad('Machine max needs both a length and a width');
-  return input;
+  return { ...jumbo, ...sizeLimits(typed), grip: minOf(typed, 'grip', 'Grippers'), ...packInput(typed) };
 }
 
-/** The same for "This sheet" (no jumbo): its own grippers; print size ranges, Machine max and the Grippers box are not used. sheet: as sheetBase takes it. */
+/** The same for "This sheet" (no jumbo): its own grippers; print size ranges and the Grippers box are not used. sheet: as sheetBase takes it. */
 export const thisSheetInput = (sheet, typed) => ({ sheet: { w: sheet.w / 10, h: sheet.h / 10, area: sheet.area, fixed: sheet.fixed }, ...packInput(typed) });
 
 /** The layout settings a many-part row sets (layoutdoc.js keys, mm): its print sheet, grippers and gap. null for "This sheet": the sheet stays. */
@@ -363,8 +360,6 @@ export function openAutoPlan(cfg) {
   const right = h('div', { class: 'pd-right' }, partText,
     h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
     ranges,
-    h('span', { class: 'lbl' }, 'Machine max print size, cm (empty = none)'),
-    h('div', { class: 'grid2' }, named('L', one('machineL', 'Machine max L, cm')), named('W', one('machineW', 'Machine max W, cm'))),
     h('label', { class: 'row swrow' }, h('span', null, 'Multiple print sizes'), multi),
     more, countText, warn, stale, none, table);
 

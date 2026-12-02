@@ -1,5 +1,5 @@
 // autoplan.js — pure: the Auto plan search (no DOM) — autoplan.test.mjs; TODO 364d.
-// Part, gaps, grippers and extra gaps in mm; jumbo, roll, machine max, print sheet and stripStep (split's cut points) in cm; areas in cm².
+// Part, gaps, grippers and extra gaps in mm; jumbo, roll, print sheet and stripStep (split's cut points) in cm; areas in cm².
 // printsize.js is the only size maths.
 import { needCm, sheetPlans, rollPlans, roundUpHalf } from './printsize.js';
 
@@ -64,7 +64,7 @@ function bothWays(L, W, w, h) {
 
 /** The checked search: the ranges, the pieces to fill (the whole jumbo and, with multi on, each strip width), the cuts and the count. */
 function setup(input) {
-  const { partL, partW, jumboL, jumboW, rollW, machineL, machineW, multi = false, strips = 2, stripStep = 5 } = input;
+  const { partL, partW, jumboL, jumboW, rollW, multi = false, strips = 2, stripStep = 5 } = input;
   if (!(partL > 0 && partW > 0 && Number.isFinite(partL + partW))) bad('The part needs a length and a width');
   const ranges = Object.entries(RANGES).map(([key, name]) => {
     const r = input[key] || (key.startsWith('extra') ? { min: 0, max: 0, step: 1 } : null);
@@ -78,7 +78,6 @@ function setup(input) {
   });
   if (multi && !(Number.isInteger(strips) && strips >= 1)) bad('Strips per side: a whole number from 1');
   if (multi && !(stripStep > 0)) bad('Strip step: a number above 0');
-  if ((machineL > 0) !== (machineW > 0)) bad('Machine max needs both a length and a width');
   const sheet = jumboL > 0 && jumboW > 0, roll = rollW > 0;
   if (!sheet && !roll) bad('Give a jumbo sheet or a roll width');
   const most = multi ? strips : 1;
@@ -132,7 +131,7 @@ function best(map, count) {
 }
 const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');   // either turn
 
-/** A print sheet w × h cm inside the print size L and W ranges, either turn (as Machine max). L, W: { min, max } in cm; 0 or none = no limit. */
+/** A print sheet w × h cm inside the print size L and W ranges, either turn (Max is the machine limit). L, W: { min, max } in cm; 0 or none = no limit. */
 export function printSizeFits(w, h, L, W) {
   const within = (v, r) => !r || (v >= (r.min || 0) - TOL && (!(r.max > 0) || v <= r.max + TOL));
   return (within(w, L) && within(h, W)) || (within(h, L) && within(w, W));
@@ -141,7 +140,7 @@ export function printSizeFits(w, h, L, W) {
 /**
  * The top 10 plans for the jumbo sheet and for the roll: { sheet, roll }.
  * input: partL, partW (mm); upsAcross, upsAlong, gapX, gapY, grip (all four sides), extraX, extraY (optional) each { min, max, step };
- * jumboL + jumboW and / or rollW (cm); machineL + machineW (cm, optional); partArea (cm², optional);
+ * jumboL + jumboW and / or rollW (cm); partArea (cm², optional);
  * printL, printW (optional, printSizeFits) and maxUps (optional, ups on one print sheet) only drop plans, countCombos ignores them.
  * Every print size is also tried cut both ways (bothWays), kept only with more sheets than the plain cut. multi: strips may also hold
  * different print sizes, strips (per side, default 2), stripStep (cm between the places a side may be cut, default 5, above 0).
@@ -154,9 +153,8 @@ export function printSizeFits(w, h, L, W) {
  */
 export function autoPlan(input, { stop, progress } = {}) {
   const { ranges, pieces, cuts, combos, total, most } = setup(input);
-  const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, machineL, machineW, printL, printW, maxUps = Infinity } = input;
-  const inside = (w, h) => w <= machineL + TOL && h <= machineW + TOL;
-  const fits = (p) => (!(machineL > 0) || inside(p.w, p.h) || inside(p.h, p.w)) && printSizeFits(p.w, p.h, printL, printW);
+  const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, printL, printW, maxUps = Infinity } = input;
+  const fits = (p) => printSizeFits(p.w, p.h, printL, printW);
 
   const lists = { sheet: new Map(), roll: new Map() };
   const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list

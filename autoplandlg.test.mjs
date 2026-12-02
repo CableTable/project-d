@@ -14,21 +14,23 @@ const BASE = { partL: 215, partW: 24.76, partArea: 53.2, jumboL: 123, jumboW: 42
 const typed = (over = {}) => ({ ...autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), ...over });
 const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
 
-test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no machine max, multiple print sizes off, strip step 5', () => {
+test('defaults: ups 1-10, the layout gaps and grippers, no extra gap, no print size limit, multiple print sizes off, strip step 5', () => {
   const t = typed();
   assert.deepEqual([t.upsAcross, t.upsAlong, t.gapX, t.grip, t.extraY], [r(1, 10), r(1, 10), r(8), r(15), r(0)]);
-  assert.deepEqual([t.machineL, t.machineW, t.multi, t.strips, t.stripStep], ['', '', false, '2', '5']);
+  assert.deepEqual([t.printL, t.printW, t.multi, t.strips, t.stripStep], [{ min: '0', max: '' }, { min: '0', max: '' }, false, '2', '5']);
+  assert.equal('machineL' in t || 'machineW' in t, false);
   const { input, total } = autoPlanInput(BASE, t);
   assert.equal(total, 200);                                      // 100 combinations on the sheet and on the roll
-  assert.deepEqual([input.machineL, input.machineW, input.gapX], [0, 0, { min: 8, max: 8, step: 1 }]);
+  assert.deepEqual([input.printL, input.printW, input.gapX], [{ min: 0, max: 0 }, { min: 0, max: 0 }, { min: 8, max: 8, step: 1 }]);
+  assert.equal('machineL' in input || 'machineW' in input, false);
 });
 
 test('an empty or refused field gives the reason', () => {
   const bad = (over, message) => assert.throws(() => autoPlanInput(BASE, typed(over)), { name: 'RangeError', message });
   bad({ gapX: { min: '', max: '8', step: '1' } }, 'Gap X: give min, max and step');
   bad({ upsAcross: r(3, 2) }, 'Ups across: min is more than max');
-  bad({ machineL: 'abc', machineW: '40' }, 'Machine max: a size in cm, or leave both empty');
-  bad({ machineL: '50' }, 'Machine max needs both a length and a width');
+  bad({ printL: { min: '0', max: 'abc' } }, 'Print size L: a size in cm, or leave it empty');
+  bad({ printW: { min: '5', max: '4' } }, 'Print size W: min is more than max');
   bad({ multi: true, strips: '5' }, 'Strips per side: 2, 3 or 4');
   bad({ multi: true, stripStep: '0.5' }, 'Strip step: 1 cm or more');
 });
@@ -191,13 +193,25 @@ test('TODO 373a: print size ranges and Max sets go to the search; blank = no lim
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {
   const d = autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 });
   assert.deepEqual(autoPlanTyped(d, undefined), d);
-  const got = autoPlanTyped(d, { multi: true, split: true, strips: 3, machineL: '90', upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
-  assert.deepEqual(got, { ...d, multi: true, machineL: '90', upsAcross: { ...d.upsAcross, min: '2' } });
+  const got = autoPlanTyped(d, { multi: true, split: true, strips: 3, printL: { min: '0', max: '90' }, upsAcross: { min: '2', max: null }, gapX: 'x', odd: '1' });
+  assert.deepEqual(got, { ...d, multi: true, printL: { min: '0', max: '90' }, upsAcross: { ...d.upsAcross, min: '2' } });
+});
+
+test('TODO 378: a layout file saved with Machine max (machineL / machineW) opens without them and the dialog still reads its fields', () => {
+  const lay = newLayout('L');
+  lay.autoPlan = { ...typed({ multi: true }), machineL: '65', machineW: '40' };
+  const saved = layoutFromRaw(readDxf(writeDxf(layoutRaw(lay))), 'L').autoPlan;
+  assert.deepEqual([saved.machineL, saved.machineW], ['65', '40']);          // the file still holds them
+  const got = autoPlanTyped(autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }), saved);
+  assert.equal('machineL' in got || 'machineW' in got, false);
+  assert.equal(got.multi, true);
+  const { input } = autoPlanInput(BASE, got);
+  assert.equal('machineL' in input || 'machineW' in input, false);
 });
 
 test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {
   const jumbo = { jumboL: 123, jumboW: 42, rollW: 74 }, input = (over) => manyInput(jumbo, typed({ gapX: r(3, 9), gapY: r(5), ...over }));
-  assert.deepEqual(input(), { ...jumbo, machineL: 0, machineW: 0, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
+  assert.deepEqual(input(), { ...jumbo, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
     mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
   const sets = input({ mode: 'sets', maxSets: '2', turns: 'free', upsAll: { min: '3', max: '12' } });
   assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'free', 3, 12]);
@@ -209,7 +223,6 @@ test('TODO 373b: the typed fields for several parts: the tightest gap and grippe
   const bad = (over, message) => assert.throws(() => input(over), { name: 'RangeError', message });
   bad({ upsAll: { min: '5', max: '4' } }, 'Ups (all parts): min is more than max');
   bad({ grip: r(-1) }, 'Grippers: give a min of 0 or more');
-  bad({ machineL: '50' }, 'Machine max needs both a length and a width');
   for (const turnStep of ['0', '181', '1.5', '']) bad({ turnStep }, 'Angle step: a whole number of degrees from 1 to 180');
   const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, waste: 13.46 };
   assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
@@ -220,8 +233,8 @@ test('TODO 373b: the typed fields for several parts: the tightest gap and grippe
 const SQUARE = [[0, 0], [10, 0], [10, 10], [0, 10]];
 const SHEET = { w: 1000, h: 700, area: { x: 10, y: 20, w: 980, h: 660 }, fixed: [SQUARE] };
 
-test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges, Machine max and Grippers are not read', () => {
-  const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, machineL: 'x', grip: r(-1) }));
+test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges and Grippers are not read', () => {
+  const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, grip: r(-1) }));
   assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed }, gap: 6, mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
 });
 

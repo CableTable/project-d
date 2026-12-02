@@ -13079,9 +13079,9 @@ try {
     await t('ap-gapX-max').press('ArrowDown'); assert.equal(await typed('gapX-max'), '16');
     assert.equal(await ap('Decrease Ups across min').isDisabled(), true);
     for (const name of ['Ups across', 'Ups along']) assert.equal(await ap(`Decrease ${name} step`).isDisabled(), true, 'whole Ups: no step below 1');
-    await ap('Increase Machine max L, cm').click(); assert.equal(await typed('machineL'), '1');
-    await ap('Decrease Machine max L, cm').click(); assert.equal(await typed('machineL'), '0');
-    assert.equal(await ap('Decrease Machine max L, cm').isDisabled(), true);
+    await ap('Increase Print size L, cm max').click(); assert.equal(await typed('printL-max'), '0.5');
+    await ap('Decrease Print size L, cm max').click(); assert.equal(await typed('printL-max'), '0');
+    assert.equal(await ap('Decrease Print size L, cm max').isDisabled(), true);
     await t('ap-multi').check();
     await t('ap-more').locator('summary').click();
     await ap('Increase Strips per side').click({ modifiers: ['Shift'] }); assert.equal(await typed('strips'), '4');
