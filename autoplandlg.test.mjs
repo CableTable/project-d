@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts, partMatches, partsHeading } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { jumboView } from './web/printsize.js';
@@ -268,4 +268,15 @@ test('TODO 373c: another part set or size is not the same parts; This sheet is s
   assert.equal(moved([SQUARE, SQUARE]), true);
   assert.equal(moved([]), true);
   assert.equal(autoPlanStale(run, sheetBase({ ...SHEET, area: { ...SHEET.area, w: 900 } })), true);
+});
+
+test('TODO 379: the Parts search is trimmed, any case, contains; the heading counts ticked parts it hides', () => {
+  const parts = [{ id: 'a', name: 'Bracket 12' }, { id: 'b', name: 'Flange' }, { id: 'c', name: 'bracket 7' }];
+  assert.deepEqual(['bracket', '  BRACKET ', '12', '', '   ', 'x'].map((t) => partMatches('Bracket 12', t)), [true, true, true, true, true, false]);
+  assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), ''), 'Parts');
+  assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), 'bracket'), 'Parts (1 ticked hidden)');
+  assert.equal(partsHeading(parts, new Set(['b']), ' bracket '), 'Parts (1 ticked hidden)');
+  assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), 'zzz'), 'Parts (3 ticked hidden)');
+  assert.equal(partsHeading(parts, new Set(['a', 'c']), 'bracket'), 'Parts');          // hidden but unticked: plain
+  assert.equal(partsHeading(parts, new Set(), 'zzz'), 'Parts');
 });

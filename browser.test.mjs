@@ -12910,6 +12910,65 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 379: Auto plan parts search hides rows and keeps ticks', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan search');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Other C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    await t('picker').setInputFiles({ name: 'plan-search.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-search.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), search = t('ap-search'), head = t('ap-parts-head');
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const shown = () => t('ap-list').locator('.nrow:visible .nnm').allTextContents();
+    const open = async () => { await t('nest').click(); await dlg.waitFor(); };
+    await open();
+    await becomes(() => search.getAttribute('placeholder'), 'Search by name');
+    await becomes(() => head.textContent(), 'Parts');
+    await becomes(shown, ['Plan A', 'Plan B', 'Other C']);
+    await search.fill('  PLAN ');                                // trimmed, any case
+    await becomes(shown, ['Plan A', 'Plan B']);
+    await becomes(() => head.textContent(), 'Parts', 'the hidden part is not ticked');
+    await tick('Plan B').check();
+    await becomes(() => t('ap-part').textContent(), '2 parts ticked');
+    await search.fill('other');
+    await becomes(shown, ['Other C']);
+    await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
+    await tick('Other C').check();
+    await becomes(() => t('ap-part').textContent(), '3 parts ticked', 'the hidden ticks still count');
+    await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
+    await tick('Other C').uncheck();
+    await becomes(() => t('ap-part').textContent(), '2 parts ticked');
+    await search.fill('zzz');
+    await becomes(shown, []);
+    await becomes(() => t('ap-nomatch').textContent(), 'No part matches "zzz"');
+    await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
+    for (const [shot, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${shotDir}/todo379-search-${shot}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await search.focus();
+    await page.keyboard.press('Escape');                         // the first Esc clears the box, the dialog stays
+    await becomes(() => search.inputValue(), '');
+    await becomes(shown, ['Plan A', 'Plan B', 'Other C']);
+    await becomes(() => t('ap-nomatch').isVisible(), false);
+    await becomes(() => head.textContent(), 'Parts');
+    assert.equal(await dlg.isVisible(), true, 'the dialog is still open');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await open();
+    await becomes(() => search.inputValue(), '', 'the text is not kept');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
   await step('TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));

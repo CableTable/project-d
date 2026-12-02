@@ -79,6 +79,15 @@ export function autoPlanManyRun(saved) {
     ...(Number.isInteger(on) && { on }), latest: saved.latest === true };
 }
 
+/** The Parts list search (TODO 379), as the Parts library's: the text trimmed, any case, contained in the name. */
+export const partMatches = (name, text) => name.toLowerCase().includes(text.trim().toLowerCase());
+
+/** The Parts heading: "Parts (2 ticked hidden)" when the search hides ticked parts (they still count in the plan), else "Parts". */
+export function partsHeading(parts, ticked, text) {
+  const hidden = parts.filter((p) => ticked.has(p.id) && !partMatches(p.name, text)).length;
+  return hidden ? `Parts (${hidden} ticked hidden)` : 'Parts';
+}
+
 /** The ticked parts are the ones that run searched, at the same size. */
 export const sameParts = (saved, chosen) => saved.length === chosen.length
   && chosen.every((p) => saved.some((q) => q.id === p.id && Math.abs(q.w - p.w) <= 0.01 && Math.abs(q.h - p.h) <= 0.01));
@@ -340,8 +349,22 @@ export function openAutoPlan(cfg) {
     return h('label', { class: 'nrow', 'data-testid': `ap-row-${i}` }, box, h('span', { class: 'nth' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
       h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`));
   });
+  const partsHead = h('span', { class: 'lbl', 'data-testid': 'ap-parts-head' }, 'Parts');
+  const search = h('input', { class: 'fld', type: 'text', placeholder: 'Search by name', 'aria-label': 'Search parts by name', 'data-testid': 'ap-search', autocomplete: 'off' });
+  const noMatch = h('span', { class: 'lbl', 'data-testid': 'ap-nomatch', hidden: true });
+  // rows that do not match hide, their ticks stay; the heading says how many ticked ones are hidden
+  const filterParts = () => {
+    const text = search.value;
+    cfg.parts.forEach((p, i) => { list[i].hidden = !partMatches(p.name, text); });
+    const none = !!text.trim() && list.every((row) => row.hidden);
+    noMatch.hidden = !none;
+    noMatch.textContent = none ? `No part matches "${text.trim()}"` : '';
+    partsHead.textContent = partsHeading(cfg.parts, ticked, text);
+  };
+  search.addEventListener('input', filterParts);
   const left = h('div', { class: 'pd-left' },
-    h('span', { class: 'lbl' }, 'Parts'),
+    partsHead,
+    list.length ? search : null, list.length ? noMatch : null,
     list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
     h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
     h('span', { class: 'lbl' }, 'Turns'), turns, turnStep);
@@ -414,6 +437,7 @@ export function openAutoPlan(cfg) {
   /** The ticks changed (or the dialog opened): one part searches and shows the layout's last run; several show its other rows. */
   function pick() {
     chosen = cfg.parts.filter((p) => ticked.has(p.id));
+    filterParts();
     const many = chosen.length > 1;
     part = chosen.length === 1 ? chosen[0] : null;
     base = part && { partL: part.w, partW: part.h, partArea: part.area(), jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW };
@@ -631,10 +655,14 @@ export function openAutoPlan(cfg) {
   }
   /** Closed with no row applied: Close / Skip, ×, Escape. */
   function dismiss() { close(); cfg.onSkip?.(); }
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); } };
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault(); e.stopPropagation();
+    if (document.activeElement === search && search.value) { search.value = ''; filterParts(); } else dismiss();   // Esc in a filled search box only clears it
+  };
 
   document.addEventListener('keydown', onKey, true);
   document.body.append(back);
   pick();
-  dlg.querySelector('.pd-body input')?.focus();
+  dlg.querySelector('.pd-body input:not([data-testid="ap-search"])')?.focus();      // as before the search box: the first tick
 }
