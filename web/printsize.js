@@ -133,8 +133,9 @@ function stripView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSh
   if (!count && (!roll || given)) return null;
   const ups = (i) => (same(cut.strips[i]) ? perSheet : cut.strips[i].ups);
   const perMetre = roll && !given, sum = (list) => list.reduce((a, v) => a + v, 0), two = (v) => Math.round(v * 100) / 100;
-  const use = sum(counts.map((n, i) => n * ups(i))) * partArea / (L * W);
-  const waste = L * W - sum(counts.map((n, i) => n * foot[i][0] * foot[i][1]));
+  const per = perMetre ? rates : counts;       // per metre the roll goes on: the end leftover is not waste
+  const use = sum(per.map((n, i) => n * ups(i))) * partArea / (L * W);
+  const waste = L * W - sum(per.map((n, i) => n * foot[i][0] * foot[i][1]));
   const total = perMetre ? `${two(sum(rates.map(two)))} sheets per m (${rates.map(two).join(' + ')})` : `${count} sheets (${counts.join(' + ')})`;
   const text = [`${total} · Part use ${(use * 100).toFixed(1)} % · wastage ${Math.round(Math.max(0, waste))} cm²`];
   if (perMetre) text.push('Type a roll length for the whole roll');

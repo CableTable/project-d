@@ -106,7 +106,7 @@ test('TODO 374: the strip cut kept in the layout is saved, reopened and drawn on
   const roll = oneSize({ rollW: 100 }, 400, 600), rollCut = stripCutOf('roll', roll.roll.find((p) => p.side), roll.base);
   const o = { kind: 'roll', rollW: 100, sheetW: 400, sheetH: 600, perSheet: 1, partArea: 2400, cut: rollCut };
   const per = jumboView(o);
-  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [100, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 72.0 % · wastage 2800 cm²']);
+  assert.deepEqual([per.L, per.strips.map((x) => x[3]), per.text[0]], [100, [60, 40], '4.17 sheets per m (2.5 + 1.67) · Part use 100.0 % · wastage 0 cm²']);
   assert.equal(jumboView({ ...o, rollLen: 120 }).count, 5);        // 3 of the 60 cm strip's, 2 of the 40 cm one's
   assert.equal(stripCutOf('sheet', { side: null, strips: [{}] }, base), null);
 });
