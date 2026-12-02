@@ -514,6 +514,13 @@ export function usesOf(list) {
   return n;
 }
 
+/** The part the Ups and the Sizes box count and its copies placed (`placed`: placedAll), whatever grid or move they came from: { part, n }, or null with no part. Its grid part; none (a move loosened it): the part with most copies, lowest id on a tie. Layout objects are not parts. */
+export function upsOf(lay, placed) {
+  const uses = usesOf(placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj));
+  const id = lay.s.gridPart && lay.parts[lay.s.gridPart] ? lay.s.gridPart : Object.keys(uses).sort((a, b) => uses[b] - uses[a] || (a < b ? -1 : 1))[0];
+  return id ? { part: lay.parts[id], n: uses[id] || 0 } : null;
+}
+
 /** The status bar's text for a layout: its placed parts (not its drawn objects) and how many have any of their outline outside the sheet (`p.off`, stored by the caller). */
 export function partCountText(lay, placed) {
   const mine = placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj);

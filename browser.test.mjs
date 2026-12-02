@@ -11668,6 +11668,37 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 384: Print data Ups, Part L x W and the Sizes panel count the copies on the sheet: applied, and after one is moved', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Ups count'), small = newDoc(4);
+    addEntities(small, roundRect(0, 0, 100, 60, 0));
+    made.parts.grid = makePart('grid', 'Grid part', small, 1);
+    Object.assign(made.s, { sheetW: 300, sheetH: 100, gridPart: 'grid', rows: 1, cols: 2, fit: false, gripTop: 0, gripBottom: 0, gripLeft: 0, gripRight: 0, jumboL: 123, jumboW: 42 });
+    await t('picker').setInputFiles({ name: 'ups-count.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(bakedFile(made)))) });   // 1 x 2 applied: no live grid
+    await waitTab(page, 'ups-count.dxf');
+    await page.locator('[data-tool=select]').click(); await page.keyboard.press('Escape');
+    const dlg = t('pdf-dialog');
+    const read = async () => {
+      await t('ptab-step').click();
+      const sizes = (await t('size-panel').textContent()).replace(/\s+/g, ' ');
+      await t('pdf-open').click(); await dlg.waitFor(); await t('pdf-tab-one').click(); await t('pdf-page-check').check(); await t('pdf-data-on-layout').check();
+      const data = { ups: await t('pdf-data-ups').textContent(), part: await t('pdf-data-part').textContent() };
+      await t('pdf-cancel').click(); await dlg.waitFor({ state: 'detached' });
+      return { ...data, need: /Print size needed: [\d.]+ × [\d.]+ cm/.exec(sizes)?.[0], per: /\d+ parts per jumbo/.exec(sizes)?.[0], use: /Part use [\d.]+ %/.exec(sizes)?.[0] };
+    };
+    const A = await read();
+    await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true }); await partTab();
+    const x = Number(await t('px').inputValue()); await t('px').fill(String(x + 5)); await t('px').press('Enter');
+    const B = await read();
+    for (const [name, got] of [['applied', A], ['moved 5 mm', B]]) {
+      assert.equal(got.ups, '2', `Ups, ${name}`); assert.equal(got.part, '100 x 60 mm', `Part L x W, ${name}`);
+      assert.match(got.per, /^\d+ parts per jumbo$/); assert.notEqual(got.per, '0 parts per jumbo', `Sizes, ${name}`);
+    }
+    assert.equal(A.need, 'Print size needed: 20.5 × 6.0 cm', 'no grid: the box round the copies');
+    assert.equal(B.need, 'Print size needed: 20.0 × 6.0 cm', 'the moved copy touches the other: 200 mm');
+    await closeTabs(/./);
+  });
+
   await step('TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm', async () => {
     await closeTabs(/./);
     const made = newLayout('Gap after apply'), small = newDoc(4), other = newDoc(4);

@@ -2261,9 +2261,9 @@ function buildSizeSection() {
 /** A grid part and a jumbo (sheet, roll or both) on the open Layout tab: what the Sheet size box and the Jumbo view need, or null. */
 function jumboCheck() {
   const lay = curLay(), s = lay?.s;
-  const part = s?.gridPart && lay.parts[s.gridPart];
+  const ups = lay && LD.upsOf(lay, placedNow), part = ups?.part;
   const sheet = !!(s && s.jumboL > 0 && s.jumboW > 0), roll = !!(s && s.rollW > 0);
-  return part && layout && (sheet || roll) ? { s, part, sheet, roll } : null;
+  return part && layout && (sheet || roll) ? { s, part, n: ups.n, sheet, roll } : null;
 }
 
 /** The Jumbo view of the open Layout tab (printsize.js jumboView), or null. Sheet and roll both set: the tab's Sheet | Roll pick. */
@@ -2271,21 +2271,21 @@ function jumboData() {
   const c = jumboCheck();
   if (!c) return null;
   const { s: st, part } = c, poly = outlineOf(part).poly;
-  const parts = placedNow.filter((p) => p.src === 'grid').map((p) => {
+  const parts = placedNow.filter((p) => p.partId === part.id).map((p) => {
     const th = p.rot * Math.PI / 180, co = Math.cos(th), si = Math.sin(th);
     return poly.map(([u, v]) => [p.x + co * u - si * v, p.y + si * u + co * v]);
   });
   return jumboView({ kind: c.sheet && c.roll ? curDoc().jumboKind || 'sheet' : c.sheet ? 'sheet' : 'roll', jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW, rollLen: st.rollLen,
-    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: layout.cols && layout.rows ? layout.count : 1, partArea: partAreaCm2(part), parts, cut: st.stripCut });
+    sheetW: st.sheetW, sheetH: st.sheetH, perSheet: c.n || (layout.cols && layout.rows ? 0 : 1), partArea: partAreaCm2(part), parts, cut: st.stripCut });
 }
 
 /** What the PDF dialog's Print data box reads live from the open Layout tab (pdf-export.js printDataTexts), or null (not a layout). */
 function printInfo() {
   const lay = curLay(), s = lay?.s;
   if (!s) return null;
-  const part = s.gridPart && lay.parts[s.gridPart];
+  const ups = LD.upsOf(lay, placedNow), part = ups?.part;
   return { value: curDoc().printData, kind: curDoc().jumboKind, jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, partW: part?.w, partH: part?.h, sheetW: s.sheetW, sheetH: s.sheetH,
-    grips: [s.gripTop, s.gripRight, s.gripBottom, s.gripLeft], gapX: s.gapX, gapY: s.gapY, ups: part && layout ? layout.count : 0 };
+    grips: [s.gripTop, s.gripRight, s.gripBottom, s.gripLeft], gapX: s.gapX, gapY: s.gapY, ups: ups?.n ?? 0 };
 }
 
 const jumboShown = () => !!ui.jumboBox && !ui.jumboBox.hidden;
@@ -2346,9 +2346,12 @@ function renderSizes() {
   ui.sizeSheet.hidden = !on || !c.sheet;
   ui.sizeRoll.hidden = !on || !c.roll;
   if (!on) return;
-  const { s, part, sheet, roll } = c;
-  const L = layout, needW = needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols), needH = needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
-  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: L.cols && L.rows ? L.count : 1, partArea: partAreaCm2(part) };
+  const { s, part, n, sheet, roll } = c, L = layout, grid = !!(L.cols && L.rows), lay = curLay();
+  const boxes = grid ? [] : placedNow.filter((p) => !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p));       // no live grid: the box round the copies, as the sheet needs it
+  const side = (i) => Math.max(...boxes.map((b) => b[i + 2])) - Math.min(...boxes.map((b) => b[i]));
+  const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
+  const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: n || (grid ? 0 : 1), partArea: partAreaCm2(part) };
   const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
   ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
   const card = (kind, p, i, ...lines) => h('div', { class: 'sizeplan', 'data-testid': 'size-plan' },

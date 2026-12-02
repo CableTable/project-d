@@ -203,6 +203,7 @@
   "TODO 342: a turned part inside the sheet is not orange; nor is a part in the top gripper (TODO 367), with the gripper note once": 3,
   "placing: a part of the step and repeat grid becomes a placed part of its own when it is changed": 2.77,
   "TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm": 3.74,
+  "TODO 384: Print data Ups, Part L x W and the Sizes panel count the copies on the sheet: applied, and after one is moved": 4,
   "TODO lowD1: an applied grid gap strip wider than its gap yields to the part under the cursor (press selects, drag moves); the empty gap still picks it": 3,
   "TODO 375: a click on a gap opens the Print layout tab at Extra gaps with the new row focused; Properties has none; the selected part stays selected; light, dark, 1024 px": 4,
   "TODO lowD1: one jumbo Sheet L or W alone in the panel says it needs both and adds no divisions column; light, dark, 1024 px": 3,
