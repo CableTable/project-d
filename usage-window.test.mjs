@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { activeBreaks, codexWindow, isTodayIst, resetLabel, stripChips, weeklyForecast, windowReading } from './usage-site/public/usage-window.js';
+import { activeBreaks, codexWindow, fiveHourForecast, isTodayIst, resetLabel, stripChips, weeklyForecast, windowReading } from './usage-site/public/usage-window.js';
 
 test('TODO 353b2: Done today is today\'s IST date; a blank or bad end time is not today', () => {
   const now = Date.parse('2026-11-21T20:00:00Z'); // 21 Nov 01:30 IST on the 22nd
@@ -72,6 +72,17 @@ test('Knight forecasts once the new window has 3 h of data and some use', () => 
   assert.equal(weeklyForecast({ ...row, agent: 'Pip' }, now).at_reset_pct, null);
   assert.equal(weeklyForecast({ ...row, agent: 'King' }, now).at_reset_pct, null); // Claude accounts wait 12 h, like Rook and Bishop
   assert.equal(weeklyForecast({ ...row, agent: 'King', as_of: '2026-10-23T12:00:00Z' }, Date.parse('2026-10-23T12:00:00Z')).at_reset_pct, 42);
+});
+
+test('TODO u3d: 5 h forecasts a near hit, leaves flat use on pace and retains a hit before a past reset', () => {
+  const starts = '2026-12-02T00:00:00Z', resets = '2026-12-02T05:00:00Z', as_of = '2026-12-02T04:00:00Z';
+  const row = { agent: 'knight', window: '5h', starts, resets, as_of, used_pct: '96' };
+  const hit = { agent: 'knight', at_reset_pct: 120, hit_at: '2026-12-02T04:10:00.000Z' };
+  assert.deepEqual(fiveHourForecast(row, Date.parse(as_of)), hit);
+  assert.deepEqual(fiveHourForecast({ ...row, used_pct: '0' }, Date.parse(as_of)), { agent: 'knight', at_reset_pct: null, hit_at: null });
+  assert.deepEqual(fiveHourForecast(row, Date.parse(resets) + 60_000), hit); // shown as “before reset”
+  assert.deepEqual(fiveHourForecast({ ...row, used_pct: '79.9' }, Date.parse(as_of)), { agent: 'knight', at_reset_pct: 100, hit_at: null });
+  assert.equal(fiveHourForecast({ ...row, resets: '' }, Date.parse(as_of)).hit_at, null);
 });
 
 test('TODO 353c: Hosting sends no-cache for the page, its html, css and js, so a deploy is seen at once (a stale css next to a new js broke the page)', () => {
