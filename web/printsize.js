@@ -111,7 +111,7 @@ function stripView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSh
   const same = (s) => (near(s.w, w) && near(s.h, h)) || (near(s.w, h) && near(s.h, w));
   if (cut.kind !== kind || !(roll ? near(cut.rollW, rollW) : near(cut.jumboL, jumboL) && near(cut.jumboW, jumboW)) || !cut.strips.some(same)) return null;
   const foot = cut.strips.map((s) => (s.turned ? [s.h, s.w] : [s.w, s.h]));        // x, y of one sheet on the drawing
-  const given = rollLen > 0, L = !roll ? jumboL : given ? rollLen : 100, W = roll ? rollW : jumboW;
+  const given = rollLen > 0, L = !roll ? jumboL : given ? rollLen : Math.max(100, ...foot.map((f) => f[0])), W = roll ? rollW : jumboW;
   const across = cut.side === 'L';             // strips side by side along x
   let off = 0;
   const strips = [], cuts = [], shapes = [], at = [], counts = [], rates = [];
@@ -130,7 +130,7 @@ function stripView({ kind, jumboL, jumboW, rollW, rollLen, sheetW, sheetH, perSh
     rates.push(ny * 100 / x);                  // a roll without a length: sheets per metre
   }
   const count = counts.reduce((a, n) => a + n, 0);
-  if (!count && (!roll || given)) return null;
+  if (!count) return null;
   const ups = (i) => (same(cut.strips[i]) ? perSheet : cut.strips[i].ups);
   const perMetre = roll && !given, sum = (list) => list.reduce((a, v) => a + v, 0), two = (v) => Math.round(v * 100) / 100;
   const per = perMetre ? rates : counts;       // per metre the roll goes on: the end leftover is not waste

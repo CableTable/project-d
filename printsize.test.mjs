@@ -113,6 +113,12 @@ test('TODO 386: roll lanes repeat over one metre and show width waste and the en
   assert.equal(v.text[0], '11.05 sheets per m (7.41 + 3.64) · Part use 99.6 % · wastage 50 cm²');   // only the 0.5 cm of lane width; the end leftover is not waste
 });
 
+test('TODO 386: a lane sheet longer than 100 cm still draws one sheet per lane', () => {
+  const cut = { kind: 'roll', side: 'W', rollW: 100, strips: [{ size: 60, w: 120, h: 60, turned: false, ups: 1, nW: 1 }] };
+  const v = jumboView({ kind: 'roll', rollW: 100, sheetW: 1200, sheetH: 600, perSheet: 1, partArea: 100, cut });
+  assert.deepEqual([v.L, v.count, v.cuts], [120, 1, [[0, 0, 120, 60]]]);
+});
+
 test('jumbo view page: one page after the print sheet page, on the chosen paper (A4 for a sheet-size print)', () => {
   const jumbo = jumboView({ kind: 'sheet', jumboL: 123, jumboW: 42, sheetW: 410, sheetH: 140, perSheet: 6, partArea: 60 });
   const fl = { items: [], layers: [], mats: [] }, src = { fl, factor: 1, sheetW: 410, sheetH: 140, name: 'x' };
