@@ -99,6 +99,7 @@ import * as RC from './recovery.js';                  // also read by the probes
 import { initAutosave, dropCopy, dropCopiesNow, autosaveNow, askRecover, recoverOne, ownsRecovery, offerRecovery } from './autosave.js';
 import { openExport, paintPage, today } from './export.js';
 import * as TB from './titleblock.js';
+import * as MT from './materials.js';
 import { batchFolder, batchOutDir, newBatch, outPath } from './batch-folder.js';
 import { pngSize } from './png-size.js';
 import { openNest } from './nestdlg.js';
@@ -2733,40 +2734,117 @@ function freshLayout(base) {
   for (let n = 2; names.has(name); n++) name = base + ' ' + n;
   return { name, path: null, dirty: false, lay: LD.newLayout(name) };
 }
-/** New layout asks for its jumbo first: sheet (L x W), roll (width), both, or Skip. → the settings to set, cm ({} for Skip), or null when cancelled. */
+/** TODO 377: the saved materials on this PC ({ list, last } with the last one used), or null when the storage is blocked. */
+function loadMaterials() {
+  let raw, last;
+  try { raw = localStorage.getItem('pd-materials'); last = localStorage.getItem('pd-material-last') || ''; } catch { return null; }
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch { /* unreadable text: no materials */ }
+  return { list: MT.readMaterials(parsed, MAX_JUMBO), last };
+}
+function storeMaterials(list, last) {
+  try { localStorage.setItem('pd-materials', JSON.stringify(list)); localStorage.setItem('pd-material-last', last); }
+  catch { note('Could not save the materials on this PC; the layout is still created'); }
+}
+/** "Save these sizes as a material?" over the New layout dialog. sizes = { l, w, roll } cm. → { list, name } with the changed list and the material to remember, or null for Don't save. */
+function askSaveMaterial(list, picked, sizes) {
+  return new Promise((resolve) => {
+    const name = h('input', { class: 'fld', type: 'text', maxlength: MT.MAX_NAME, autocomplete: 'off', 'data-testid': 'material-name', 'aria-label': 'Material name', value: picked ? picked + ' 2' : '' });
+    const err = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'material-error' });
+    const button = (id, text, cls = 'btn') => h('button', { class: cls, type: 'button', 'data-testid': 'material-' + id }, text);
+    const upd = picked ? button('update', 'Update ' + picked) : null, add = button('new', 'Save as new', 'btn primary'), skip = button('skip', "Don't save");
+    const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Save material', 'data-testid': 'material-dialog' },
+      h('strong', null, 'Save these sizes as a material?'),
+      h('label', { class: 'field' }, 'Name for a new material', name), err,
+      h('div', { class: 'row end wrap' }, upd, add, skip));
+    const back = h('div', { class: 'pop-back', 'data-testid': 'material-back' }, dlg);
+    const finish = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const take = (r, kept) => { if (r.error) err.textContent = r.error; else finish({ list: r.list, name: kept }); };
+    const addNew = () => { if (name.value.trim()) take(MT.addMaterial(list, { name: name.value, ...sizes }, MAX_JUMBO), name.value.trim()); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+      else if (e.key === 'Enter' && document.activeElement === name) { e.preventDefault(); e.stopPropagation(); addNew(); }       // on a button, Enter presses that button
+    };
+    const sync = () => { add.disabled = !name.value.trim(); err.textContent = ''; };
+    name.addEventListener('input', sync); sync();
+    upd?.addEventListener('click', () => take(MT.updateMaterial(list, picked, sizes, MAX_JUMBO), picked));
+    add.addEventListener('click', addNew); skip.addEventListener('click', () => finish(null));
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(back);
+    name.focus();
+  });
+}
+/** New layout asks for its jumbo first: sheet (L x W), roll (width), both, or Skip. A saved material fills the sizes; Create with new sizes offers to save them (TODO 377). → the settings to set, cm ({} for Skip), or null when cancelled. */
 function askJumbo() {
   return new Promise((resolve) => {
     const was = document.activeElement;
+    const mats = loadMaterials();       // null: storage blocked, the dialog works as before
     const field = (id, label) => h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'data-testid': 'jumbo-' + id, 'aria-label': label });
     const l = field('l', 'Jumbo sheet L, cm'), w = field('w', 'Jumbo sheet W, cm'), roll = field('roll', 'Jumbo roll width, cm');
     const err = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'jumbo-error' });
     const button = (id, text, cls = 'btn') => h('button', { class: cls, type: 'button', 'data-testid': 'jumbo-' + id }, text);
     const cancel = button('cancel', 'Cancel'), skip = button('skip', 'Skip'), okBtn = button('ok', 'Create', 'btn primary');
+    const status = h('span', { class: 'lbl', role: 'status', 'data-testid': 'jumbo-note' });
+    const sel = h('select', { class: 'fld', 'data-testid': 'jumbo-material', 'aria-label': 'Material' });
+    const del = button('delete', 'Delete');
+    const paintMaterials = (pick) => {
+      sel.replaceChildren(h('option', { value: '' }, 'None'), ...mats.list.map((m) => h('option', { value: m.name }, m.name)));
+      sel.value = mats.list.some((m) => m.name === pick) ? pick : '';       // a gone or bad last one = None
+      del.disabled = !sel.value;
+    };
+    const pickMaterial = () => {
+      const m = mats.list.find((o) => o.name === sel.value);
+      for (const [input, v] of [[l, m?.l], [w, m?.w], [roll, m?.roll]]) input.value = v ? String(v) : '';
+      del.disabled = !m;
+    };
+    if (mats) { paintMaterials(mats.last); pickMaterial(); }
+    else { status.textContent = 'Saved materials are not available here: the browser storage is blocked'; note(status.textContent); }
+    del.addEventListener('click', () => {
+      const gone = sel.value;
+      if (!gone) return;
+      mats.list = MT.deleteMaterial(mats.list, gone); paintMaterials('');
+      storeMaterials(mats.list, ''); status.textContent = `Deleted ${gone}`; note(status.textContent);
+    });
+    sel.addEventListener('change', pickMaterial);
     const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'New layout', 'data-testid': 'jumbo-dialog' },
       h('strong', null, 'New layout'),
+      mats && h('div', { class: 'row mat-row' }, h('label', { class: 'field' }, 'Material', sel), del),
       h('span', { class: 'lbl' }, 'The jumbo the print sheets are cut from. Fill in one or both, or Skip.'),
       h('span', null, 'Jumbo sheet, cm'),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'L', l), h('label', { class: 'field' }, 'W', w)),
       h('span', null, 'Jumbo roll, cm'),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Width', roll)),
-      err, h('div', { class: 'row end' }, cancel, skip, okBtn));
+      err, status, h('div', { class: 'row end' }, cancel, skip, okBtn));
     const back = h('div', { class: 'pop-back', 'data-testid': 'jumbo-back' }, dlg);
     const finish = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); was?.focus(); resolve(v); };
-    const submit = () => {
+    const submit = async () => {
       const typed = [l, w, roll].map((i) => i.value.trim()), [jumboL, jumboW, rollW] = typed.map(Number);
       const bad = !typed.some(Boolean) ? 'Type a jumbo size, or press Skip'
         : typed.some((t) => t && !(Number(t) > 0 && Number(t) <= MAX_JUMBO)) ? `A jumbo size is more than 0 and at most ${MAX_JUMBO} cm`
           : !typed[0] !== !typed[1] ? JUMBO_PAIR : '';
       if (bad) { err.textContent = bad; return; }
+      if (mats) {                                          // TODO 377: sizes no material has are offered for saving; the layout is created whatever is chosen
+        const sizes = { l: jumboL, w: jumboW, roll: rollW };
+        let last = sel.value;
+        const hit = MT.findSizes(mats.list, sizes, last);
+        if (hit) last = hit.name;
+        else {
+          document.removeEventListener('keydown', onKey, true);       // Enter in the prompt must not run submit again
+          const saved = await askSaveMaterial(mats.list, last, sizes);
+          if (saved) { mats.list = saved.list; last = saved.name; }
+        }
+        storeMaterials(mats.list, last);
+      }
       finish({ jumboL, jumboW, rollW });                  // an empty field is Number('') = 0 = none
     };
     const onKey = (e) => {
+      const a = document.activeElement;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
-      else if (e.key === 'Enter' && dlg.contains(document.activeElement) && document.activeElement !== cancel && document.activeElement !== skip) { e.preventDefault(); e.stopPropagation(); submit(); }
+      else if (e.key === 'Enter' && dlg.contains(a) && a !== cancel && a !== skip && a !== del) { e.preventDefault(); e.stopPropagation(); submit(); }
     };
     okBtn.addEventListener('click', submit); skip.addEventListener('click', () => finish({})); cancel.addEventListener('click', () => finish(null));
     back.addEventListener('pointerdown', (e) => { if (e.target === back) finish(null); });
-    dlg.addEventListener('input', () => { err.textContent = ''; });
+    dlg.addEventListener('input', () => { err.textContent = ''; status.textContent = ''; });
     document.addEventListener('keydown', onKey, true);
     document.body.append(back);
     l.focus();

@@ -128,6 +128,7 @@
   "view: edits on a drawing tab, then Add to layout: the layout tab has the sheet, grippers and step and repeat, no part tools": 0.99,
   "TODO 364a: New layout asks for the jumbo (Skip, sheet, roll, both); divisions; saved and reopened; an old layout opens without one; grippers in the panel": 1.55,
   "TODO 370: New layout opens Auto plan after the jumbo sizes; a row applies; Skip on both keeps an empty layout with no undo step": 2.4,
+  "TODO 377: New layout: material fills sizes, edit asks to save": 2.2,
   "layouts: \"+ New layout\" and File → New layout; each layout has its own sheet settings; an empty drawing tab shows no sheet": 0.63,
   "measure: two clicks on end points give the distance, ΔX, ΔY and angle; a third click starts over; Esc clears": 0.65,
   "TODO 156d1: per-file Guides stay out of DXF; Compare guide snaps and Measure spans visible snapshots": 1.52,

@@ -84,6 +84,13 @@ function skipJumboQuestion() {
   }).observe(document, { childList: true, subtree: true });
 }
 
+// TODO 377: Create with sizes no saved material has asks "Save these sizes as a material?"; older flows answer Don't save. The material step sets __materialManual.
+function skipMaterialQuestion() {
+  new MutationObserver(() => {
+    if (!window.__materialManual) document.querySelector('[data-testid=material-skip]')?.click();
+  }).observe(document, { childList: true, subtree: true });
+}
+
 // Older feature flows use controls now spread across docker tabs. Navigate with the UI
 // before an action; visibility assertions still inspect the current screen unchanged.
 function panelControl(page, locator) {
@@ -160,7 +167,7 @@ try {
     b.newContext = async (...args) => {
       const context = await newContext(...args);
       await context.addInitScript(acceptEditablePdf);
-      await context.addInitScript(skipJumboQuestion);
+      await context.addInitScript(skipJumboQuestion); await context.addInitScript(skipMaterialQuestion);
       await context.addInitScript(() => {
         if (!localStorage.getItem('pd-test-start-initialized')) {
           localStorage.setItem('pd-start-mode', 'blank');
@@ -7704,7 +7711,7 @@ try {
 
   await step('TODO 364a: New layout asks for the jumbo (Skip, sheet, roll, both); divisions; saved and reopened; an old layout opens without one; grippers in the panel', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', acceptDownloads: true });
-    await context.addInitScript(() => { window.__jumboManual = true; });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
     try {
       const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
       p.on('pageerror', (e) => errs.push(String(e)));
@@ -7815,7 +7822,7 @@ try {
 
   await step('TODO 370: New layout opens Auto plan after the jumbo sizes; a row applies; Skip on both keeps an empty layout with no undo step', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
-    await context.addInitScript(() => { window.__jumboManual = true; });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
     try {
       const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
       p.on('pageerror', (e) => errs.push(String(e)));
@@ -7900,6 +7907,99 @@ try {
       await q('start-screen').waitFor({ state: 'hidden' }); await now(10, false);
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
+  });
+
+  await step('TODO 377: New layout: material fills sizes, edit asks to save', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; window.__materialManual = true; });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const layouts = () => p.locator('.tabs .dtab[data-kind=layout]').count();
+      const sizes = () => Promise.all(['l', 'w', 'roll'].map((k) => q('jumbo-' + k).inputValue()));
+      const type = async (l, w, roll) => { await q('jumbo-l').fill(l); await q('jumbo-w').fill(w); await q('jumbo-roll').fill(roll); };
+      const stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('pd-materials') ?? '[]'));
+      const options = () => q('jumbo-material').locator('option').allTextContents();
+      const picked = () => q('jumbo-material').evaluate((e) => e.value);
+      const open = async () => { await q('new-layout').click(); await q('jumbo-dialog').waitFor(); };
+      const skipPlan = async () => { await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' }); };
+      const shoot = async (name) => { for (const theme of ['light', 'dark']) { await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme); await p.screenshot({ path: shotDir + `/todo377-${name}-${theme}.png` }); } await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; }); };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+
+      // no material yet: None, Delete off; typed sizes ask to save (no Update: nothing was picked); a name is needed; the name is plain text
+      await open();
+      assert.deepEqual([await options(), await q('jumbo-material').inputValue(), await q('jumbo-delete').isDisabled(), await sizes()], [['None'], '', true, ['', '', '']]);
+      await type('100', '50', '74'); await q('jumbo-ok').click();
+      await q('material-dialog').waitFor();
+      assert.deepEqual([await q('material-update').count(), await q('material-new').isDisabled(), await q('material-name').inputValue()], [0, true, '']);
+      await q('material-name').fill('Vinyl <i>'); await shoot('prompt');
+      await p.keyboard.press('Enter');
+      await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await layouts(), await stored()], [1, [{ name: 'Vinyl <i>', l: 100, w: 50, roll: 74 }]]);
+
+      // reopened: the last one used is picked and fills the sizes; names are text
+      await open();
+      assert.deepEqual([await options(), await q('jumbo-material').inputValue(), await sizes(), await q('jumbo-delete').isDisabled()], [['None', 'Vinyl <i>'], 'Vinyl <i>', ['100', '50', '74'], false]);
+      assert.equal(await q('jumbo-material').locator('option i').count(), 0, 'the name is not markup');
+      await shoot('dialog');
+      // edited: the prompt offers Update and a prefilled name; a name in use is refused with a line
+      await q('jumbo-l').fill('120'); await q('jumbo-ok').click(); await q('material-dialog').waitFor();
+      assert.deepEqual([await q('material-update').textContent(), await q('material-name').inputValue()], ['Update Vinyl <i>', 'Vinyl <i> 2']);
+      await q('material-name').fill('vinyl <I>'); await q('material-new').click();
+      await p.waitForFunction(() => /already a material called/.test(document.querySelector('[data-testid=material-error]').textContent));
+      assert.equal(await q('material-dialog').count(), 1, 'the prompt stays');
+      await q('material-update').click(); await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await layouts(), await stored()], [2, [{ name: 'Vinyl <i>', l: 120, w: 50, roll: 74 }]]);
+
+      // sizes a material has: no question
+      await open(); await q('jumbo-ok').click();
+      await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await q('material-dialog').count(), await layouts()], [0, 3], 'saved sizes: created at once');
+
+      // Esc in the prompt = Don't save, the layout is still created
+      await open(); await q('jumbo-w').fill('60'); await q('jumbo-ok').click(); await q('material-dialog').waitFor();
+      await p.keyboard.press('Escape');
+      await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual([await layouts(), (await stored())[0].w], [4, 50]);
+
+      // None + new sizes: Save as new by click; picking it later fills the three boxes, an empty one stays empty
+      await open(); await q('jumbo-material').selectOption(''); assert.deepEqual([await sizes(), await q('jumbo-delete').isDisabled()], [['', '', ''], true]);
+      await type('10', '20', ''); await q('jumbo-ok').click(); await q('material-dialog').waitFor();
+      await q('material-name').fill('Small'); await q('material-new').click(); await q('ap-dialog').waitFor(); await skipPlan();
+      assert.deepEqual((await stored()).map((m) => m.name), ['Vinyl <i>', 'Small']);
+      await open(); assert.deepEqual([await q('jumbo-material').inputValue(), await sizes()], ['Small', ['10', '20', '']]);
+      await q('jumbo-material').selectOption('Vinyl <i>'); assert.deepEqual(await sizes(), ['120', '50', '74']);
+
+      // Delete: gone from the list, a line says so, back to None; Cancel and Skip ignore materials
+      await q('jumbo-material').selectOption('Small'); await q('jumbo-delete').click();
+      assert.deepEqual([await options(), await q('jumbo-material').inputValue(), await q('jumbo-note').textContent(), await q('jumbo-delete').isDisabled()], [['None', 'Vinyl <i>'], '', 'Deleted Small', true]);
+      assert.deepEqual((await stored()).map((m) => m.name), ['Vinyl <i>']);
+      await q('jumbo-material').selectOption('Vinyl <i>'); await q('jumbo-cancel').click();
+      await open(); assert.equal(await picked(), '', 'Cancel keeps the last one used');
+      await q('jumbo-material').selectOption('Vinyl <i>'); await q('jumbo-skip').click();
+      assert.equal(await q('material-dialog').count(), 0, 'Skip asks nothing');
+      await open(); assert.equal(await picked(), '', 'Skip keeps the last one used');
+      await q('jumbo-cancel').click();
+
+      // a stored list with bad entries: they are dropped on read
+      await p.evaluate(() => localStorage.setItem('pd-materials', JSON.stringify([{ name: 1 }, 'x', { name: 'Ok', l: 5, w: 6, roll: 0 }, { name: 'Half', l: 5, w: 0, roll: 0 }])));
+      await open(); assert.deepEqual(await options(), ['None', 'Ok']);
+      await q('jumbo-cancel').click();
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+    // blocked storage: no dropdown, no Delete, no question; a line says why; the layout is created as before
+    const blocked = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await blocked.addInitScript(() => { window.__jumboManual = true; window.__materialManual = true; Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+    try {
+      const p = await blocked.newPage(), q = (id) => p.getByTestId(id);
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      await q('new-layout').click(); await q('jumbo-dialog').waitFor();
+      assert.deepEqual([await q('jumbo-material').count(), await q('jumbo-delete').count()], [0, 0]);
+      await p.waitForFunction(() => /storage is blocked/.test(document.querySelector('[data-testid=jumbo-note]').textContent));
+      await q('jumbo-l').fill('100'); await q('jumbo-w').fill('50'); await q('jumbo-ok').click();
+      await q('ap-dialog').waitFor();
+      assert.equal(await q('material-dialog').count(), 0);
+    } finally { await blocked.close(); }
   });
 
   await step('layouts: "+ New layout" and File → New layout; each layout has its own sheet settings; an empty drawing tab shows no sheet', async () => {
