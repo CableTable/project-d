@@ -12615,13 +12615,24 @@ try {
 
     const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind=roll]');
     await t('autoplan').click(); await dlg.waitFor();
-    for (const [key, value] of Object.entries({ upsAcross: '1', upsAlong: '1', gapX: '0', gapY: '0', grip: '0' })) {
-      await t(`ap-${key}-min`).fill(value); await t(`ap-${key}-max`).fill(value);
-    }
+    const fill = async (values) => {
+      for (const [key, value] of Object.entries(values)) { await t(`ap-${key}-min`).fill(value); await t(`ap-${key}-max`).fill(value); }
+    };
+    const lines = (row, col) => rows.nth(row).locator('td').nth(col).locator('div').allTextContents();
+    // fix 3: the default ups ranges (1-10) give 10 equal rows; the better unequal row still shows, below them
+    await fill({ gapX: '0', gapY: '0', grip: '0' });
     await t('ap-run').click();
     await becomes(() => t('ap-status').textContent(), 'Done');
-    const lines = (row, col) => rows.nth(row).locator('td').nth(col).locator('div').allTextContents();
-    assert.equal(await rows.count(), 3);
+    const sizes = [];
+    for (let i = 0; i < await rows.count(); i++) sizes.push((await lines(i, 1)).join(' | '));
+    const at = sizes.indexOf('40.5 × 27.5 | Lanes 82.5 + 40.5 cm');
+    assert.deepEqual(sizes.map((s) => s.includes('Lanes')), [...Array(10).fill(false), ...Array(sizes.length - 10).fill(true)], sizes.join('; '));
+    assert.ok(at >= 10, sizes.join('; '));
+    assert.equal((await lines(at, 5)).at(-1), '+1.3 %');
+    await fill({ upsAcross: '1', upsAlong: '1' });
+    await t('ap-run').click();
+    await becomes(() => rows.count(), 3);
+    await becomes(() => t('ap-status').textContent(), 'Done');
     assert.deepEqual(await lines(0, 1), ['41.0 × 27.5']);
     assert.deepEqual(await lines(0, 5), ['10.91 per m']);
     assert.deepEqual(await lines(1, 1), ['40.5 × 30.8']);

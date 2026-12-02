@@ -164,9 +164,15 @@ export function autoPlan(input, { stop, progress } = {}) {
 
   const lists = { sheet: new Map(), roll: new Map() };
   const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list
+  // a roll keeps up to 3 unequal-lane rows that beat the best equal row even when equal rows fill the TOP (Map.values via an array)
+  const rollRows = () => {
+    const rows = best(lists.roll, TOP), first = rows[0];
+    const better = first && !first.unequal ? best([...lists.roll.values()].filter((p) => p.unequal && p.rate > first.rate + 1e-6), 3) : [];
+    return [...rows, ...better.filter((p) => !rows.includes(p))];
+  };
   const top = () => ({
     sheet: best(lists.sheet, TOP).map(({ rate, used, sizes, side, strips }) => ({ parts: rate, waste: Math.max(0, jumboL * jumboW - used), sizes: sizes.length, side, strips })),
-    roll: best(lists.roll, TOP).map(({ rate, used, sizes, side, strips }) => ({ perMetre: rate, unusedPct: Math.max(0, rollW - used) / rollW * 100, sizes: sizes.length, side, strips })),
+    roll: rollRows().map(({ rate, used, sizes, side, strips }) => ({ perMetre: rate, unusedPct: Math.max(0, rollW - used) / rollW * 100, sizes: sizes.length, side, strips })),
   });
   let done = 0, stopped = false;
   search: for (let i = 0; i < combos; i++) {

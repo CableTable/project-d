@@ -50,6 +50,18 @@ test('TODO 386: a 123 cm roll prefers three 41 cm lanes; 82.5 + 40.5 gains 1.3% 
   assert.deepEqual(planCells('roll', unequal, equal)[5], ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
 });
 
+test('TODO 386 fix 3: with ups 1-3 and 1-10 the 82.5 + 40.5 row still shows below the 10 equal rows', () => {
+  for (const max of [3, 10]) {
+    const { roll } = autoPlan({ ...ONE, partL: 405, partW: 275, rollW: 123, upsAcross: r(1, max), upsAlong: r(1, max) });
+    const at = roll.findIndex((p) => p.strips.map((s) => s.size).join() === '82.5,40.5');
+    assert.ok(at >= 0, `ups 1-${max}: no 82.5 + 40.5 row`);
+    assert.ok(roll.slice(0, at).every((p) => !p.side) && roll.slice(at).every((p) => p.side), `ups 1-${max}: unequal rows not below the equal ones`);
+    assert.equal(roll.filter((p) => !p.side).length, 10);
+    close(roll[at].perMetre, 300 / 40.5 + 100 / 27.5);
+    assert.equal(planCells('roll', roll[at], roll[0])[5][2], '+1.3 %');
+  }
+});
+
 test('TODO 386: an unequal multi cut keeps its own row when an equal cut has the same print size', () => {
   const { roll } = autoPlan({ ...ONE, partL: 100, partW: 100, rollW: 50, multi: true });
   assert.deepEqual(roll.map((p) => p.strips.map((s) => s.size)), [[undefined], [25, 25], [10, 40], [15, 35]]);
