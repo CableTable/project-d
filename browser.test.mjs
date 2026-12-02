@@ -12924,7 +12924,8 @@ try {
     await t('ptab-step').click();
     const dlg = t('ap-dialog'), search = t('ap-search'), head = t('ap-parts-head');
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
-    const shown = () => t('ap-list').locator('.nrow:visible .nnm').allTextContents();
+    // only this step's rows: earlier steps leave other parts in the library
+    const shown = async () => (await t('ap-list').locator('.nrow:visible .nnm').allTextContents()).filter((n) => /^(Plan|Other) /.test(n));
     const open = async () => { await t('nest').click(); await dlg.waitFor(); };
     await open();
     await becomes(() => search.getAttribute('placeholder'), 'Search by name');
@@ -12965,6 +12966,8 @@ try {
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await open();
     await becomes(() => search.inputValue(), '', 'the text is not kept');
+    await search.fill('x');
+    await page.evaluate(() => document.activeElement?.blur());   // Esc with focus outside the box closes the dialog
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
