@@ -2384,7 +2384,7 @@ function renderSizes() {
   const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
   const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
   const edited = s.roundedPrintSize;
-  if (edited && (Math.abs(edited.needW - needW) > 1e-9 || Math.abs(edited.needH - needH) > 1e-9)) s.roundedPrintSize = null;
+  if (edited && (Math.abs(edited.needW - needW) > TOL || Math.abs(edited.needH - needH) > TOL)) s.roundedPrintSize = null;
   if (!on) return;
   const width = roundedSide(needW, s.gripLeft + s.gripRight, s.roundedPrintSize?.w);
   const height = roundedSide(needH, s.gripTop + s.gripBottom, s.roundedPrintSize?.h);

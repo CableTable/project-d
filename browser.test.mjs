@@ -12044,7 +12044,7 @@ try {
   await step('TODO 385: Sizes cards replan from the editable rounded print size and keep it on reopen', async () => {
     await closeTabs(/./);
     const made = newLayout('Rounded size'), raw = newDoc(4);
-    addEntities(raw, roundRect(0, 0, 300, 300, 0));
+    addEntities(raw, roundRect(0, 0, 300, 300.12345678, 0)); // more than 6 decimals: the saved file rounds them, the edit must survive
     made.parts.square = makePart('square', 'Square', raw, 1);
     Object.assign(made.s, { sheetW: 400, sheetH: 400, gripTop: 4, gripBottom: 4, jumboL: 61, jumboW: 61, rollW: 61 });
     made.placed = [{ partId: 'square', x: 10, y: 10, rot: 0 }, { partId: 'square', x: 410, y: 10, rot: 0 }];
@@ -12053,7 +12053,7 @@ try {
       await waitTab(page, name);
       await t('ptab-step').click();
     };
-    await open('rounded-size.dxf', Buffer.from(writeDxf(layoutRaw(made))));
+    await open('rounded-size.dxf', Buffer.from(writeDxf(layoutRaw(made)).replaceAll('300.123457', '300.12345678'))); // the file read keeps the extra decimals; the save below cuts them to 6
     const L = t('rounded-w'), W = t('rounded-h'), warn = t('rounded-overlap');
     const sheet = t('use-sheet-0'), roll = t('use-roll-0');
     assert.equal(await t('rounded-size').isVisible(), true, 'Rounded up controls are below the print size needed');
@@ -12072,7 +12072,7 @@ try {
     const copies = () => page.locator('[data-group=parts] [data-i]').evaluateAll((els) => els.map((e) => e.getAttribute('transform')));
     const before = await copies();
     await W.fill('30.5'); await W.press('Enter');
-    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3 mm');
+    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3.12 mm');
     await becomes(() => sheet.textContent(), '30.5 × 30.5 cm · best');
     await becomes(() => roll.textContent(), '30.5 × 30.5 cm');
     await becomes(() => gripTop.inputValue(), '4');
@@ -12086,7 +12086,7 @@ try {
     await closeTabs(/./);
     await open(saved.name, Buffer.from(saved.text, 'latin1'));
     await becomes(() => W.inputValue(), '30.5');
-    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3 mm');
+    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3.12 mm');
     await becomes(() => sheet.textContent(), '30.5 × 30.5 cm · best');
     for (const theme of ['light', 'dark']) {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
@@ -12095,7 +12095,7 @@ try {
     }
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     await W.fill('29'); await W.press('Enter');
-    await becomes(() => W.inputValue(), '30.0', 'the parts are the floor');
+    await becomes(() => W.inputValue(), '30.0123457', 'the parts are the floor');
     await gripTop.fill('9');
     await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 31.3 cm');
     await becomes(() => W.inputValue(), '31.5', 'the new needed size resets the edit');
