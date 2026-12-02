@@ -160,6 +160,14 @@ test('TODO 372: the run is saved with the layout and read back; an old file or a
   assert.equal(broken((c) => { c.sheet[0].side = '<b>'; }), null);
 });
 
+test('TODO 386 fix 4: a saved roll run of 12 rows reopens (10 equal + up to 3 unequal), 14 rows and 11 jumbo rows do not', () => {
+  const { sheet, roll } = autoPlan(autoPlanInput(BASE, typed({ multi: true })).input);
+  const run = (s, r) => ({ base: BASE, sheet: Array(s).fill(sheet[0]), roll: Array(r).fill(roll[0]), pct: 100, status: 'Done' });
+  assert.equal(autoPlanRun(run(10, 12))?.roll.length, 12);
+  assert.equal(autoPlanRun(run(10, 14)), null);
+  assert.equal(autoPlanRun(run(11, 1)), null);
+});
+
 test('TODO 372: stale only when the part or the jumbo changed, not on float noise', () => {
   const run = { base: BASE };
   assert.equal(autoPlanStale(run, { ...BASE }), false);

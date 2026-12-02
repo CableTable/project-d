@@ -5,6 +5,7 @@ import { needCm, sheetPlans, rollPlans, roundUpHalf } from './printsize.js';
 
 const RANGES = { upsAcross: 'Ups across', upsAlong: 'Ups along', gapX: 'Gap X', gapY: 'Gap Y', grip: 'Grippers', extraX: 'Extra gap X', extraY: 'Extra gap Y' };
 const TOP = 10;
+export const ROLL_TOP = TOP + 3;    // a roll's list: TOP rows + up to 3 better unequal-lane rows (rollRows)
 const TOL = 0.001;   // cm (0.01 mm): a size this far over still counts as fitting, as the panel shows it
 
 const bad = (message) => { throw new RangeError(message); };
@@ -167,7 +168,7 @@ export function autoPlan(input, { stop, progress } = {}) {
   // a roll keeps up to 3 unequal-lane rows that beat the best equal row even when equal rows fill the TOP (Map.values via an array)
   const rollRows = () => {
     const rows = best(lists.roll, TOP), first = rows[0];
-    const better = first && !first.unequal ? best([...lists.roll.values()].filter((p) => p.unequal && p.rate > first.rate + 1e-6), 3) : [];
+    const better = first && !first.unequal ? best([...lists.roll.values()].filter((p) => p.unequal && p.rate > first.rate + 1e-6), ROLL_TOP - TOP) : [];
     return [...rows, ...better.filter((p) => !rows.includes(p))];
   };
   const top = () => ({

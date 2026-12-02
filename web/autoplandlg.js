@@ -3,7 +3,7 @@
 // (with no jumbo, on this sheet). Part names come from files, so they go in as text, via h().
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
-import { countCombos, unequalLanes } from './autoplan.js';
+import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
 import { polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT } from './layout.js';
@@ -54,8 +54,8 @@ export function autoPlanRun(saved) {
   const extra = (a) => list(a, MAX_LINE, (e) => from(e.after) && from(e.mm));
   const strip = (s) => from(s.w, 0.1) && from(s.h, 0.1) && [s.gapX, s.gapY, s.grip].every((v) => from(v))      // 0.1 cm: a sheet of 1 mm or more
     && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && [s.size, s.sheets, s.n, s.along, s.nL, s.nW].every((v) => v === undefined || from(v)) && extra(s.extraCols) && extra(s.extraRows);
-  const rows = (a, keys) => list(a, 10, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
-  if (!saved || !rows(saved.sheet, ['parts', 'waste']) || !rows(saved.roll, ['perMetre', 'unusedPct'])) return null;
+  const rows = (a, max, keys) => list(a, max, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
+  if (!saved || !rows(saved.sheet, 10, ['parts', 'waste']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct'])) return null;
   const { base, sheet, roll, on, partId } = saved;
   return { base, ...(typeof partId === 'string' && { partId }), sheet, roll, on, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
 }
