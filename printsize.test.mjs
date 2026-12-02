@@ -2,7 +2,7 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCm, fitDivision, roundUpHalf, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './web/printsize.js';
+import { needCm, fitDivision, roundUpHalf, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './web/printsize.js';
 import { planPdf } from './web/pdf-export.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -28,6 +28,14 @@ test('division: the smallest of /1../16 that holds the need, never rounded up pa
 
 test('roll length rounds up to 0.5 cm', () => {
   assert.deepEqual([40.1, 40.5, 29.108, 46.8].map(roundUpHalf), [40.5, 40.5, 29.5, 47]);
+});
+
+test('rounded print size keeps exact half steps and clamps edits to the parts (TODO 385)', () => {
+  assert.deepEqual(roundedSide(30.8, 8), { min: 30, cm: 31 });
+  assert.equal(roundedSide(30.00000001, 0).cm, 30);
+  assert.equal(roundedSide(30.50000001, 0).cm, 30.5);
+  assert.equal(roundedSide(30.8, 8, 30.5).cm, 30.5);
+  assert.equal(roundedSide(30.8, 8, 29).cm, 30);
 });
 
 test('his Excel job: 2 x 1 print sheets from 123 x 42 (the 42 side is used once); turned does not fit', () => {

@@ -39,6 +39,7 @@ export const DEFAULTS = Object.freeze({
   attmode: 1,
   jumboL: 0, jumboW: 0, rollW: 0,                        // the jumbo sheet (L x W) and jumbo roll (width) the print sheets are cut from, cm (0 = none)
   rollLen: 0,                                            // a typed roll length, cm: what its unused width wastes (0 = none)
+  roundedPrintSize: null,                               // edited L / W (cm), tied to the print size needed when typed
   stripCut: null,                                        // how an Auto plan row cut the jumbo into strips (printsize.js stripView), or null
 });
 export const SETTING_KEYS = Object.keys(DEFAULTS);
@@ -514,9 +515,9 @@ export function usesOf(list) {
   return n;
 }
 
-/** The part the Ups and the Sizes box count and its copies placed (`placed`: placedAll), whatever grid or move they came from: { part, n }, or null with no part. Its grid part; none (a move loosened it): the part with most copies, lowest id on a tie. Layout objects are not parts. */
+/** The part the Ups and Sizes box count and its copies on the sheet: { part, n }, or null with no part. Its grid part; none: the part with most copies, lowest id on a tie. */
 export function upsOf(lay, placed) {
-  const uses = usesOf(placed.filter((p) => lay.parts[p.partId] && !lay.parts[p.partId].obj));
+  const uses = usesOf(placed.filter((p) => !p.off && lay.parts[p.partId] && !lay.parts[p.partId].obj));
   const id = lay.s.gridPart && lay.parts[lay.s.gridPart] ? lay.s.gridPart : Object.keys(uses).sort((a, b) => uses[b] - uses[a] || (a < b ? -1 : 1))[0];
   return id ? { part: lay.parts[id], n: uses[id] || 0 } : null;
 }
@@ -660,6 +661,8 @@ const gaps = (list) => (Array.isArray(list) ? list.filter((e) => e && e.after >=
 export function cleanSettings(s) {
   const d = DEFAULTS;
   if (!s || typeof s !== 'object') s = {};
+  const rounded = s.roundedPrintSize;
+  const roundedKeys = ['needW', 'needH', 'w', 'h'];
   return {
     sheetW: num(s.sheetW, d.sheetW, 1), sheetH: num(s.sheetH, d.sheetH, 1),
     gripTop: num(s.gripTop, 0, 0), gripRight: num(s.gripRight, 0, 0), gripBottom: num(s.gripBottom, 0, 0), gripLeft: num(s.gripLeft, 0, 0),
@@ -670,6 +673,8 @@ export function cleanSettings(s) {
     guides: cleanGuides(s.guides), guidesShow: s.guidesShow !== false, guidesLock: s.guidesLock === true,
     attmode: [0, 1, 2].includes(s.attmode) ? s.attmode : 1,
     jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0), rollLen: num(s.rollLen, 0, 0),
+    roundedPrintSize: rounded && roundedKeys.every((k) => Number.isFinite(rounded[k]) && rounded[k] >= 0)
+      ? Object.fromEntries(roundedKeys.map((k) => [k, rounded[k]])) : null,
     stripCut: cleanStripCut(s.stripCut),
   };
 }

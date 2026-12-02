@@ -119,6 +119,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Print layout**: The panel tab on a Layout tab for planning how parts are printed on sheets cut from the jumbo. Where: `rook-hq/runs60/grill-T125.md` (TODO 364). Avoid: Layout tab (the whole tab).
 
+**Rounded up print size**: The editable L / W used by the Sizes cards. Each side starts at the print size needed rounded up to 0.5 cm. Where: `rook-hq/runs63/grill-385.md` (TODO 385).
+
 **Drawing tab**: A tab for editing a drawing and preparing parts before putting them on a layout. Where: `DECISIONS.md`, Layout page.
 
 **Duplicate**: Makes copies of a placed part along a chosen direction, with distance measured edge to edge. Where: `DECISIONS.md`, Duplicate and Duplicate both ways.

@@ -14,7 +14,7 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL } from './layout.js';
-import { needCm, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
+import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -2245,12 +2245,43 @@ function partAreaCm2(part) {
   return partAreas.get(part.raw) / 100;
 }
 
+function roundedSizeField(label, side, minSide) {
+  const input = h('input', { id: `rounded-${side}`, class: 'fld nbox', type: 'text', inputmode: 'decimal', 'data-testid': `rounded-${side}` });
+  let size;
+  const show = () => { input.value = Number.isInteger(size[side]) ? size[side].toFixed(1) : String(size[side]); };
+  input.addEventListener('input', () => {
+    const lay = curLay(), raw = input.value.trim(), typed = Number(raw);
+    if (!lay || !raw || !Number.isFinite(typed)) return;
+    const value = Math.max(size[minSide], typed);
+    if (size[side] === value) return;
+    const { needW, needH, w, h } = size;
+    pushLay(curDoc(), null, `rounded:${side}`, 'Rounded up print size');
+    lay.s.roundedPrintSize = { needW, needH, w, h, [side]: value };
+    touch(); renderSizes();
+  });
+  input.addEventListener('change', show);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); input.blur(); }
+  });
+  const box = numStepper(input, `rounded ${label}`, () => ({ step: 0.5, lo: size?.[minSide] ?? 0 }),
+    { ...stepUndo, caption: h('label', { for: input.id }, `${label} cm`) });
+  return Object.assign(box, { sync(next) {
+    size = next;
+    if (document.activeElement !== input) show();
+    box.paint();
+  } });
+}
+
 function buildSizeSection() {
   return ui.sizeSec = h('section', { class: 'sizebox', 'data-testid': 'size-panel' },
     h('h2', { class: 'sec' }, 'Sheet size'),
     ui.autoPlanBtn = h('button', { class: 'btn', type: 'button', title: 'Search ups, gaps and grippers for the best print sizes', 'data-testid': 'autoplan', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
     ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
     ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
+    ui.roundedSize = h('div', { class: 'sizeplans', role: 'group', 'aria-label': 'Rounded up print size', 'data-testid': 'rounded-size' },
+      h('span', null, 'Rounded up:'),
+      h('div', { class: 'grid2' }, ui.roundedL = roundedSizeField('L', 'w', 'minW'), ui.roundedW = roundedSizeField('W', 'h', 'minH')),
+      ui.gripOverlap = h('span', { class: 'lbl warn', role: 'status', 'data-testid': 'rounded-overlap' })),
     ui.sizeSheet = h('div', { class: 'sizeplans', 'data-testid': 'size-sheet' }),
     ui.sizeRoll = h('div', { class: 'sizeplans', 'data-testid': 'size-roll' },
       ui.rollPlans = h('div', { class: 'sizeplans' }),
@@ -2259,11 +2290,11 @@ function buildSizeSection() {
 }
 
 /** A grid part and a jumbo (sheet, roll or both) on the open Layout tab: what the Sheet size box and the Jumbo view need, or null. */
-function jumboCheck() {
+function jumboCheck(requireStock = true) {
   const lay = curLay(), s = lay?.s;
   const ups = lay && LD.upsOf(lay, placedNow), part = ups?.part;
   const sheet = !!(s && s.jumboL > 0 && s.jumboW > 0), roll = !!(s && s.rollW > 0);
-  return part && layout && (sheet || roll) ? { s, part, n: ups.n, sheet, roll } : null;
+  return part && layout && (sheet || roll || !requireStock) ? { s, part, n: ups.n, sheet, roll } : null;
 }
 
 /** The Jumbo view of the open Layout tab (printsize.js jumboView), or null. Sheet and roll both set: the tab's Sheet | Roll pick. */
@@ -2338,36 +2369,46 @@ function buildJumboSwitch() {
 }
 
 function renderSizes() {
-  const c = jumboCheck(), on = !!c;
+  const lay = curLay(), c = jumboCheck(false), on = !!(c && (c.sheet || c.roll));
   ui.sizeMsg.hidden = on;
   ui.autoPlanBtn.disabled = !on;
   ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
-  ui.sizeNeed.hidden = !on;
+  ui.sizeNeed.hidden = ui.roundedSize.hidden = !on;
   ui.sizeSheet.hidden = !on || !c.sheet;
   ui.sizeRoll.hidden = !on || !c.roll;
-  if (!on) return;
-  const { s, part, n, sheet, roll } = c, L = layout, grid = !!(L.cols && L.rows), lay = curLay();
-  const boxes = grid ? [] : placedNow.filter((p) => !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p));       // no live grid: the box round the copies, as the sheet needs it
+  if (!c) { if (lay) lay.s.roundedPrintSize = null; return; }
+  const { s, part, n, sheet, roll } = c, L = layout, grid = !!(L.cols && L.rows);
+  if (!on && !s.roundedPrintSize) return;
+  const boxes = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p)); // no live grid: the box round the copies on the sheet
   const side = (i) => Math.max(...boxes.map((b) => b[i + 2])) - Math.min(...boxes.map((b) => b[i]));
   const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
   const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
-  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW, needH, perSheet: n || (grid ? 0 : 1), partArea: partAreaCm2(part) };
+  const edited = s.roundedPrintSize;
+  if (edited && (Math.abs(edited.needW - needW) > 1e-9 || Math.abs(edited.needH - needH) > 1e-9)) s.roundedPrintSize = null;
+  if (!on) return;
+  const width = roundedSide(needW, s.gripLeft + s.gripRight, s.roundedPrintSize?.w);
+  const height = roundedSide(needH, s.gripTop + s.gripBottom, s.roundedPrintSize?.h);
+  const size = { needW, needH, w: width.cm, h: height.cm, minW: width.min, minH: height.min };
+  ui.roundedL.sync(size); ui.roundedW.sync(size);
+  const overlap = r2(Math.max(needW - size.w, needH - size.h) * 10);
+  ui.gripOverlap.hidden = overlap <= 0;
+  ui.gripOverlap.textContent = overlap > 0 ? `Parts overlap the gripper by ${overlap} mm` : '';
+  const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW: size.w, needH: size.h, perSheet: n, partArea: partAreaCm2(part) };
   const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
   ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
-  const card = (kind, p, i, ...lines) => h('div', { class: 'sizeplan', 'data-testid': 'size-plan' },
+  const card = (kind, p, i, summary, ...details) => h('div', { class: 'sizeplan', title: [`Cut use ${pct(p.cutPct)}`, ...details.filter(Boolean)].join('\n'), 'data-testid': 'size-plan' },
     h('button', { class: p.best ? 'btn sm primary' : 'btn sm', type: 'button', title: 'Set the print sheet to this size', 'data-testid': `use-${kind}-${i}`, onclick: () => useSheetSize(kind, i, p) }, `${cm(p.w)} × ${cm(p.h)} cm` + (p.best ? ' · best' : '')),
-    h('span', { class: 'big' }, `Part use ${pct(p.partPct)}`),
-    ...lines.filter(Boolean).map((t) => h('span', { class: 'lbl' }, t)));
+    h('span', { class: 'lbl' }, `${summary} · Part use ${pct(p.partPct)}`));
   const none = (text) => h('span', { class: 'lbl warn' }, text);
   if (sheet) {
     const plans = sheetPlans(o), over = jumboOver(o);
     ui.sizeSheet.replaceChildren(h('strong', null, `Jumbo sheet ${s.jumboL} × ${s.jumboW} cm`),
-      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `Cut use ${pct(p.cutPct)} · wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW}) · ${p.parts} parts per jumbo`)) : [none(`Too big for the jumbo by ${over.mm} mm (${over.side})`)]));
+      ...(plans.length ? plans.map((p, i) => card('sheet', p, i, `${n} parts / sheet`, `Wastage ${cm2(p.waste)}`, `${p.sheets} sheets (${p.nL} × ${p.nW})`, `${p.parts} parts per jumbo`)) : [none(`Too big for the jumbo by ${over.mm} mm (${over.side})`)]));
   }
   if (roll) {
     const plans = rollPlans(o);
     ui.rollPlans.replaceChildren(h('strong', null, `Jumbo roll ${s.rollW} cm`),
-      ...(plans.length ? plans.map((p, i) => card('roll', p, i, `Cut use ${pct(p.cutPct)} · roll wastage ${pct(p.unusedPct)}`, `${p.n} across · ${p.parts} parts per ${cm(p.along)} cm of roll`,
+      ...(plans.length ? plans.map((p, i) => card('roll', p, i, `${p.parts} parts / ${cm(p.along)} cm · ${p.n} across`, `Roll wastage ${pct(p.unusedPct)}`,
         s.rollLen > 0 && `Wastage ${cm2(p.unused * s.rollLen)} over ${s.rollLen} cm`)) : [none(`Too wide for the roll by ${rollOver(o)} mm`)]));
   }
 }

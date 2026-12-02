@@ -372,7 +372,6 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .sizeplans, .sizeplan { display: flex; flex-direction: column; gap: 6px; }
 .sizeplans[hidden] { display: none; }
 .sizeplan { gap: 2px; align-items: flex-start; }
-.sizeplan .big { font-size: 18px; font-weight: 500; }
 .jv-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
 .jv-row button[aria-pressed=true] { background: var(--accent); color: var(--accentink); border-color: var(--accent); }
 .jumboview { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--canvas); color: var(--text); }

@@ -28,8 +28,14 @@ export function jumboOver({ jumboL, jumboW, needW, needH }) {
 /** No turn fits across the roll: mm over for the narrower side. */
 export const rollOver = ({ rollW, needW, needH }) => +((Math.min(needW, needH) - rollW) * 10).toFixed(2);
 
-/** A roll length, rounded up to the next 0.5 cm. */
+/** A print size or roll length, rounded up to the next 0.5 cm. */
 export const roundUpHalf = (cm) => Math.ceil(cm * 2 - 1e-6) / 2;
+
+/** One side of the rounded print size: a typed value may go down to the parts' extent, in cm. */
+export function roundedSide(need, gripMm, edited) {
+  const min = +Math.max(0, need - gripMm / 10).toFixed(9);
+  return { min, cm: edited == null ? roundUpHalf(need) : Math.max(min, edited) };
+}
 
 /** The two turns' plans without a repeated size, the best one marked (better(a, b) < 0: a first). */
 function ranked(plans, better) {

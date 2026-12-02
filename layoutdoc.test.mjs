@@ -336,6 +336,12 @@ test('upsOf counts every copy of the grid part, or of the part with most copies 
   assert.equal(LD.upsOf(lay, []).n, 0, 'a grid part with no copies counts 0');
 });
 
+test('upsOf skips an off-sheet copy of the grid part (TODO 385)', () => {
+  const lay = sample(), placed = LD.placedAll(lay);
+  placed.find((p) => p.partId === lay.s.gridPart).off = true;
+  assert.equal(LD.upsOf(lay, placed).n, 5);
+});
+
 test('any angle and a mirror: saved, reopened, drawn in the file and in the PDF where the app drew them', () => {
   const lay = LD.newLayout('turned');
   lay.parts.a = LD.makePart('a', 'plate', plate(100, 60), 1);

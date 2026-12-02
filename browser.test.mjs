@@ -11684,7 +11684,7 @@ try {
       await t('pdf-open').click(); await dlg.waitFor(); await t('pdf-tab-one').click(); await t('pdf-page-check').check(); await t('pdf-data-on-layout').check();
       const data = { ups: await t('pdf-data-ups').textContent(), part: await t('pdf-data-part').textContent() };
       await t('pdf-cancel').click(); await dlg.waitFor({ state: 'detached' });
-      return { ...data, need: /Print size needed: [\d.]+ × [\d.]+ cm/.exec(sizes)?.[0], per: /\d+ parts per jumbo/.exec(sizes)?.[0], use: /Part use [\d.]+ %/.exec(sizes)?.[0] };
+      return { ...data, need: /Print size needed: [\d.]+ × [\d.]+ cm/.exec(sizes)?.[0], per: /\d+ parts \/ sheet/.exec(sizes)?.[0], use: /Part use [\d.]+ %/.exec(sizes)?.[0] };
     };
     const A = await read();
     await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true }); await partTab();
@@ -11692,7 +11692,7 @@ try {
     const B = await read();
     for (const [name, got] of [['applied', A], ['moved 5 mm', B]]) {
       assert.equal(got.ups, '2', `Ups, ${name}`); assert.equal(got.part, '100 x 60 mm', `Part L x W, ${name}`);
-      assert.match(got.per, /^\d+ parts per jumbo$/); assert.notEqual(got.per, '0 parts per jumbo', `Sizes, ${name}`);
+      assert.match(got.per, /^\d+ parts \/ sheet$/); assert.notEqual(got.per, '0 parts / sheet', `Sizes, ${name}`);
     }
     assert.equal(A.need, 'Print size needed: 20.5 × 6.0 cm', 'no grid: the box round the copies');
     assert.equal(B.need, 'Print size needed: 20.0 × 6.0 cm', 'the moved copy touches the other: 200 mm');
@@ -11992,7 +11992,8 @@ try {
     await has('size-need', /31\.0 × 12\.5 cm/);
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
     await says('use-sheet-1', '42.0 × 13.7 cm');
-    await has('size-sheet', /Part use 62\.7 %[\s\S]*Cut use 100\.0 % · wastage 0 cm²[\s\S]*9 sheets \(3 × 3\) · 54 parts per jumbo/);
+    await has('size-sheet', /6 parts \/ sheet · Part use 62\.7 %/);
+    assert.equal(await t('size-sheet').locator('.sizeplan').first().getAttribute('title'), 'Cut use 100.0 %\nWastage 0 cm²\n9 sheets (3 × 3)\n54 parts per jumbo');
     assert.equal(await t('size-roll').getAttribute('hidden'), '', 'no roll: the roll box is hidden, not just folded away');
     await t('use-sheet-0').click();
     await sheetIs('41', '14', '6', false);
@@ -12013,10 +12014,12 @@ try {
     await field('gapX').fill('6'); await field('rollW').fill('100');
     await says('use-roll-0', '33.3 × 12.5 cm');
     await says('use-roll-1', '31.5 × 12.5 cm · best');
-    await has('size-roll', /roll wastage 0\.0 %[\s\S]*3 across · 18 parts per 12\.5 cm of roll/);
+    await has('size-roll', /18 parts \/ 12\.5 cm · 3 across · Part use 86\.4 %/);
+    const rollTitle = () => t('size-roll').locator('.sizeplan').first().getAttribute('title');
+    assert.match(await rollTitle(), /^Cut use 100\.0 %\nRoll wastage 0\.0 %$/);
     assert.doesNotMatch(await box(), /Wastage .* over/);
     await field('rollLen').fill('1000');
-    await has('size-roll', /Wastage 10 cm² over 1000 cm/);
+    assert.match(await rollTitle(), /\nWastage 10 cm² over 1000 cm$/);
     await undo();
     await page.waitForFunction(() => document.querySelector('[data-key=rollLen]').value === '0', null, { timeout: 10000 });
     await field('rollLen').fill('1000');
@@ -12038,7 +12041,69 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 376 + 369: a grid a hair over 65 x 40 cm shows no "Too big" or "Does not fit"; the sheet boxes read cm', async () => {
+  await step('TODO 385: Sizes cards replan from the editable rounded print size and keep it on reopen', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Rounded size'), raw = newDoc(4);
+    addEntities(raw, roundRect(0, 0, 300, 300, 0));
+    made.parts.square = makePart('square', 'Square', raw, 1);
+    Object.assign(made.s, { sheetW: 400, sheetH: 400, gripTop: 4, gripBottom: 4, jumboL: 61, jumboW: 61, rollW: 61 });
+    made.placed = [{ partId: 'square', x: 10, y: 10, rot: 0 }, { partId: 'square', x: 410, y: 10, rot: 0 }];
+    const open = async (name, buffer) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    await open('rounded-size.dxf', Buffer.from(writeDxf(layoutRaw(made))));
+    const L = t('rounded-w'), W = t('rounded-h'), warn = t('rounded-overlap');
+    const sheet = t('use-sheet-0'), roll = t('use-roll-0');
+    assert.equal(await t('rounded-size').isVisible(), true, 'Rounded up controls are below the print size needed');
+    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 30.8 cm', 'the off-sheet copy is out of the bounding box');
+    assert.match(await t('rounded-size').innerText(), /^Rounded up:/);
+    await becomes(() => Promise.all([L.inputValue(), W.inputValue()]), ['30.0', '31.0']);
+    await becomes(() => sheet.textContent(), '30.5 × 61.0 cm · best');
+    assert.match(await t('size-sheet').innerText(), /1 parts \/ sheet · Part use 48\.4 %/);
+    assert.match(await t('size-roll').innerText(), /2 parts \/ 31\.0 cm · 2 across · Part use 95\.2 %/);
+    const card = t('size-sheet').locator('.sizeplan').first();
+    await card.locator('.lbl').hover();
+    assert.match(await card.getAttribute('title'), /^Cut use 100\.0 %\n/);
+    assert.equal(await sheet.getAttribute('title'), 'Set the print sheet to this size');
+
+    const gripTop = page.locator('[data-key=gripTop]');
+    const copies = () => page.locator('[data-group=parts] [data-i]').evaluateAll((els) => els.map((e) => e.getAttribute('transform')));
+    const before = await copies();
+    await W.fill('30.5'); await W.press('Enter');
+    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3 mm');
+    await becomes(() => sheet.textContent(), '30.5 × 30.5 cm · best');
+    await becomes(() => roll.textContent(), '30.5 × 30.5 cm');
+    await becomes(() => gripTop.inputValue(), '4');
+    assert.deepEqual(await copies(), before);
+    await page.keyboard.press('Control+z');
+    await becomes(() => W.inputValue(), '31.0'); assert.equal(await warn.isVisible(), false);
+    await t('rounded-size').getByRole('button', { name: 'Decrease rounded W' }).click();
+    await becomes(() => W.inputValue(), '30.5');
+
+    const saved = await downloaded(() => page.keyboard.press('Control+s'));
+    await closeTabs(/./);
+    await open(saved.name, Buffer.from(saved.text, 'latin1'));
+    await becomes(() => W.inputValue(), '30.5');
+    assert.equal(await warn.innerText(), 'Parts overlap the gripper by 3 mm');
+    await becomes(() => sheet.textContent(), '30.5 × 30.5 cm · best');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: `${shotDir}/todo385-${theme}.png` });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await W.fill('29'); await W.press('Enter');
+    await becomes(() => W.inputValue(), '30.0', 'the parts are the floor');
+    await gripTop.fill('9');
+    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 31.3 cm');
+    await becomes(() => W.inputValue(), '31.5', 'the new needed size resets the edit');
+    assert.equal(await warn.isVisible(), false);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 376 + 369: a grid a hair over 65 x 40 cm still fits; the rounded print size is too big; the sheet boxes read cm', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 306.502, 119.85, 0));
     await t('picker').setInputFiles({ name: 'his-376.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
@@ -12055,7 +12120,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.waitForFunction(() => /65\.0 × 40\.0 cm/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
     await t('size-need').filter({ hasText: /65\.0 × 40\.0 cm/ }).waitFor();
-    assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
+    assert.match(await t('size-panel').innerText(), /Too big for the jumbo by 5 mm \(width\)/);
     assert.equal(await t('fit-note').isVisible(), false);
     assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
     assert.match(await t('size-strip').innerText(), /W cm[\s\S]*H cm/);
