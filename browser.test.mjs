@@ -12446,7 +12446,7 @@ try {
     await type({ upsAcross: '2', upsAlong: '3', gapX: '7', gapY: '9', grip: '12' });
     await run();
     const cells = await sheetRows.first().locator('td').allTextContents();
-    assert.deepEqual(cells.slice(2, 5), ['2 × 3', '7 × 9', '12']);
+    assert.deepEqual(cells.slice(2, 5), ['2 × 3 (6)', '7 × 9', '12']);
     await sheetRows.first().locator('td').nth(5).click();
     await dlg.waitFor({ state: 'detached' });
     const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v)));
@@ -12736,7 +12736,7 @@ try {
     await shows('ap-maxSets', '1');
     await becomes(() => ap('Decrease Max sets').isDisabled(), true);
     await run();
-    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1 (1)']);
     await t('ap-turns-all').click();
 
     // two or more: one Ups row, no strips, the one-part rows go
@@ -12759,7 +12759,7 @@ try {
 
     // back to A: its rows again. B alone: A's rows are not shown (a click would apply them to A); B's own run applied makes B the grid part, one Undo
     await tick('Plan A').check();
-    await becomes(async () => [...new Set(await cells(3))], ['1 × 1']);
+    await becomes(async () => [...new Set(await cells(3))], ['1 × 1 (1)']);
     await becomes(() => t('ap-stale').isVisible(), false);
     await becomes(() => t('ap-multi').isDisabled(), false);
     await tick('Plan A').uncheck(); await tick('Plan B').check();

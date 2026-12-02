@@ -277,7 +277,7 @@ export function planCells(kind, plan, bestEqual) {
   return [
     [kind === 'roll' ? 'Roll' : 'Sheet'],
     printSizes,
-    lines((s) => `${s.cols} × ${s.rows}`),
+    lines((s) => `${s.cols} × ${s.rows} (${s.cols * s.rows})`),
     lines((s) => `${n(s.gapX)}${gap(s.extraCols)} × ${n(s.gapY)}${gap(s.extraRows)}`),
     lines((s) => n(s.grip)),
     parts,

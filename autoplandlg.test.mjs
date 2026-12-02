@@ -46,7 +46,9 @@ test("planCells: the engine's own sheet and roll plans; strips of different size
   const { sheet, roll } = autoPlan(input);
   const s = planCells('sheet', sheet[0]), ro = planCells('roll', roll[0]);
   assert.equal(s.length, 7);
-  assert.deepEqual([s[0], s[2], s[3], s[4]], [['Sheet'], ['2 × 8'], ['8 × 8 + 7'], ['15']]);
+  assert.deepEqual([s[0], s[2], s[3], s[4]], [['Sheet'], ['2 × 8 (16)'], ['8 × 8 + 7'], ['15']]);
+  const ups = (cols, rows) => planCells('sheet', { ...sheet[0], strips: [{ ...sheet[0].strips[0], cols, rows }] })[2];
+  assert.deepEqual([ups(3, 4), ups(1, 1)], [['3 × 4 (12)'], ['1 × 1 (1)']]);
   assert.deepEqual(s[5], [`${sheet[0].parts} per jumbo`]);
   assert.match(s[6][0], /^\d+ cm²$/);
   assert.deepEqual(ro[0], ['Roll']);
