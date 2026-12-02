@@ -29,7 +29,7 @@ export function jumboOver({ jumboL, jumboW, needW, needH }) {
 export const rollOver = ({ rollW, needW, needH }) => +((Math.min(needW, needH) - rollW) * 10).toFixed(2);
 
 /** A print size or roll length, rounded up to the next 0.5 cm. */
-export const roundUpHalf = (cm) => Math.ceil(cm * 2 - 1e-6) / 2;
+export const roundUpHalf = (cm) => Math.ceil((cm - 0.001) * 2) / 2; // 0.001 cm = autoplan's TOL (DECISIONS 376)
 
 /** One side of the rounded print size: a typed value may go down to the parts' extent, in cm. */
 export function roundedSide(need, gripMm, edited) {

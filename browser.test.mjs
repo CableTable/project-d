@@ -12103,7 +12103,7 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 376 + 369: a grid a hair over 65 x 40 cm still fits; the rounded print size is too big; the sheet boxes read cm', async () => {
+  await step('TODO 376 + 369: a grid a hair over 65 x 40 cm shows no "Too big" or "Does not fit"; the sheet boxes read cm', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 306.502, 119.85, 0));
     await t('picker').setInputFiles({ name: 'his-376.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
@@ -12120,7 +12120,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.waitForFunction(() => /65\.0 × 40\.0 cm/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
     await t('size-need').filter({ hasText: /65\.0 × 40\.0 cm/ }).waitFor();
-    assert.match(await t('size-panel').innerText(), /Too big for the jumbo by 5 mm \(width\)/);
+    assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
     assert.equal(await t('fit-note').isVisible(), false);
     assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
     assert.match(await t('size-strip').innerText(), /W cm[\s\S]*H cm/);

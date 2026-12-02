@@ -28,6 +28,7 @@ test('division: the smallest of /1../16 that holds the need, never rounded up pa
 
 test('roll length rounds up to 0.5 cm', () => {
   assert.deepEqual([40.1, 40.5, 29.108, 46.8].map(roundUpHalf), [40.5, 40.5, 29.5, 47]);
+  assert.deepEqual([65.0004, 65.001, 65.0011].map(roundUpHalf), [65, 65, 65.5]);   // TOL 0.001 cm (376)
 });
 
 test('rounded print size keeps exact half steps and clamps edits to the parts (TODO 385)', () => {
