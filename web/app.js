@@ -13231,11 +13231,12 @@ function sheetMove(e, force = false) {
   if (!g) return;
   if (!g.moved && !g.hot && !force) { if (Math.hypot(e.clientX - g.cx, e.clientY - g.cy) <= 4) return; g.moved = true; }
   if (!g.moved && !g.hot) return;
-  // the dragged line (the side, or its gripper line: the side then lies its gripper's mm outside it) goes where the pointer is, unless it or the
-  // side's other line comes within 10 px of a part's outer edge: the nearer one goes onto it (TODO 348, 362; Alt skips): snapped to 0.01 mm, else whole mm
+  // the dragged line (the side, or its gripper line: the side then lies its gripper's mm outside it) goes where the pointer is, unless the line that
+  // meets the parts (the gripper line on a side with a gripper, else the side) comes within 10 px of a part's outer edge: it goes onto it, so the part
+  // ends where the gripper starts (TODO 348, 362, 382; Alt skips): snapped to 0.01 mm, else whole mm
   const lay = curLay(), x = g.side === 'left' || g.side === 'right', off = g.off || 0, pt = sheetAt(e.clientX, e.clientY), at = pt[x ? 0 : 1], axis = x ? 'x' : 'y';
   const other = (g.side === 'top' || g.side === 'right' ? 1 : -1) * (off || -gripOf(state, g.side));          // from the dragged line to the other one
-  const near = e.altKey || !lay ? [] : [0, other].flatMap((d) => { const edge = partEdgeSnap(lay.parts, snapPlaced(), axis, at + d, 10 / view.scale); return edge == null ? [] : [{ v: edge - d, edge }]; });
+  const near = e.altKey || !lay ? [] : [off ? 0 : other].flatMap((d) => { const edge = partEdgeSnap(lay.parts, snapPlaced(), axis, at + d, 10 / view.scale); return edge == null ? [] : [{ v: edge - d, edge }]; });
   near.sort((a, b) => Math.abs(a.v - at) - Math.abs(b.v - at));
   const v = near[0]?.v ?? at, lo = off ? Math.ceil(SHEET_MIN + gripOf(state, x ? 'left' : 'top') + gripOf(state, x ? 'right' : 'bottom')) : SHEET_MIN;
   g.snapped = near.length > 0;

@@ -375,6 +375,7 @@
   "TODO 348: every side's gripper line moves its sheet edge, the parts stay where they are on the screen; a gripper-0 side drags by its handle and snaps to a part edge": 1.5,
   "TODO 348: Measure snaps to the gripper line (its middle), not on a side with gripper 0": 1,
   "TODO 362: every sheet resize path snaps to a part edge within 10 px: a gripper side puts the sheet edge or the gripper line on it (line or handle drag), click-then-click, a second layout tab; Alt skips": 6,
+  "TODO 382: a gripper side snaps its gripper line, not the side, to a part edge; the part stays out of the gripper band; the opposite side unchanged": 3,
   "TODO 367 + 368: a part dragged to snap onto the top gripper line is not orange; a gripper line drag that snaps shows the snap marker, gone when it lets go, on Esc and on drop": 3.8,
   "TODO 150: Layouts: hovering where two placed parts cross shows the intersection marker; a Line starts exactly there": 2.5,
   "Compare: File → Compare drawings… opens a Compare tab with the open drawings as 1 and 2, differences listed and glowing": 2.93,

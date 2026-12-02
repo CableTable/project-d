@@ -22120,13 +22120,19 @@ try {
     const snapped = (w, h) => `W ${w} × H ${h} mm / Snapped to part`;
     await setGrips({ Top: 20, Right: 20, Bottom: 20, Left: 20 });
     await page.keyboard.press('Escape');
-    await tries('top line, sheet edge', null, [300, 463], snapped(1000, 480), { from: [300, 680] });
-    await tries('right line, sheet edge', null, [783, 600], snapped(800, 700), { from: [980, 600] });
-    await tries('left line, sheet edge', null, [123, 600], snapped(900, 700), { from: [20, 600] });
-    await tries('bottom line, sheet edge', null, [300, 383], snapped(1000, 340), { from: [300, 20] });
+    // TODO 382: a gripper side snaps its gripper line only; the sheet edge 3 mm from a part edge no longer snaps (the part would lie under the gripper)
+    const free = /Whole mm only$/;
+    await tries('top line, gripper line', null, [300, 480.6], snapped(1000, 500), { from: [300, 680] });
+    await tries('right line, gripper line', null, [800.6, 600], snapped(820, 700), { from: [980, 600] });
+    await tries('left line, gripper line', null, [99.4, 600], snapped(920, 700), { from: [20, 600] });
+    await tries('bottom line, gripper line', null, [300, 359.4], snapped(1000, 360), { from: [300, 20] });
+    await tries('top line, sheet edge no longer snaps', null, [300, 463], free, { from: [300, 680] });
+    await tries('right line, sheet edge no longer snaps', null, [783, 600], free, { from: [980, 600] });
+    await tries('left line, sheet edge no longer snaps', null, [123, 600], free, { from: [20, 600] });
+    await tries('bottom line, sheet edge no longer snaps', null, [300, 383], free, { from: [300, 20] });
     if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
     await tries('right handle on a gripper side, gripper line','right', [823, 350], snapped(820, 700));
-    await tries('right handle on a gripper side, sheet edge', 'right', [803, 350], snapped(800, 700));
+    await tries('right handle on a gripper side, sheet edge no longer snaps', 'right', [803, 350], free);
     // the drop commits what the readout showed: the gripper line on Plate A's right edge (800), the sheet edge its 20 mm beyond
     await dragSide('right', 823, 350);
     let size = await sheetSize();
@@ -22147,6 +22153,31 @@ try {
     await tries('second layout tab', 'right', [803, 350], snapped(800, 700));
     await page.keyboard.press('Escape');
     assert.deepEqual(bad, []);
+  });
+
+  await step('TODO 382: a gripper side snaps its gripper line, not the side, to a part edge; the part stays out of the gripper band; the opposite side unchanged', async () => {
+    await threeParts();                                                     // a part's right edge at 800
+    await setGrips({ Top: 0, Right: 20, Bottom: 0, Left: 0 });
+    if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
+    const readout = (re) => page.waitForFunction((s) => new RegExp(s).test(`${document.querySelector('[data-testid=sheet-readout]')?.textContent} / ${document.querySelector('.ssel-whole')?.textContent}`), re.source);
+    const screen0 = await partsOnScreen(), left0 = await handleAt('left'), xy0 = await placedXY();
+    await dragSide('right', 803, 350, { hold: true });                      // the side 3 mm from the part edge: before, it snapped onto it and the gripper band lay over the part
+    await readout(/^W 80[1-5] × H 700 mm \/ Whole mm only$/);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('[data-testid=sheet-readout]'));
+    if (!(await page.locator('[data-testid=sheet-handle]').count())) { await layoutTab(); await t('sheet-select').click(); }
+    await dragSide('right', 823, 350, { hold: true });                      // the gripper line 3 mm from it: it snaps, the side lies the gripper's 20 mm outside
+    await readout(/^W 820 × H 700 mm \/ Snapped to part$/);
+    await page.mouse.up();
+    await sizeChanged('sheetW', 1000);
+    assert.deepEqual(await sheetSize(), ['820', '700'], 'W = part edge 800 + gripper 20: the part ends where the gripper starts');
+    await shows('[data-key=gripRight]', '20', 'value');
+    sameOnScreen(await partsOnScreen(), screen0, 'right side');
+    assert.deepEqual(await placedXY(), xy0, 'the parts did not move');
+    const left1 = await handleAt('left');
+    assert.ok(Math.abs(left1.x - left0.x) <= 1, `the opposite side stays: ${left0.x} -> ${left1.x}`);
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Escape');
   });
 
   await step('TODO 348: Measure snaps to the gripper line (its middle), not on a side with gripper 0', async () => {
