@@ -666,6 +666,8 @@ function buildStartScreen() {
   return ui.startScreen;
 }
 
+/** Does this Modify command work here? Everywhere on a drawing; on a layout the LAY_MODS ones (Rotate: a placed part or loose objects only). */
+const modOk = (id) => !curLay() || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id));
 function buildMenus() {
   // an item: [text, action, shortcut hint (shown, and only a hint for a key that is really bound), enabled? (a function, asked when the menu opens)]
   const menus = {
@@ -699,7 +701,7 @@ function buildMenus() {
   };
   menus.Draw = [['Line', 'line', 'L'], ['Polyline', 'polyline', 'P'], ['Pen', 'pen', null], ['Rectangle', 'rect', 'R'], ['Rounded rectangle', 'rrect', 'RR'], ['Circle', 'circle', 'C'],
     ['Ellipse', 'ellipse', 'EL'], ['Arc', 'arc', 'A'], ['Text', 'text', 'T'], ['Divide', 'divide', 'DIV'], ['Measure points', 'measurepoints', 'ME']].map(([text, id, key]) => [text, () => setTool(id), key, null, null, false, undefined, id === 'circle' ? circleRows : id === 'arc' ? arcRows : null]);       // every draw tool works on a layout too (156b2); Circle and Arc open their modes as a submenu (346a, 347c)
-  menus.Modify = [['Move', 'move', 'MV'], ['Copy', 'copy', 'CO'], ['Stretch', 'stretch', 'STR'], ['Array', 'array', 'AR'], ['Rotate', 'rotate', 'RO'], ['Align', 'align', 'AL'], ['Scale', 'scale', 'SC'], ['Fillet', 'fillet', 'F'], ['Offset', 'offset', 'O'], ['Trim', 'trim', 'TR'], ['Extend', 'extend', 'EX'], ['Mirror', 'mirror', 'MI'], ['Reverse', 'reverse', null]].map(([text, id, key]) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => !curLay() || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id))]);
+  menus.Modify = [['Move', 'move', 'MV'], ['Copy', 'copy', 'CO'], ['Stretch', 'stretch', 'STR'], ['Array', 'array', 'AR'], ['Rotate', 'rotate', 'RO'], ['Align', 'align', 'AL'], ['Scale', 'scale', 'SC'], ['Fillet', 'fillet', 'F'], ['Offset', 'offset', 'O'], ['Trim', 'trim', 'TR'], ['Extend', 'extend', 'EX'], ['Mirror', 'mirror', 'MI'], ['Reverse', 'reverse', null]].map(([text, id, key]) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => modOk(id)]);
   menus.Modify.push(['Text to outlines', () => textToOutlines(), 'TXO']);
   menus.Modify.push(['Burst', burstSelected]);
   menus.Modify.push(['Explode', explodeSelected, 'X']);
@@ -3752,13 +3754,33 @@ function layoutBoxSelect(r, e) {
 function layoutMenu(e) {
   const hit = e.target.closest && e.target.closest('[data-i]');
   if (hit) { const i = Number(hit.dataset.i); if (!selIdxs().includes(i)) { selectMany(groupIdxs(i), i); update(); } }
-  const items = selItems();
-  if (!items.length) return;
-  const many = items.length > 1;
-  popMenu(e.clientX, e.clientY, [['Duplicate', duplicate, 'Ctrl+D'], ['Mirror X', () => mirrorSel('x'), 'MX'], '-',
-    ['Group', groupSel, 'Ctrl+G', many && !wholeGroup()], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', items.some((x) => x.p.g)],
-    ['Lock', () => lockSel(true), null, items.some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, items.some((x) => x.p.lock)], '-',
-    ['Measure from here', () => { setTool('measure'); measurePoint(curDoc(), sheetAt(e.clientX, e.clientY)); }], ['Delete', deletePlaced, 'Del']]);
+  const items = selItems();                                        // Group, Ungroup and Delete are in the shared Edit menu (canvasMenu)
+  canvasMenu(e, items.length ? [['Duplicate', duplicate, 'Ctrl+D'], ['Mirror X', () => mirrorSel('x'), 'MX'],
+    ['Lock', () => lockSel(true), null, items.some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, items.some((x) => x.p.lock)],
+    ['Measure from here', () => { setTool('measure'); measurePoint(curDoc(), sheetAt(e.clientX, e.clientY)); }]] : []);
+}
+const deselectAll = () => { const d = editable(); if (d) setSel(d, new Set()); else if (curLay()) { selectMany([]); update(); } };
+/** TODO 388b: the canvas right-click menu with no tool on: AutoCAD's Default menu (nothing selected) or Edit menu (a selection), with the commands D has; `own` = this tab's own items, a group on top. */
+function canvasMenu(e, own = []) {
+  const lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
+  if (!n && activeCmd()) return;                                   // a tool is on: right-click is Enter there, not a menu
+  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name)), can = !!(lay || d);
+  const repeat = [last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !!last];
+  const paste = ['Paste', pasteSelection, 'Ctrl+V', can];
+  if (!n) {
+    popMenu(e.clientX, e.clientY, [repeat, '-', paste, '-',
+      ['Undo', () => undoCurrent(), 'Ctrl+Z', !!state.paste || !!state.grip || !!historyOf(curDoc())?.canUndo], ['Redo', () => undoCurrent(true), 'Ctrl+Y', !!historyOf(curDoc())?.canRedo],
+      ['Pan', cmd('pan')], ['Zoom extents', cmd('fit'), 'Ctrl+0'], '-',
+      ['Select all', cmd('selectall'), 'Ctrl+A', can], ['Quick select…', cmd('qselect'), null, can], ['Options…', showOptions]]);
+    return;
+  }
+  const grouped = lay ? n > 1 && !wholeGroup() : n > 1 && !wholeDrawingGroup(d.raw.groups, d.sel), grouping = lay ? items.some((x) => x.p.g) : [...d.sel].some((i) => groupOf(d.raw.groups, i));
+  popMenu(e.clientX, e.clientY, [...own, ...(own.length ? ['-'] : []), repeat, '-',
+    ['Cut', cutSelection, null, !!d], ['Copy', copySelection, 'Ctrl+C'], paste, '-',
+    ['Delete', () => (lay ? deletePlaced() : deleteSelection()), 'Del'], ['Move', cmd('move'), 'MV', modOk('move')], ['Copy selection', cmd('copy'), 'CO', modOk('copy')], ['Scale', cmd('scale'), 'SC', modOk('scale')],
+    ['Rotate', cmd('rotate'), 'RO', modOk('rotate')], ['Mirror', cmd('mirror'), 'MI', modOk('mirror')], '-',
+    ['Group', groupSel, 'Ctrl+G', grouped], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', grouping], '-',
+    ['Select similar…', () => popMenu(e.clientX, e.clientY, similarItems(d))], ['Deselect all', deselectAll, 'Esc'], '-', ['Properties', toggleProps, 'Ctrl+1']]);
 }
 
 // ---- Rulers and guides (TODO 38; mock-up R4c): mm rulers along the top and left of the canvas; guides are dragged out of them ----
@@ -4475,9 +4497,9 @@ function popMenu(x, y, items) {
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); hideMenu(); } };
   const away = (e) => { if (!m.contains(e.target)) hideMenu(); };
   setTimeout(() => { if (ui.ctx === m) document.addEventListener('pointerdown', away, true); }, 0);
-  document.addEventListener('keydown', esc, true);
+  window.addEventListener('keydown', esc, true);                      // window capture runs before a dialog's document capture Esc: the menu closes alone (388b)
   ui.ctx = m;
-  ui.ctxOff = () => { document.removeEventListener('keydown', esc, true); document.removeEventListener('pointerdown', away, true); };
+  ui.ctxOff = () => { window.removeEventListener('keydown', esc, true); document.removeEventListener('pointerdown', away, true); };
   return m;
 }
 function hideMenu() {
@@ -6922,18 +6944,17 @@ function attachCanvasEvents() {
     if (gh && guideTarget()) { guideMenu(e, Number(gh.dataset.guide)); return; }
     if (curLay()) { layoutMenu(e); return; }
     const d = editable();
-    if (!d || state.setlen) return;
+    if (state.setlen) return;
+    if (!d) { canvasMenu(e); return; }                           // a Compare tab with nothing editable picked, a PDF: the Default menu
     const p = toDrawing(d, e.clientX, e.clientY), hit = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d));
     if (hit >= 0 && !d.sel.has(hit)) clickSelect(d, p, false);
-    if (!d.sel.size) return;
-    const items = [['Select connected', () => selectConnected(d)], ['Duplicate', duplicate, 'Ctrl+D'],
-      ['Group', groupSel, 'Ctrl+G', d.sel.size > 1 && !wholeDrawingGroup(d.raw.groups, d.sel)],
-      ['Ungroup', ungroupSel, 'Ctrl+Shift+G', [...d.sel].some((i) => groupOf(d.raw.groups, i))],
-      ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
-      ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }], ['Delete', deleteSelection]];
+    if (!d.sel.size) { canvasMenu(e); return; }
     const partial = Ed.connectedSelection(edIndex(d), d.sel, Ed.chainTol(drawBox(d.fl), d.factor)).size > d.sel.size;
-    const actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
-    popMenu(e.clientX, e.clientY, partial ? [items[0], ...actions, ...items.slice(1)] : [...actions, ...items]);
+    const connect = ['Select connected', () => selectConnected(d)], actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
+    canvasMenu(e, [...(partial ? [connect, ...actions] : [...actions, connect]),       // a part of a longer outline is picked: Select connected comes first
+      ['Duplicate', duplicate, 'Ctrl+D'],
+      ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
+      ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }]]);
   });
   const resize = () => {
     clearTimeout(snapTimer);
@@ -13808,12 +13829,12 @@ function selectSimilar(by) {
   const what = by === 'layer' ? 'on layer ' + r.ref.layer : by === 'colour' ? PR.colourLabel(PR.effectiveColour(r.ref, r.layers || layerMap(d))).toLowerCase() : 'of the type ' + PR.typeName(r.ref).toLowerCase();
   note(`Selected ${r.list.length} shape${r.list.length === 1 ? '' : 's'} ${by === 'colour' ? 'in colour ' : ''}${what}`);
 }
+const similarItems = (d) => [['layer', 'Layer'], ['colour', 'Colour'], ['type', 'Type']].map(([by, text]) => { const r = similarList(d, by); return [`${text} (${r ? r.list.length : 0})`, () => selectSimilar(by), null, !!r && r.list.length > 0]; });
 function selectSimilarMenu(btn) {
   const d = editable();
   if (!d && !curLay()) return;
-  const items = [['layer', 'Layer'], ['colour', 'Colour'], ['type', 'Type']].map(([by, text]) => { const r = similarList(d, by); return [`${text} (${r ? r.list.length : 0})`, () => selectSimilar(by), null, !!r && r.list.length > 0]; });
   const b = btn.getBoundingClientRect();
-  popMenu(b.left, b.bottom + 2, items);
+  popMenu(b.left, b.bottom + 2, similarItems(d));
 }
 
 function fillTargets(d, targets, key) {

@@ -848,5 +848,6 @@
   "TODO 10c: Snap puts the 3D view on a drawing: a new drawing tab when none is open, else the last drawing tab; 150 mm wide, picture selected, pixels drawn, one Undo removes it": 5,
   "TODO 11: Snap on a layout puts the picture on the sheet: the layout tab is the last 2D tab, 150 mm wide, selected, pixels drawn; Undo / Redo, move, rotate, Auto plan leaves it; a recovered copy, Save As + reopen and Save as PDF keep it": 12,
   "TODO 388a: no browser right-click menu anywhere (Start screen, panel, dialog, command line); a text box gets Cut / Copy / Paste / Select all, greyed when it cannot run": 5,
+  "TODO 388b: canvas right-click, no tool: the Default menu with nothing selected (greyed what cannot run), the Edit menu on a selection with D's own items kept, Shift+right-click the same; a layout lists its own items on top; Esc in a dialog's text menu keeps the dialog and its text": 12,
   "TODO 111c: pasted picture": 6
 }

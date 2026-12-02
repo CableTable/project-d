@@ -7308,7 +7308,7 @@ try {
         await pick(80, 80);
         await pick(120, 100); await count(1);
         await pick(120, 100, 'right'); await q('ctx-menu').waitFor();
-        assert.deepEqual(await p.getByRole('menuitem').allTextContents(), ['Select connected', 'Extract part…', 'Keep only this', 'DuplicateCtrl+D', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Close', 'Measure from here', 'Delete']);
+        assert.deepEqual((await p.getByRole('menuitem').allTextContents()).slice(0, 6), ['Select connected', 'Extract part…', 'Keep only this', 'DuplicateCtrl+D', 'Close', 'Measure from here']);       // TODO 388b: D's items are the top group; Group, Ungroup and Delete are in the Edit menu below
         await p.screenshot({ path: `${shotDir}/155c-fixes-menu-${theme}.png` });
         await p.keyboard.press('Escape');
         await p.locator('[data-tool=contour]').click();
@@ -10406,7 +10406,7 @@ try {
     const p = await at(50, 0);
     await shotBoth('extract-menu', async () => { await page.mouse.click(p.x, p.y, { button: 'right' }); await page.waitForSelector('[data-testid=ctx-menu]'); }, async () => { await page.keyboard.press('Escape'); });
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    assert.deepEqual(await ctxItems(), ['Extract part…', 'Keep only this', 'Select connected', 'DuplicateCtrl+D', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Close', 'Measure from here', 'Delete']);
+    assert.deepEqual((await ctxItems()).slice(0, 6), ['Extract part…', 'Keep only this', 'Select connected', 'DuplicateCtrl+D', 'Close', 'Measure from here']);       // TODO 388b: D's items are the top group of the Edit menu
     await page.getByRole('menuitem', { name: 'Extract part…' }).click();
     await nameDlg.waitFor();
     assert.equal(await nameDlg.getAttribute('aria-label'), 'Extract part');
@@ -13875,9 +13875,10 @@ try {
     // the right-click menu
     await rightClickMm(p0[0] + 50, p0[1] + 30);
     await page.waitForSelector('[data-testid=ctx-menu]');
-    assert.deepEqual(await ctxItems(), ['DuplicateCtrl+D', 'Mirror XMX', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Lock', 'Unlock', 'Measure from here', 'DeleteDel']);
+    assert.deepEqual((await ctxItems()).slice(0, 5), ['DuplicateCtrl+D', 'Mirror XMX', 'Lock', 'Unlock', 'Measure from here']);      // TODO 388b: the layout items are the top group of the shared Edit menu (Group, Ungroup and Delete sit in it below)
     const enabled = await page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => !b.disabled));
-    assert.deepEqual(enabled, [true, true, false, false, false, true, true, true], 'Group / Ungroup / Lock are greyed on one locked part; Measure stays available');
+    assert.deepEqual(enabled.slice(0, 5), [true, true, false, true, true], 'Lock is greyed on one locked part; Measure stays available');
+    assert.deepEqual([enabled[15], enabled[16]], [false, false], 'Group / Ungroup are greyed on one locked part');
     await shotBoth('locked', async () => { if (!(await t('ctx-menu').count())) await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]'); }, async () => { await page.keyboard.press('Escape'); });
     await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]');
     await page.locator('[data-testid=ctx-menu] .mi', { hasText: 'Unlock' }).click();
@@ -42660,6 +42661,71 @@ try {
       assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'Plate 388');
       await p.keyboard.press('Escape');
     } finally { await context.close(); }
+  });
+
+  await step('TODO 388b: canvas right-click, no tool: the Default menu with nothing selected (greyed what cannot run), the Edit menu on a selection with D\'s own items kept, Shift+right-click the same; a layout lists its own items on top; Esc in a dialog\'s text menu keeps the dialog and its text', async () => {
+    const raw = newDoc(); addLayer(raw, 'Plate', { aci: 1 });
+    addEntities(raw, dxfLine(10, 10, 120, 10, { layer: 'Plate' }), dxfLine(10, 40, 120, 40, { layer: 'Plate' }), dxfLine(10, 70, 120, 70, { layer: 'Plate' }));
+    await openGrips(writeDxf(raw), 'rc388b.dxf');
+    const rc = async (x, y, shift = false) => {
+      const p = await at(x, y);
+      if (shift) await page.keyboard.down('Shift');
+      try { await page.mouse.click(p.x, p.y, { button: 'right' }); } finally { if (shift) await page.keyboard.up('Shift'); }
+      await t('ctx-menu').waitFor();
+    };
+    const rows = async () => (await menuRows()).map(([n, off]) => (/^Repeat /.test(n) ? ['Repeat ' + n.slice(7), off] : [n, off]));
+    const REST = [['Paste', false], ['Undo', true], ['Redo', true], ['Pan', false], ['Zoom extents', false], ['Select all', false], ['Quick select…', false], ['Options…', false]];
+    await typeCmd('ze');
+    await rc(60, 25);
+    assert.deepEqual(await rows(), [['Repeat FIT', false], ...REST], 'nothing selected: the Default menu; Undo and Redo greyed on a fresh drawing');
+    await shotBoth('rc388b-default', async () => { if (!(await t('ctx-menu').count())) await rc(60, 25); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(60, 25); await page.getByRole('menuitem', { name: 'Select all', exact: true }).click();
+    await waitSel('3 selected');
+    await rc(60, 25);
+    assert.deepEqual(await rows(), [['Extract part…', false], ['Keep only this', false], ['Select connected', false], ['Duplicate', false], ['Close', false], ['Measure from here', false], ['Repeat SELECTALL', false],
+      ['Cut', false], ['Copy', false], ['Paste', false], ['Delete', false], ['Move', false], ['Copy selection', false], ['Scale', false], ['Rotate', false], ['Mirror', false],
+      ['Group', false], ['Ungroup', true], ['Select similar…', false], ['Deselect all', false], ['Properties', false]], 'a selection: D\'s items on top, then AutoCAD\'s Edit order');
+    await shotBoth('rc388b-edit', async () => { if (!(await t('ctx-menu').count())) await rc(60, 25); }, async () => { await page.keyboard.press('Escape'); });
+    await rc(60, 25); await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
+    await waitSel('0 selected');
+    await rc(60, 25);
+    assert.deepEqual(await rows(), [['Repeat SELECTALL', false], ...REST], 'Deselect all: the Default menu again');
+    await page.keyboard.press('Escape');
+    await rc(60, 25, true);
+    assert.deepEqual(await rows(), [['Repeat SELECTALL', false], ...REST], 'Shift+right-click with no tool: the same menu');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-tool=line]').click();
+    const lp = await at(60, 25);
+    await page.mouse.click(lp.x, lp.y, { button: 'right' }); await page.waitForTimeout(250);
+    assert.equal(await t('ctx-menu').count(), 0, 'a tool is on: right-click stays Enter, no menu');
+    await page.locator('[data-tool=select]').click();
+    // a layout: its own items on top of the same Edit menu
+    await threeParts();
+    await dragMm([40, 500], [960, 150]);
+    await rc(20, 20);
+    const lay = await rows();
+    assert.deepEqual(lay.slice(0, 5), [['Duplicate', false], ['Mirror X', false], ['Lock', false], ['Unlock', true], ['Measure from here', false]], 'the layout menu items are a group on top');
+    assert.deepEqual(lay.slice(6).map(([n]) => n), ['Cut', 'Copy', 'Paste', 'Delete', 'Move', 'Copy selection', 'Scale', 'Rotate', 'Mirror', 'Group', 'Ungroup', 'Select similar…', 'Deselect all', 'Properties']);
+    assert.equal(lay[6][1], true, 'Cut is greyed on a layout');
+    await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
+    await rc(20, 20);
+    assert.deepEqual((await rows()).map(([n]) => n.replace(/^Repeat .*/, 'Repeat')), ['Repeat', 'Paste', 'Undo', 'Redo', 'Pan', 'Zoom extents', 'Select all', 'Quick select…', 'Options…'], 'a layout with nothing selected: the Default menu');
+    await page.keyboard.press('Escape');
+    // Esc in a text box menu inside a dialog closes only the menu
+    await openGrips(writeDxf(raw), 'rc388b.dxf');
+    await t('ptab-objects').click();
+    await page.locator('.or.layer[data-layer="Plate"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    await t('name-dialog').waitFor();
+    const box = t('name-input');
+    await box.fill('Plate 388b');
+    await box.click({ button: 'right' }); await t('ctx-menu').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await t('ctx-menu').count(), 0, 'Esc closes the menu');
+    assert.equal(await t('name-dialog').count(), 1, 'the dialog stays');
+    await becomes(() => box.inputValue(), 'Plate 388b', 'the typed name stays');
+    await page.keyboard.press('Escape');
+    assert.equal(await t('name-dialog').count(), 0, 'a second Esc closes the dialog');
   });
 
   await step('TODO 111c: pasted picture', async () => {
