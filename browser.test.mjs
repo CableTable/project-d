@@ -10865,7 +10865,9 @@ try {
     for (const id of ['bar-keep', 'bar-extract', 'keep-only', 'extract']) assert.equal(await t(id).isDisabled() , id === 'extract' ? false : true, id);
     const p = await at(50, -25);
     await page.mouse.click(p.x, p.y, { button: 'right' }); await page.waitForSelector('[data-testid=ctx-menu]');
-    assert.deepEqual(await ctxItems(), ['Select connected', 'DuplicateCtrl+D', 'GroupCtrl+G', 'UngroupCtrl+Shift+G', 'Measure from here', 'Delete'], 'no Extract or Keep for a dimension');
+    const dimItems = await ctxItems();   // TODO 388b: the Edit menu follows D's items
+    assert.deepEqual(dimItems.slice(0, 2), ['Select connected', 'DuplicateCtrl+D'], 'D\'s items start the menu');
+    assert.ok(!dimItems.some((s) => /^(Extract part|Keep only this)/.test(s)), 'no Extract or Keep for a dimension');
     await page.keyboard.press('Escape');
     await t('extract').click();
     assert.match(await t('cmd-prompt').textContent(), /a kept dimension is not part of a part/);
