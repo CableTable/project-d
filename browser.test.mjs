@@ -12978,7 +12978,7 @@ try {
   await step('TODO 379: Auto plan parts search hides rows and keeps ticks', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan search');
-    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Other C', 30, 30]]) {
+    for (const [id, name, w, ht] of [['a', 'S379 Plan A', 100, 60], ['b', 'S379 Plan B', 50, 40], ['c', 'S379 Other C', 30, 30]]) {
       const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
       made.parts[id] = makePart(id, name, doc, 1);
     }
@@ -12989,25 +12989,25 @@ try {
     await t('ptab-step').click();
     const dlg = t('ap-dialog'), search = t('ap-search'), head = t('ap-parts-head');
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
-    // only this step's rows: earlier steps leave other parts in the library
-    const shown = async () => (await t('ap-list').locator('.nrow:visible .nnm').allTextContents()).filter((n) => /^(Plan|Other) /.test(n));
+    // only this step's rows: earlier steps leave other parts ('Plan C', 'Other part') in the library
+    const shown = async () => (await t('ap-list').locator('.nrow:visible .nnm').allTextContents()).filter((n) => n.startsWith('S379 '));
     const open = async () => { await page.locator('[data-tool=autoplan]').click(); await dlg.waitFor(); };
     await open();
     await becomes(() => search.getAttribute('placeholder'), 'Search by name');
     await becomes(() => head.textContent(), 'Parts');
-    await becomes(shown, ['Plan A', 'Plan B', 'Other C']);
-    await search.fill('  PLAN ');                                // trimmed, any case
-    await becomes(shown, ['Plan A', 'Plan B']);
+    await becomes(shown, ['S379 Plan A', 'S379 Plan B', 'S379 Other C']);
+    await search.fill('  S379 PLAN ');                           // trimmed, any case
+    await becomes(shown, ['S379 Plan A', 'S379 Plan B']);
     await becomes(() => head.textContent(), 'Parts', 'the hidden part is not ticked');
-    await tick('Plan B').check();
+    await tick('S379 Plan B').check();
     await becomes(() => t('ap-part').textContent(), '2 parts ticked');
-    await search.fill('other');
-    await becomes(shown, ['Other C']);
+    await search.fill('s379 other');
+    await becomes(shown, ['S379 Other C']);
     await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
-    await tick('Other C').check();
+    await tick('S379 Other C').check();
     await becomes(() => t('ap-part').textContent(), '3 parts ticked', 'the hidden ticks still count');
     await becomes(() => head.textContent(), 'Parts (2 ticked hidden)');
-    await tick('Other C').uncheck();
+    await tick('S379 Other C').uncheck();
     await becomes(() => t('ap-part').textContent(), '2 parts ticked');
     await search.fill('zzz');
     await becomes(shown, []);
@@ -13024,7 +13024,7 @@ try {
     await search.focus();
     await page.keyboard.press('Escape');                         // the first Esc clears the box, the dialog stays
     await becomes(() => search.inputValue(), '');
-    await becomes(shown, ['Plan A', 'Plan B', 'Other C']);
+    await becomes(shown, ['S379 Plan A', 'S379 Plan B', 'S379 Other C']);
     await becomes(() => t('ap-nomatch').isVisible(), false);
     await becomes(() => head.textContent(), 'Parts');
     assert.equal(await dlg.isVisible(), true, 'the dialog is still open');
