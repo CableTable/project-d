@@ -211,10 +211,10 @@ const TOOLS = [
   { id: 'mirror', label: 'Mirror', join: 'round', svg: '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>' },
   { sep: true },
   { id: 'step', label: 'Step and repeat', svg: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>' },
-  { id: 'nest', label: 'Auto-nest', description: 'Auto-nest mixed parts', svg: '<rect x="3" y="3" width="10" height="8" rx="1"/><circle cx="18" cy="7" r="3.5"/><rect x="3" y="14" width="6" height="7" rx="1"/><rect x="11.5" y="14" width="9.5" height="7" rx="1"/>' },
+  { id: 'autoplan', label: 'Auto plan', description: 'Auto plan: print sizes and parts for the jumbo', svg: '<rect x="3" y="3" width="10" height="8" rx="1"/><circle cx="18" cy="7" r="3.5"/><rect x="3" y="14" width="6" height="7" rx="1"/><rect x="11.5" y="14" width="9.5" height="7" rx="1"/>' },
   { id: 'measure', label: 'Measure', join: 'round', svg: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>' },
 ];
-const BUILT = new Set(['select', 'pan', 'step', 'measure', 'dimension', 'leader', 'balloon', 'contour', 'text', 'move', 'copy', 'stretch', 'array', 'rotate', 'scale', 'fillet', 'chamfer', 'break', 'breakatpoint', 'lengthen', 'join', 'shape', 'close', 'reverse', 'divide', 'measurepoints', 'align', 'offset', 'trim', 'extend', 'mirror', 'nest', ...DR.KINDS]);
+const BUILT = new Set(['select', 'pan', 'step', 'measure', 'dimension', 'leader', 'balloon', 'contour', 'text', 'move', 'copy', 'stretch', 'array', 'rotate', 'scale', 'fillet', 'chamfer', 'break', 'breakatpoint', 'lengthen', 'join', 'shape', 'close', 'reverse', 'divide', 'measurepoints', 'align', 'offset', 'trim', 'extend', 'mirror', 'autoplan', ...DR.KINDS]);
 // the Dimension button's flyout (mock-up R8a, Option A): [type, name, typed command, icon (20 px box), the command line's name]
 const DIM_TYPES = [
   ['auto', 'Automatic', 'DIM', '<path d="M3 15L11 7M3 15l3-1M3 15l1-3M11 7l-3 1M11 7l1 3"/><circle cx="14.5" cy="13.5" r="3.5"/>', 'DIM'],
@@ -894,8 +894,8 @@ function ribbonButton(label, svg, action, { small = false, enabled = () => true,
 }
 function ribbonTool(id, small = false) {
   const t = TOOLS.find((t) => t.id === id);
-  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'nest' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
-    { small, enabled: () => id === 'step' || id === 'nest' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
+  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'autoplan' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
+    { small, enabled: () => id === 'step' || id === 'autoplan' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
   if (id === 'dimension') {
     b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, '▾'));
     b.setAttribute('aria-haspopup', 'menu');
@@ -1007,7 +1007,7 @@ function ribbonContents(kind) {
       btn('Parts library', '<rect x="3" y="4" width="5" height="16"/><rect x="10" y="4" width="5" height="16"/><path d="M17 5l4 1-3 15-4-1z"/>', showLibrary, { command: 'library' }),
       btn('Extract part…', '<rect x="3" y="3" width="10" height="10" stroke-dasharray="2 2"/><path d="M10 10l10 10M14 20h6v-6"/>', extractPart, { command: 'extract' }),
       btn('Title block', '<rect x="3" y="4" width="18" height="16"/><path d="M11 20v-5h10M3 15h8M15 15v5"/>', titleBlockCommand, { description: 'One title block per sheet: a block with fields (title, drawing no., rev, scale, sheet size, date, drawn by, material, file). Pressed again it selects it' })),
-    group('Step and repeat', ribbonTool('step'), ribbonTool('nest')), group('Modify', stack(ribbonTool('copy', true), ribbonTool('stretch', true)), ribbonTool('rotate'), ribbonTool('fillet', true), ribbonTool('contour'), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))), group('Properties', stack(...colourBtns())), shaping()];
+    group('Step and repeat', ribbonTool('step'), ribbonTool('autoplan')), group('Modify', stack(ribbonTool('copy', true), ribbonTool('stretch', true)), ribbonTool('rotate'), ribbonTool('fillet', true), ribbonTool('contour'), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))), group('Properties', stack(...colourBtns())), shaping()];
   if (kind === 'drawing') {
     groups.push(group('Modify', stack(ribbonTool('move', true), ribbonTool('rotate', true), ribbonTool('mirror', true)),
       stack(ribbonTool('copy', true), ribbonTool('stretch', true), ribbonTool('scale', true)), stack(ribbonTool('offset', true), ribbonTool('array', true)),
@@ -1932,7 +1932,7 @@ function buildRail() {
     if (t.sep) return h('div', { class: 'sep', 'aria-hidden': 'true' });
     const off = !BUILT.has(t.id);                                  // not built yet: greyed, with its name in the tooltip, and a click only says so
     const b = h('button', { class: 'tool' + (off ? ' off' : ''), type: 'button', 'aria-label': t.label, title: off ? t.label + ' · Not built yet' : commandTooltip(t.label, t.id, t.description), 'aria-disabled': off ? 'true' : null, 'data-tool': t.id }, icon(t.svg, { cap: t.cap, join: t.join }));
-    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'nest') openAutoPlanDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
+    b.addEventListener('click', () => { if (off) note(t.label + ': not built yet'); else if (t.id === 'autoplan') openAutoPlanDialog(); else if (t.id === 'step' && curLay()) DO.step(); else if (!b.dataset.held) startButtonTool(t.id); delete b.dataset.held; });
     ui.toolBtns[t.id] = b;
     if (t.id === 'dimension') dimButton(b);
     if (t.id === 'circle' || t.id === 'arc') { modeButton(b, t.id); paintModeButton(t.id); }
@@ -2471,7 +2471,7 @@ function buildPanel() {
       ribbonButton('Auto fit', '<rect x="3" y="4" width="18" height="16" stroke-dasharray="3 2"/><rect x="7" y="8" width="10" height="8"/>', autoFitSheet, { small: true, description: 'Fits the sheet to the selected parts, or to every part, plus the grippers.' })),
     ribbonGroup('Marks', check('crop', 'Crop marks'), check('reg', 'Reg marks')),
       ribbonGroup('Guides', ...[['y', '+ Horizontal'], ['x', '+ Vertical']].map(([axis, label]) => ribbonButton(label, axis === 'y' ? '<path d="M3 12h18" stroke-dasharray="3 2"/><path d="M12 5v4M10 7h4"/>' : '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M17 10h4M19 8v4"/>', () => addTypedGuide(axis, ui.ribbonGuide))), ribbonStack(ribbonField('x or y', ui.ribbonGuide = h('input', { class: 'fld', 'aria-label': 'Guide position in mm', oninput: (e) => flagInvalid(e.target, false) })))),
-    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('nest')));
+    ribbonGroup('Parts', ribbonButton('Fit', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit), ribbonTool('autoplan')));
   ui.sheetSelBtn.dataset.testid = 'sheet-select';
   ui.ribbonCache.append(ui.sheetSec);
 
@@ -2528,12 +2528,10 @@ function buildPanel() {
       h('span', { class: 'lbl' }, 'Grippers, mm'),
       h('div', { class: 'grid2', role: 'group', 'aria-label': 'Grippers, mm', 'data-testid': 'grippers' }, ...Object.values(GRIP_KEYS).map(sheetField)),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Rotate', ui.rotate), h('label', { class: 'field' }, 'Align', ui.align))),
-    // the count line and Auto-nest stay in view at the bottom of the panel (sticky), however far the panel is scrolled
+    // The count line stays in view at the bottom of the panel as it scrolls.
     ui.stepFoot = h('div', { class: 'stepfoot', 'data-testid': 'step-foot' },
       h('div', { class: 'readout' }, ui.count, h('span', null, ui.grid), ui.pctSheet),
-      ui.fitNote, ui.stepHint,
-      h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', type: 'button', title: 'Pack mixed parts by their real outline', 'data-testid': 'nest', onclick: () => openAutoPlanDialog() }, 'Auto-nest…'))),
+      ui.fitNote, ui.stepHint),
     ui.gapSec = h('section', { 'data-testid': 'gap-panel' },
       h('h2', { class: 'sec' }, 'Extra gaps'),
       h('span', { class: 'lbl' }, 'Click a gap between two rows or columns.'),
@@ -5672,7 +5670,7 @@ const DO = {
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
-  extract: () => extractPart(), nest: () => openAutoPlanDialog(), trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
+  extract: () => extractPart(), autoplan: () => openAutoPlanDialog(), autofit: autoFitSheet, trace: () => traceBitmap(), rotatebackground: () => rotateBackground(), textoutlines: () => textToOutlines(),
   weld: () => shapeSelection('weld'), shapetrim: () => shapeSelection('trim'), intersect: () => shapeSelection('intersect'),
   explode: () => explodeSelected(),
   burst: () => burstSelected(),
@@ -13367,7 +13365,7 @@ function resizeSheet(side, newW, newH) {
 /** Auto fit (TODO 363): the sheet fits the selected parts / layout objects, else every part; what is on the screen stays where it is. One undo step. */
 function autoFitSheet() {
   const d = curDoc(), lay = d && d.lay;
-  if (!lay) return;
+  if (!lay) { note('Auto fit works on a layout'); return; }
   const picked = sheetSelOn() ? [] : selIdxs().map((i) => placedNow[i]);       // the sheet selected: its parts' own selection is not shown
   const f = LD.autoFit(lay, picked, SHEET_MAX);
   if (f.error) { note(f.error); return; }

@@ -20,7 +20,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Apply**: Commits the current preview, which in Step and repeat turns the grid into separate placed parts. Where: `web/app.js`. Avoid: Save.
 
-**Auto-nest**: Packs mixed parts by their actual outlines from the sheet's bottom-left, using allowed quarter turns and keeping gaps and grippers clear. Where: `DECISIONS.md`, Auto-nest method and UI.
+**Auto-nest**: The former tool for packing mixed parts by their actual outlines. Folded into Auto plan (TODO 373 / 381). Where: `DECISIONS.md`, Auto-nest method and UI.
 
 **Automatic dimension**: The `DIM` command: hover a line, arc or circle to see the dimension a click would make, click it, then place it; it repeats until Enter or Esc. Where: `DECISIONS.md`, TODO 155l1, 155l2. Avoid: Dimension type picker.
 
@@ -200,7 +200,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Micro piece**: An entity whose own path length is at most the Join gaps tolerance and whose end is within that tolerance of an entity longer than the tolerance. Join gaps removes these pieces before joining, reports the count and restores them with the joins in one Undo. A lone tiny entity stays. Where: `web/edit.js`; `DECISIONS.md`, Join gaps: micro pieces.
 
-**Nest**: The packed arrangement of parts produced by Auto-nest, also the command name that opens its dialog. Where: `DECISIONS.md`, Auto-nest method and UI.
+**Nest**: The packed arrangement of parts. The command that opens Auto plan is `autoplan` (aliases `ap`, `nest` and `n`). Where: `DECISIONS.md`, Auto plan (TODO 381).
 
 **Centre on page**: The layout command that moves the selection as one block until its bounding-box centre meets the whole sheet's centre, ignoring grippers. Where: Arrange section, Arrange menu, typed `cp`.
 
@@ -241,7 +241,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Sheet**: The physical output rectangle with a typed width and height in mm, whose bottom-left is the layout origin. In a multi-page PDF tab, a sheet is one original PDF page, with its own drawing edits and Undo; deleting another sheet keeps its original page number. Where: `DECISIONS.md`, Sheets and Open DXF; PDF sheets keep their edits (TODO 117). Avoid: Drawing extents; the whole canvas.
 
-**Step and repeat**: Fills a layout with a regular grid of one part using rows, columns, rotation and gaps. Where: `TODO.md`, items 7 and 8; `web/layout.js`. Avoid: Auto-nest of mixed parts.
+**Step and repeat**: Fills a layout with a regular grid of one part using rows, columns, rotation and gaps. Where: `TODO.md`, items 7 and 8; `web/layout.js`. Avoid: Auto plan for mixed parts.
 
 **Tiny gaps**: Nearly meeting outline ends found within a chosen tolerance and joined by moving the ends together. Where: `TODO.md`, item 46; `DECISIONS.md`, Preflight: warn, not block.
 

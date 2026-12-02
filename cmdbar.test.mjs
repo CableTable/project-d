@@ -58,6 +58,13 @@ test('TODO 349: cph and cpv resolve in every tab, cp still centres on both axes'
   }
 });
 
+test('TODO 381/383: Auto plan and Auto fit names and aliases resolve', () => {
+  for (const tab of ['draw', 'layout', 'compare']) {
+    for (const word of ['autoplan', 'ap', 'nest', 'n']) assert.equal(CB.resolve(word, tab).name, 'autoplan');
+    for (const word of ['autofit', 'af']) assert.equal(CB.resolve(word, tab).name, 'autofit');
+  }
+});
+
 test('every name and alias is lower case, and no command repeats a word on the same tab', () => {
   for (const tab of ['draw', 'layout']) {
     const seen = new Map();

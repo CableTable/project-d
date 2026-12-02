@@ -5263,9 +5263,9 @@ try {
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
   });
 
-  await step('tools: every rail tool is built (none greyed); Auto-nest opens its dialog and does not become the tool; Select/Step work', async () => {
-    const line = page.locator('[data-tool=nest]');
-    assert.equal((await line.getAttribute('title')).split('\n')[0], 'Auto-nest (N)');
+  await step('tools: every rail tool is built (none greyed); Auto plan opens its dialog and does not become the tool; Select/Step work', async () => {
+    const line = page.locator('[data-tool=autoplan]');
+    assert.equal((await line.getAttribute('title')).split('\n')[0], 'Auto plan (AP)');
     assert.equal(await line.getAttribute('aria-disabled'), null);
     assert.equal(await page.locator('nav.rail button.off').count(), 0, 'nothing is greyed');
     await line.click();
@@ -7887,8 +7887,9 @@ try {
       await p.locator('[data-menu=Edit]').click(); await p.getByRole('menuitem', { name: 'Undo', exact: true }).click();
       await p.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '0');
 
-      // opened from the panel it is the usual dialog: Close, no New layout hint
-      await q('nest').click(); await q('ap-dialog').waitFor();
+      // Opened from the ribbon it is the usual dialog: Close, no New layout hint.
+      await p.locator('[data-ribbon-tab=Layout]').click();
+      await p.locator('.ribbon-body').getByRole('button', { name: 'Auto plan', exact: true }).click(); await q('ap-dialog').waitFor();
       await says('ap-close', /^Close$/);
       await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' });
       await p.waitForFunction(() => !/New layout: set the sheet/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
@@ -10894,7 +10895,7 @@ try {
     assert.equal(await partText(), 'outline · 272 × 120');
   });
 
-  await step('review: layout: the Dimensions row is the real count; the parts list says copies; Apply stays in view; each Add puts a new copy 10 mm further on', async () => {
+  await step('review: layout: the Dimensions row is the real count; the parts list says copies; the count stays in view; each Add puts a new copy 10 mm further on', async () => {
     await page.locator('[data-group=parts] .part-hit').first().click({ force: true });
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
     assert.equal(await page.locator('.layer', { hasText: 'Dimensions' }).locator('.mono').textContent(), '3', 'sheet width and height, and the selected part\'s width');
@@ -10903,14 +10904,14 @@ try {
     await t('ptab-drawing').click();
     assert.match((await partRows())[0], /^outline\|272 × 120 · \d+ copies$/);
     await shotBoth('layout-review');
-    // Apply and the count are in the panel's visible part with the panel scrolled to the top
+    // The sticky count is in view with the panel scrolled to the top.
     await page.setViewportSize({ width: 1440, height: 600 });
     await page.waitForTimeout(200);
     await t('ptab-step').click();
     const panel = await rectOf(page.locator('aside.panel'));
     assert.equal(await page.locator('aside.panel').evaluate((e) => e.scrollTop), 0);
-    const nest = await rectOf(t('nest')), count = await rectOf(t('count'));
-    assert.ok(nest.y >= panel.y && nest.y + nest.height <= panel.y + panel.height + 1, 'Auto-nest is in view: ' + JSON.stringify([nest, panel]));
+    const count = await rectOf(t('count'));
+    assert.equal(await t('nest').count(), 0, 'no Auto-nest button');
     assert.ok(count.y >= panel.y && count.y + count.height <= panel.y + panel.height + 1, 'the count line is in view');
     assert.equal(await t('apply').count(), 0);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -12519,7 +12520,7 @@ try {
     await t('picker').setInputFiles({ name: 'plan-grid.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
     await waitTab(page, 'plan-grid.dxf');
     await t('ptab-step').click();
-    await t('nest').click(); await t('ap-dialog').waitFor();
+    await typeCmd('autoplan'); await t('ap-dialog').waitFor();
     await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked, nothing placed');
     await becomes(() => t('ap-part').textContent(), 'Part 100 × 60 mm (Plan A)');
     await page.keyboard.press('Escape'); await t('ap-dialog').waitFor({ state: 'detached' });
@@ -12546,7 +12547,7 @@ try {
       await page.evaluate(() => { delete document.documentElement.dataset.theme; });
     };
 
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await becomes(() => t('ap-list').locator('input:checked').count(), 1, 'the grid part is ticked');
     await tick('Plan A').and(page.locator(':checked')).waitFor();
     await shows('ap-part', 'Part 100 × 60 mm (Plan A)');
@@ -12607,7 +12608,7 @@ try {
     assert.equal(await gridPart(), 'a', 'one Undo');
 
     // Mode, Turns and the print size are saved with the layout
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await becomes(() => pressed('ap-mode-fill', 'ap-turns-all'), ['true', 'true']);
     await shows('ap-printL-max', '30');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
@@ -12645,13 +12646,13 @@ try {
     };
 
     // no jumbo, one part: the reason, Run off (several parts plan on this sheet: TODO 373c)
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await shows('ap-warn', 'Set a jumbo (sheet or roll) to plan.');
     await becomes(() => t('ap-run').isDisabled(), true);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
 
     for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
-    await t('nest').click(); await dlg.waitFor();
+    await typeCmd('autoplan'); await dlg.waitFor();
     await three();
 
     // Turns: the angle step (90) has - / +; Best fit on more than 20 print sizes says how long first, Cancel does not run
@@ -12740,7 +12741,7 @@ try {
     const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind]'), stale = t('ap-stale');
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
-    const open = async () => { await t('nest').click(); await dlg.waitFor(); };
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
     const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
@@ -15856,12 +15857,12 @@ try {
       await t('contour-close').click();
       assert.equal(s.lay.s.gridPart, null, 'no linked contour part became the grid part');
       await shotBoth('todo147b-step');
-      await t('nest').click();
+      await typeCmd('autoplan');
       const nestNames = await t('ap-dialog').locator('.nnm').allTextContents();
       assert.deepEqual(nestNames.filter((n) => / - contour/.test(n)), [], 'Auto plan never offers linked contour parts');
       assert.ok(nestNames.includes('Plate F') && nestNames.includes('Block F'), 'normal parts are still offered');
       await t('ap-close').click();
-      await shotBoth('todo147b-nest', () => t('nest').click(), () => t('ap-close').click());
+      await shotBoth('todo147b-nest', () => typeCmd('autoplan'), () => t('ap-close').click());
       const beforeRemoval = s.lay;
       await page.keyboard.press('Escape');      // grill-282b F9: Parts hide with a selection
       await panelControl(page, page.locator('[data-part-remove="147f-a"]')).click();
@@ -22161,7 +22162,7 @@ try {
     const autoFit = async () => { await layoutTab(); await page.getByRole('button', { name: 'Auto fit', exact: true }).click(); await frames(); };
     const W = Math.ceil(400 + dw - 100 + 25), H = Math.ceil(Math.max(480, 300 + dh) - 300 + 25);
     await layoutTab(); await frames();
-    assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit');
+    assert.equal((await page.getByRole('button', { name: 'Auto fit', exact: true }).getAttribute('title')).split('\n')[0], 'Auto fit (AF)');
     const was = await partsOnScreen(), bal = await balloonAt();
     const sized = (...wh) => page.waitForFunction((want) => ['sheetW', 'sheetH'].every((k, i) => document.querySelector(`[data-key=${k}]`).value === want[i]), wh.map((v) => String(v / 10)));
     await autoFit();
@@ -22192,6 +22193,45 @@ try {
     await page.screenshot({ path: `${shotDir}/s363-autofit-1024.png` });
     await page.setViewportSize(size);
     await closeTabs(/./);
+  });
+
+  await step('TODO 381/383: no Auto-nest button; Auto plan from the ribbon and ap / nest / n; af fits the sheet; off a layout af says so', async () => {
+    await freshLayoutWithPlate();
+    await t('ptab-step').click();
+    const panel = page.locator('aside.panel');
+    assert.equal(await panel.getByRole('button', { name: /^Auto-nest/ }).count(), 0, 'no Auto-nest in the Layout panel');
+    await layoutTab();
+    const autoPlan = page.locator('.ribbon-body').getByRole('button', { name: 'Auto plan', exact: true });
+    assert.equal((await autoPlan.getAttribute('title')).split('\n')[0], 'Auto plan (AP)');
+    for (const open of [() => autoPlan.click(), ...['ap', 'nest', 'n'].map((word) => () => typeCmd(word))]) {
+      await open();
+      assert.equal(await t('ap-dialog').count(), 1);
+      await page.keyboard.press('Escape');
+      assert.equal(await t('ap-dialog').count(), 0);
+    }
+    await shotBoth('todo381-383', async () => { await layoutTab(); await t('step-foot').scrollIntoViewIfNeeded(); });
+    for (const theme of ['light', 'dark']) assert.ok(readFileSync(join(shotDir, `s12-todo381-383-${theme}.png`)).length > 1000);
+
+    const before = await sheetSize();
+    await cmdLine().fill('af'); await cmdLine().press('Escape');
+    assert.deepEqual(await sheetSize(), before, 'Esc cancels the typed command');
+    await typeCmd('af');
+    await becomes(sheetSize, ['100', '60'], 'af fits the sheet to Plate A');
+    await said(/^Sheet 100 × 60 mm, fitted to /);
+    await page.keyboard.press('Control+z');
+    await becomes(sheetSize, before, 'one Undo restores the sheet');
+
+    await click(500, 350); await partTab();
+    await t('pw').fill('150'); await t('pw').press('Enter');
+    await typeCmd('autofit');
+    await becomes(sheetSize, ['150', '90'], 'Auto fit uses the edited part');
+
+    await closeTabs(/./);
+    await openGrips();
+    await typeCmd('af');
+    await said(/^Auto fit works on a layout$/);
+    await closeTabs(/./);
+    console.log('381/383: panel button absent, ribbon and aliases open Auto plan, af fits and undoes, autofit uses the edited part, drawing message and light/dark screenshots verified');
   });
 
   // Plate A is 100 × 60: (100,420), (700,360) here; a Dial at (400,300)
@@ -24285,12 +24325,12 @@ try {
   // Trim starts in Quick mode (TODO 155a T1); the older steps test the pick-edges-first way, so they switch to Standard (mOde, remembered)
   const trimStd = async () => { await typeCmd('o'); await typeCmd('s'); };
   const extStd = async () => { await typeCmd('ex'); await trimStd(); };                       // Extend shares Trim's mode (TODO 155a T3): the older Extend steps test the Standard way
-  await step('Offset, Trim and Mirror: built (their buttons are not greyed, titles with keys); Auto-nest is built too; none works on a layout tab', async () => {
+  await step('Offset, Trim and Mirror: built (their buttons are not greyed, titles with keys); Auto plan is built too; none works on a layout tab', async () => {
     await openGrips(modDoc(), 'mod.dxf');
     const titles = {};
     for (const id of ['offset', 'trim', 'mirror']) { const b = page.locator('[data-tool=' + id + ']'); assert.equal(await b.getAttribute('aria-disabled'), null, id + ' is built'); titles[id] = await b.getAttribute('title'); }
     assert.deepEqual(titles, { offset: 'Offset (O)', trim: 'Trim (TR)', mirror: 'Mirror (MI)' });
-    assert.equal(await page.locator('[data-tool=nest]').getAttribute('aria-disabled'), null, 'Auto-nest is built');
+    assert.equal(await page.locator('[data-tool=autoplan]').getAttribute('aria-disabled'), null, 'Auto plan is built');
     await page.locator('nav.rail').screenshot({ path: `${shotDir}/s12-toolbar-light.png` });
     await menuItem('View', 'Theme: dark'); await page.waitForTimeout(300);
     await page.locator('nav.rail').screenshot({ path: `${shotDir}/s12-toolbar-dark.png` });
@@ -27317,16 +27357,18 @@ try {
     await looseLayout('Plate A', 'Dial');
     await t('ptab-drawing').click();
   };
-  await step('Auto-nest: the button and the n command open the dialog on a layout tab only; the dialog lists the parts with counts, the rotations (default Every 90°), the gap, and nothing is placed until Apply', async () => {
+  await step('Auto plan: the ribbon and aliases open the layout dialog; legacy Auto-nest lists part counts, rotations (default Every 90°) and gap, and waits for Apply', async () => {
     await closeTabs(/./);
     await openGrips(modDoc(), 'mod.dxf');
-    await page.locator('[data-tool=nest]').click();
+    await page.locator('[data-tool=autoplan]').click();
     assert.match(await prompt(), /^Auto plan is on a layout tab/);
     assert.equal(await page.locator('[data-testid=ap-dialog]').count(), 0);
     await nestLayout();
     const before = await sheetParts();
-    // TODO 373a: the panel button, the command and N all open Auto plan, with the layout's parts ticked
-    for (const [how, press] of [['button', () => t('nest').click()], ['nest', () => typeCmd('nest')], ['n', () => typeCmd('n')]]) {
+    // The ribbon and command aliases open Auto plan with the layout's parts ticked.
+    await layoutTab();
+    const ribbonPlan = page.locator('.ribbon-body').getByRole('button', { name: 'Auto plan', exact: true });
+    for (const [how, press] of [['button', () => ribbonPlan.click()], ['ap', () => typeCmd('ap')], ['nest', () => typeCmd('nest')], ['n', () => typeCmd('n')]]) {
       await press();
       assert.equal(await t('ap-dialog').count(), 1, how + ' opens Auto plan');
       assert.equal(await t('ap-list').locator('input:checked').count(), 2, how);
@@ -30559,7 +30601,7 @@ try {
   await step('TODO 156b2: on a layout, Draw tools make layout objects on the sheet; they select with a part, move with it, are saved as plain entities, reopen as objects (not parts), nest ignores them, one Undo each', async () => {
     await freshLayoutWithPlate();
     const val = (e, c) => Number(e.r.v[e.r.c.indexOf(c)]);
-    const nestRows = async () => { await t('nest').click(); const n = await page.locator('[data-testid^=ap-row-]').count(); await t('ap-close').click(); return n; };
+    const nestRows = async () => { await typeCmd('autoplan'); const n = await page.locator('[data-testid^=ap-row-]').count(); await t('ap-close').click(); return n; };
     const rows0 = await nestRows(), n0 = await nParts();
     assert.equal(n0, 1);
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -30612,7 +30654,7 @@ try {
     assert.equal(await page.locator('.prow[data-part-id]').count(), 1, 'the Parts list holds only the plate');
     const back = layoutFromRaw(readDxf(text));
     assert.equal(Object.values(back.parts).filter((p) => p.obj).length, 3);
-    assert.equal(await nestRows(), rows0, 'Auto-nest does not offer the objects');
+    assert.equal(await nestRows(), rows0, 'Auto plan does not offer the objects');
     await click(840, 530);
     await shotBoth('layout-objects');
     await page.evaluate(() => document.activeElement?.blur());
@@ -42182,7 +42224,7 @@ try {
     });
   });
 
-  await step('TODO 11: Snap on a layout puts the picture on the sheet: the layout tab is the last 2D tab, 150 mm wide, selected, pixels drawn; Undo / Redo, move, rotate, Auto-nest leaves it; a recovered copy, Save As + reopen and Save as PDF keep it', async () => {
+  await step('TODO 11: Snap on a layout puts the picture on the sheet: the layout tab is the last 2D tab, 150 mm wide, selected, pixels drawn; Undo / Redo, move, rotate, Auto plan leaves it; a recovered copy, Save As + reopen and Save as PDF keep it', async () => {
     await inWebgl(async () => {
       await page.goto(URL_ + '?autosave=300'); await t('count').waitFor({ state: 'attached' });
       await t('picker').setInputFiles('fixtures/sample.step');
@@ -42229,7 +42271,7 @@ try {
       await field('pa', 30);
       assert.equal(await nParts(), 1);
       await coloursWhen((n) => n >= 20, 'the moved, turned picture is drawn');
-      await t('nest').click(); assert.equal(await page.locator('[data-testid^=ap-row-]').count(), 0, 'Auto plan has no part to move: the picture stays'); await t('ap-close').click();
+      await typeCmd('autoplan'); assert.equal(await page.locator('[data-testid^=ap-row-]').count(), 0, 'Auto plan has no part to move: the picture stays'); await t('ap-close').click();
       // a recovered copy keeps the pixels (the autosave copy holds the block's IMAGE)
       let n = []; for (let i = 0; i < 60 && n[0] !== 1; i++) { n = await pics(); if (n[0] !== 1) await page.waitForTimeout(150); }
       assert.deepEqual(n, [1], 'the layout copy holds the picture\'s pixels');
