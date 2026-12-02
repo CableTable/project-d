@@ -3780,7 +3780,7 @@ function canvasMenu(e, own = []) {
     ['Delete', () => (lay ? deletePlaced() : deleteSelection()), 'Del'], ['Move', cmd('move'), 'MV', modOk('move')], ['Copy selection', cmd('copy'), 'CO', modOk('copy')], ['Scale', cmd('scale'), 'SC', modOk('scale')],
     ['Rotate', cmd('rotate'), 'RO', modOk('rotate')], ['Mirror', cmd('mirror'), 'MI', modOk('mirror')], '-',
     ['Group', groupSel, 'Ctrl+G', grouped], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', grouping], '-',
-    ['Select similar…', () => popMenu(e.clientX, e.clientY, similarItems(d))], ['Deselect all', deselectAll, 'Esc'], '-', ['Properties', toggleProps, 'Ctrl+1']]);
+    ['Select similar…', () => popMenu(e.clientX, e.clientY, similarItems(d))], ['Deselect all', deselectAll, 'Esc'], '-', ['Properties', () => setPtab('drawing'), 'Ctrl+1']]);
 }
 
 // ---- Rulers and guides (TODO 38; mock-up R4c): mm rulers along the top and left of the canvas; guides are dragged out of them ----
