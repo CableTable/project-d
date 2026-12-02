@@ -4485,6 +4485,25 @@ function hideMenu() {
   if (ui.ctxOff) { ui.ctxOff(); ui.ctxOff = null; }
 }
 
+/** TODO 388a: the browser's own right-click menu (Back / Refresh / Print / Inspect) never shows in D; a text box gets Cut / Copy / Paste / Select all. Capture phase: it runs even where a panel stops the event. */
+function guardContextMenu() {
+  const BOX = 'textarea, input:not([type]), input[type=text], input[type=search], input[type=number], input[type=url], input[type=email], input[type=tel]';
+  document.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const box = e.target.closest?.(BOX);
+    if (box) textMenu(e.clientX, e.clientY, box);
+  }, true);
+}
+async function textMenu(x, y, box) {
+  const ro = box.readOnly || box.disabled, has = box.selectionStart == null ? !!getSelection().toString() : box.selectionStart !== box.selectionEnd;   // a number box has no selectionStart
+  const clip = await navigator.clipboard?.readText().catch(() => '');
+  const run = (cmd, arg) => () => { box.focus(); document.execCommand(cmd, false, arg); };         // execCommand fires the same input event typing does
+  const m = popMenu(x, y, [
+    ['Cut', run('cut'), 'Ctrl+X', has && !ro], ['Copy', run('copy'), 'Ctrl+C', has], ['Paste', run('insertText', clip), 'Ctrl+V', !!clip && !ro],
+    '-', ['Select all', () => { box.focus(); box.select(); }, 'Ctrl+A', !!box.value]]);
+  m.addEventListener('mousedown', (e) => e.preventDefault());                                        // the click keeps the box focused and its selection
+}
+
 // ---- PDF / Print (export.js is the dialog, pdf-export.js the pages) ----
 /** The layout without the parts hidden in the Objects tab (their places and the grid, if the grid is made of one): what print and PDF use. */
 function shownLayout(d) {
@@ -15046,7 +15065,7 @@ function cmpCommand(c) {
 }
 
 async function init() {
-  guardClose();
+  guardClose(); guardContextMenu();
   let shortcutError = '';
   try {
     const saved = (await shortcutStore.all()).find((r) => r.id === 'own');

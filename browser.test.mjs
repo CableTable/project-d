@@ -42608,6 +42608,60 @@ try {
     });
   });
 
+  await step('TODO 388a: no browser right-click menu anywhere (Start screen, panel, dialog, command line); a text box gets Cut / Copy / Paste / Select all, greyed when it cannot run', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+    try {
+      const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+      p.on('pageerror', (e) => errors.push(String(e)));      // dispatchEvent returns false when something called preventDefault: the browser menu would not show
+      const cancelled = (sel) => p.locator(sel).first().evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })));
+      const item = (name) => p.getByRole('menuitem', { name, exact: true });
+      const rightClick = async (loc) => { await loc.click({ button: 'right' }); await p.getByTestId('ctx-menu').waitFor(); };       // the menu opens once the clipboard has been read
+      const shot = async (name) => { await p.screenshot({ path: `${shotDir}/todo388a-${name}-light.png` }); await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo388a-${name}-dark.png` }); await p.emulateMedia({ colorScheme: 'light' }); };
+      await p.goto(URL_ + '?autosave=86400000'); await p.getByTestId('new-tab').waitFor();
+      await p.addInitScript(() => { window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async (name) => (name === 'take_launch_files' ? [] : undefined) }, fs: { exists: async () => false }, dialog: {} }; });   // the exe shows the Start screen
+      await p.evaluate(() => localStorage.removeItem('pd-start-mode'));       // the browser run has set it to Blank drawing
+      await p.reload(); await q('start-screen').waitFor();
+      assert.equal(await cancelled('[data-testid=start-screen]'), true, 'Start screen');
+      await q('start-new').click();
+      assert.equal(await cancelled('[data-panel=Properties]'), true, 'a panel');
+      const raw = newDoc(); addLayer(raw, 'Plate', { aci: 1 }); addEntities(raw, dxfLine(10, 10, 120, 10, { layer: 'Plate' }));
+      await q('picker').setInputFiles({ name: 'rc388a.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
+      await p.waitForFunction(() => document.querySelector('.dtab.on .tname')?.textContent === 'rc388a.dxf');
+      await q('ptab-objects').click();
+      await p.locator('.or.layer[data-layer="Plate"]').click({ button: 'right' });
+      await item('Rename…').click();
+      await q('name-dialog').waitFor();
+      assert.equal(await cancelled('[data-testid=name-dialog]'), true, 'a dialog');
+      const box = q('name-input');
+      await box.fill('Plate 388'); await box.click({ position: { x: 2, y: 5 } });
+      await p.keyboard.press('End');
+      await rightClick(box);
+      assert.deepEqual(await p.getByTestId('ctx-menu').getByRole('menuitem').allTextContents(), ['CutCtrl+X', 'CopyCtrl+C', 'PasteCtrl+V', 'Select allCtrl+A']);
+      assert.deepEqual(await Promise.all(['Cut', 'Copy', 'Paste'].map((n) => p.getByTestId('ctx-menu').getByRole('menuitem', { name: new RegExp('^' + n) }).isDisabled())), [true, true, true], 'nothing selected, clipboard empty: greyed');
+      assert.equal(await p.evaluate((sel) => { const r = document.querySelector('[data-testid=ctx-menu]').getBoundingClientRect(), e = document.elementFromPoint(r.x + 20, r.y + 14); return !!e.closest('[data-testid=ctx-menu]'); }), true, 'the menu shows above the dialog');
+      await shot('textbox');
+      await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Select all/ }).click();
+      await rightClick(box);
+      await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Copy/ }).click();
+      await q('name-cancel').click();
+      await q('cmd-echo').click();
+      const cmd = q('cmd-input');
+      await cmd.waitFor({ state: 'visible' });
+      assert.equal(await cancelled('[data-testid=cmd-input]'), true, 'the command line');
+      await rightClick(cmd);
+      assert.equal(await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Paste/ }).isDisabled(), false, 'text on the clipboard');
+      await cmd.evaluate((el) => el.addEventListener('input', () => { window.__in388 = (window.__in388 || 0) + 1; }));
+      await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Paste/ }).click();
+      await becomes(() => cmd.inputValue(), 'Plate 388', 'Select all, Copy, then Paste gives the same text');
+      assert.equal(await p.evaluate(() => window.__in388), 1, 'Paste fires an input event');
+      await rightClick(cmd); await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Select all/ }).click();
+      await rightClick(cmd); await p.getByTestId('ctx-menu').getByRole('menuitem', { name: /^Cut/ }).click();
+      await becomes(() => cmd.inputValue(), '', 'Cut removes the selection');
+      assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'Plate 388');
+      await p.keyboard.press('Escape');
+    } finally { await context.close(); }
+  });
+
   await step('TODO 111c: pasted picture', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
     try {
