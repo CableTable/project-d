@@ -12926,7 +12926,7 @@ try {
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
     // only this step's rows: earlier steps leave other parts in the library
     const shown = async () => (await t('ap-list').locator('.nrow:visible .nnm').allTextContents()).filter((n) => /^(Plan|Other) /.test(n));
-    const open = async () => { await t('nest').click(); await dlg.waitFor(); };
+    const open = async () => { await page.locator('[data-tool=autoplan]').click(); await dlg.waitFor(); };
     await open();
     await becomes(() => search.getAttribute('placeholder'), 'Search by name');
     await becomes(() => head.textContent(), 'Parts');
