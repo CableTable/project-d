@@ -166,7 +166,10 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
 #usage dialog::backdrop { background: #0008; }
 .ud-dialog { display: grid; gap: 12px; }
 @media (max-width: 47.999rem) {
-  .show-usage { padding-bottom: calc(69px + env(safe-area-inset-bottom)); }
+  .show-usage { padding-bottom: calc(69px + env(safe-area-inset-bottom)); box-sizing: border-box; height: 100dvh; }
+  /* the document never outgrows the screen whatever the font: the page block scrolls inside */
+  .show-usage > .ud { display: flex; flex-direction: column; height: 100%; }
+  .show-usage > .ud > main { flex: 1; min-height: 0; overflow-y: auto; }
   .show-usage .page-tabs { gap: 4px; padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .show-usage .page-tabs button { min-height: 44px; padding: 0 2px; border-radius: 9px; font-size: 12px; }
   .show-usage .page-tabs button[aria-pressed=true] { background: var(--tab-bg); box-shadow: none; }

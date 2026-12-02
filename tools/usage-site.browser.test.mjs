@@ -1076,6 +1076,10 @@ test('TODO u3d: Usage fits at 412×800 with an open question and four limits in 
       assert.deepEqual(lines.slice(1), ['Rook · On pace', 'Bishop · On pace', 'Knight · On pace']);
       assert.equal(await page.locator('#done-list').isVisible(), false);
       assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [412, 800]);
+      // A taller font than Windows' (Linux CI fallback) must not grow the document: the outlook list scrolls instead.
+      const tall = await page.addStyleTag({ content: '* { font-family: "DejaVu Sans", sans-serif !important; line-height: 1.6 !important; }' });
+      assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [412, 800], 'tall font');
+      await tall.evaluate((node) => node.remove());
       const tab = await page.locator('.page-tabs').boundingBox();
       assert.ok((await page.locator('#limits').boundingBox()).y + (await page.locator('#limits').boundingBox()).height < tab.y);
       const path = `${shotDir}/${colorScheme}.png`;
