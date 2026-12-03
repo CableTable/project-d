@@ -6239,6 +6239,7 @@ function applyHidden() {
 const canvasSize = () => { const r = ui.canvas.getBoundingClientRect(); return { w: Math.max(r.width, 1), h: Math.max(r.height, 1) }; };
 
 function applyView(gesture = false) {
+  if (selectionArea.open) cancelDrawingArea();       // the first corner is in screen pixels: a zoom or pan would move it in the drawing (391a)
   const { w, h: ch } = canvasSize();
   const step = G.rulerTicks(0, 0, view.scale, 16).major * view.scale;
   ui.gridDisplay.style.backgroundSize = `${step}px ${step}px`;

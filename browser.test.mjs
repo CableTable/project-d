@@ -7251,6 +7251,11 @@ try {
       assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
       await waitSel('2 selected');
       await esc(); await waitSel('0 selected');
+      await click(66, 23); await move(83, 29);
+      assert.equal(await preview.isVisible(), true, 'the first corner is open');
+      await page.mouse.wheel(0, -100);
+      assert.equal(await preview.isVisible(), false, 'a zoom cancels the open rectangle (corner is in screen pixels)');
+      await page.mouse.wheel(0, 100);                         // back to the same view for the steps below
       await click(30, 30); await waitSel('1 selected');
       await click(66, 23); await move(71, 27); await page.mouse.down(); await move(83, 29); await page.mouse.up();
       await waitSel('0 selected');
