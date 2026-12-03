@@ -246,9 +246,10 @@ test('TODO 378: a layout file saved with Machine max (machineL / machineW) opens
   assert.equal('machineL' in input || 'machineW' in input, false);
 });
 
-test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {
+test('TODO 373b: the typed fields for several parts: gap and gripper ranges, the limits on all parts, Mode and Turns; a row as cells', () => {
   const jumbo = { jumboL: 123, jumboW: 42, rollW: 74 }, input = (over) => manyInput(jumbo, typed({ gapX: r(3, 9), gapY: r(5), ...over }));
-  assert.deepEqual(input(), { ...jumbo, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
+  assert.deepEqual(input(), { ...jumbo, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 },
+    gapX: { min: 3, max: 9, step: 1 }, gapY: { min: 5, max: 5, step: 1 }, grippers: { min: 15, max: 15, step: 1 },
     mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0, tolerance: 0.1 });
   const sets = input({ mode: 'sets', maxSets: '2', turns: 'free', upsAll: { min: '3', max: '12' } });
   assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'free', 3, 12]);
@@ -278,7 +279,9 @@ const SHEET = { w: 1000, h: 700, area: { x: 10, y: 20, w: 980, h: 660 }, fixed: 
 
 test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges and Grippers are not read', () => {
   const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, grip: r(-1) }));
-  assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed }, gap: 6, mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0, tolerance: 0.1 });
+  assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed },
+    gapX: { min: 4, max: 4, step: 1 }, gapY: { min: 6, max: 6, step: 1 },
+    mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0, tolerance: 0.1 });
 });
 
 test('TODO 373c: a print size row sets the sheet (cm to mm), grippers and gap; This sheet sets nothing', () => {

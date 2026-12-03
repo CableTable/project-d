@@ -13025,7 +13025,8 @@ try {
     await step.fill('90');
     await run();
     await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
-    await becomes(async () => (await cells(1)).length > 1 && (await cells(1)).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
+    const printSizes = () => rows.locator('td:first-child button').allTextContents();
+    await becomes(async () => (await printSizes()).length > 1 && (await printSizes()).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
     await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
     await becomes(async () => { const n = (await cells(2)).map((c) => parseInt(c, 10)); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
     await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
@@ -13453,6 +13454,69 @@ try {
     await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
     await becomes(() => rows.filter({ has: mark }).locator('.aponl').textContent(), '✓ on layout');
     await page.keyboard.press('Escape');
+    await closeTabs(/./);
+  });
+
+  await step('TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Auto plan ranges');
+    for (const [id, w] of [['a', 89.9], ['b', 80]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, 70, 0));
+      made.parts[id] = makePart(id, `Range part ${id.toUpperCase()}`, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 20.5, jumboW: 10, gapX: 4, gapY: 5,
+      gripTop: 12.5, gripRight: 12.5, gripBottom: 12.5, gripLeft: 12.5 });
+    made.placed = [{ partId: 'b', x: 200, y: 20, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'auto-plan-ranges.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'auto-plan-ranges.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), status = t('ap-status'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    const notes = dlg.getByText('· one-part only', { exact: true });
+    const selected = rows.first().getByText('gap 5, gripper 15 mm', { exact: true });
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const run = async () => {
+      await t('ap-run').click();
+      await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 20000 });
+    };
+    const settings = async () => {
+      const { s } = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+      return [s.gapX, s.gapY, s.gripTop, s.gripRight, s.gripBottom, s.gripLeft];
+    };
+    await open();
+    await dlg.getByRole('checkbox', { name: 'Range part B', exact: true }).check();
+    await t('ap-mode-sets').click();
+    for (const [key, value] of [['maxSets', '1'], ['printL-min', '20.5'], ['printW-min', '10'], ['gapX-max', '10'], ['gapX-step', '6'],
+      ['grip-min', '12.5'], ['grip-max', '15'], ['grip-step', '2.5'], ['tolerance', '0']]) await t(`ap-${key}`).fill(value);
+    await run();
+    await becomes(() => selected.isVisible(), true, 'the winning row shows its chosen gap and gripper');
+    await becomes(() => notes.filter({ visible: true }).count(), 2);
+
+    const theme = await page.locator('html').getAttribute('data-theme');
+    mkdirSync('shots-404', { recursive: true });
+    try {
+      for (const value of ['light', 'dark']) {
+        await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, value);
+        const path = `shots-404/404-ranges-${value}.png`;
+        await dlg.screenshot({ path });
+        assert.ok(readFileSync(path).length > 1000, path);
+      }
+    } finally {
+      await page.evaluate((v) => { if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }, theme);
+    }
+    await rows.first().getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    assert.deepEqual(await settings(), [5, 5, 15, 15, 15, 15]);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await settings(), [4, 5, 12.5, 12.5, 12.5, 12.5]);
+
+    await open();
+    await becomes(() => selected.isVisible(), true, 'the saved row shows its clearance');
+    await t('ap-grip-step').fill('0.025');
+    await run();
+    assert.match(await status.innerText(), /Over 64 combinations\. Using Min, middle and Max\./);
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
 

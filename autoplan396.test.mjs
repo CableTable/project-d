@@ -42,11 +42,11 @@ test('TODO 396: Angle step 90 gives the same rows as a6a6050', () => {
   }, { now: () => 0 });
   assert.deepEqual(rows, [
     {
-      kind: 'roll', w: 9, h: 11, counts: [1, 1], total: 2, sets: 1, waste: 57.695757575757575,
+      kind: 'roll', w: 9, h: 11, gap: 5, grip: 5, counts: [1, 1], total: 2, sets: 1, waste: 57.695757575757575,
       placements: [{ partId: 'bar', x: 35, y: 5, rot: 90 }, { partId: 'curve', x: 40, y: 5, rot: 0 }],
     },
     {
-      kind: 'sheet', w: 16, h: 9, counts: [1, 1], total: 2, sets: 1, waste: 70.91583333333332,
+      kind: 'sheet', w: 16, h: 9, gap: 5, grip: 5, counts: [1, 1], total: 2, sets: 1, waste: 70.91583333333332,
       placements: [{ partId: 'bar', x: 5, y: 5, rot: 0 }, { partId: 'curve', x: 110, y: 5, rot: 0 }],
     },
   ]);
