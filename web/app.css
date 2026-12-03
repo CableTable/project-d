@@ -442,6 +442,9 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 [hidden] { display: none !important; }
 .rubber { position: absolute; z-index: 3; pointer-events: none; border: 1px solid var(--partline); background: color-mix(in srgb, var(--box-window) 25%, transparent); }       /* 155r: SELECTIONAREAOPACITY 25; 157b: AutoCAD's white edge (the drawing's own contrast colour, so it shows on a light canvas too) */
 .canvas > .rubber.crossing { background: color-mix(in srgb, var(--crossing) 25%, transparent); border-style: dashed; }
+.selection-area { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.selection-area path { fill: var(--box-window); fill-opacity: .25; fill-rule: evenodd; stroke: #398cff; }
+.selection-area.crossing path { fill: var(--crossing); stroke: #00852b; stroke-dasharray: 5px 3px; }
 .drawbox .layers-head { gap: 2px; }
 .drawbox .layers-head .tog, .propbox .layers-head .tools .tog { margin-left: 0; }
 .drawbox .tools { margin-left: auto; display: flex; gap: 2px; }

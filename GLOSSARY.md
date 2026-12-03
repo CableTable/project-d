@@ -143,9 +143,13 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Zoom Window**: Fills the view with a box dragged on the canvas. Where: `DECISIONS.md`, More zooms (TODO 74).
 
-**Window selection**: Dragging left to right draws a solid blue box that selects only objects lying fully inside it; layout parts use their rotated outline boxes. Where: `DECISIONS.md`, Window / crossing selection (TODO 71). Avoid: Box select; Marquee; Zoom Window (a different thing).
+**Window selection**: Finishing to the right of the start selects only objects lying fully inside the area. On Drawings with the Select tool, the lasso and click-click rectangle have a blue fill and solid blue outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391a. Avoid: Box select, Marquee, Zoom Window (a different thing).
 
-**Crossing selection**: Dragging right to left draws a dashed green box that selects every object it touches or encloses, including layout parts whose rotated outline boxes touch it. Where: `DECISIONS.md`, Window / crossing selection (TODO 71). Avoid: Box select; Marquee.
+**Crossing selection**: Finishing to the left of the start selects objects the area touches or encloses. On Drawings with the Select tool, the lasso and click-click rectangle have a green fill and dashed green outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391a. Avoid: Box select, Marquee.
+
+**Lasso**: A closed selection area traced by holding the left mouse button and dragging from empty canvas. Releasing the button closes the outline and selects objects.
+
+**Click-click rectangle**: A selection area with two opposite corners. Click empty canvas to set the first corner, then click anywhere on the drawing to set the second. Esc cancels an open rectangle.
 
 **Selection cycling**: Repeated Alt + click on one spot steps through the overlapping objects under the cursor, highlighting the current one. Where: `DECISIONS.md`, Window / crossing selection (TODO 71c).
 

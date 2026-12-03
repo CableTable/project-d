@@ -270,7 +270,10 @@ export async function interactEdit(page, buffer, name = 'edit.dxf') {
     console.log(`selected by Ctrl+A: ${await selCount()}`);
     await page.keyboard.press('Escape'); await frame();
     const sheet = await page.locator('rect.sheet').boundingBox(), x0 = Math.max(box.x + 4, sheet.x - 6), y0 = Math.max(box.y + 4, sheet.y - 6);
-    await run('box select', () => dragBy({ x: x0, y: y0 }, sheet.x + sheet.width * .55 - x0, sheet.y + sheet.height * .55 - y0, 10));
+    await run('box select', async () => {
+      await page.mouse.click(x0, y0);
+      await page.mouse.click(sheet.x + sheet.width * .55, sheet.y + sheet.height * .55);
+    });
     assert.ok(await selCount() > 0, 'the box must select something');
     console.log(`selected by the box: ${await selCount()}`);
     await page.locator('[data-tool=move]').first().click(); await page.mouse.move(cx, cy); await frame();

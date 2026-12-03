@@ -1729,18 +1729,20 @@ try {
         const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
-      const start = async (a, b, shift = false) => {
+      const start = async (a, b, shift = false, command = false) => {
         const from = await atPoint(...a), to = await atPoint(...b);
         if (shift) await p.keyboard.down('Shift');
-        await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 5 });
-        await p.getByTestId('rubber').waitFor({ state: 'visible' });
+        if (command) { await p.mouse.move(from.x, from.y); await p.mouse.down(); }
+        else await p.mouse.click(from.x, from.y);
+        await p.mouse.move(to.x, to.y, { steps: 5 });
+        await p.getByTestId(command ? 'rubber' : 'selection-area').waitFor({ state: 'visible' });
       };
-      const finish = async (shift = false) => { await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
+      const finish = async (shift = false, command = false) => { if (!command) await p.mouse.down(); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
       const selected = (n) => p.waitForFunction((n) => document.querySelector('[data-testid=sel-count]').textContent.trim() === `${n} selected`, n);
       const clear = async () => { await p.keyboard.press('Escape'); await selected(0); };
-      const style = () => p.getByTestId('rubber').evaluate((el) => {
+      const style = () => p.getByTestId('selection-area').locator('path').evaluate((el) => {
         const s = getComputedStyle(el);
-        return { border: s.borderTopStyle, colour: s.borderTopColor, tint: s.backgroundColor };
+        return { dash: s.strokeDasharray, colour: s.stroke, tint: s.fill, opacity: s.fillOpacity };
       });
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
@@ -1748,10 +1750,11 @@ try {
           await clear();
           await start(crossing ? [40, 40] : [20, 20], crossing ? [20, 20] : [40, 40]);
           const s = await style();
-          assert.equal(s.border, crossing ? 'dashed' : 'solid');
-          const expected = theme === 'light' ? '#1d1d1d' : '#eef1f4';       // 157b: the edge is the drawing's contrast colour (AutoCAD's white on dark)
+          assert.equal(s.dash, crossing ? '5px, 3px' : 'none');
+          const expected = crossing ? '#00852b' : '#398cff';
           assert.equal(s.colour, `rgb(${expected.match(/[a-f\d]{2}/gi).map((c) => parseInt(c, 16)).join(', ')})`);
-          assert.notEqual(s.tint, 'rgba(0, 0, 0, 0)');
+          assert.equal(s.tint, crossing ? 'rgb(0, 244, 52)' : 'rgb(0, 100, 248)');
+          assert.equal(s.opacity, '0.25');
           assert.ok(contrastRatio(expected, theme === 'light' ? '#ffffff' : '#212830') >= 3, 'box border reads on the work area');
           await p.screenshot({ path: `${shotDir}/todo71a-${crossing ? 'crossing' : 'window'}-${theme}.png` });
           await finish(); await selected(crossing ? 3 : 1);
@@ -1759,11 +1762,11 @@ try {
         }
       }
       await clear();
-      await start([30, 17], [40, 40]); assert.equal((await style()).border, 'solid');
+      await start([30, 17], [40, 40]); assert.equal((await style()).dash, 'none');
       const left = await atPoint(20, 40); await p.mouse.move(left.x, left.y, { steps: 5 });
-      assert.equal((await style()).border, 'dashed', 'style switches as the cursor crosses the start');
+      assert.equal((await style()).dash, '5px, 3px', 'style switches as the cursor crosses the start');
       const right = await atPoint(40, 40); await p.mouse.move(right.x, right.y, { steps: 5 });
-      assert.equal((await style()).border, 'solid', 'style switches back during the same drag');
+      assert.equal((await style()).dash, 'none', 'style switches back while the rectangle is open');
       await finish(); await clear();
       for (const crossing of [false, true]) {
         await start([66, 26], [74, 34]); await finish(); await selected(1);
@@ -1772,7 +1775,7 @@ try {
         await clear();
       }
       await q('cmd-echo').click(); await q('cmd-input').fill('mv'); await q('cmd-input').press('Enter');
-      await start([40, 40], [20, 20]); await finish(); await selected(3);
+      await start([40, 40], [20, 20], false, true); await finish(false, true); await selected(3);
       assert.match(await q('cmd-hist').textContent(), /3 entities touching the box/);
       await p.keyboard.press('Enter');
       assert.match(await q('cmd-prompt').textContent(), /Specify base point or \[Displacement\] <Displacement>:/);
@@ -1898,7 +1901,6 @@ try {
       const panel = await p.locator('.panel').first().boundingBox();
       await p.mouse.move(panel.x + panel.width / 2, panel.y + 30, { steps: 3 });
       await xh.waitFor({ state: 'hidden' });
-      const alpha = (c) => { const m = /\/\s*([\d.]+)\s*\)$/.exec(c) || /,\s*([\d.]+)\)$/.exec(c); return m ? Number(m[1]) : 1; };
       const snapBox = (pt) => q('drawing').evaluate((c, pt) => {                    // the extent of green pixels within 10 css px of the snap point
         const b = c.getBoundingClientRect(), k = c.width / b.width, cx = (pt.x - b.x) * k, cy = (pt.y - b.y) * k, R = Math.round(10 * k);
         const d = c.getContext('2d').getImageData(Math.round(cx) - R, Math.round(cy) - R, 2 * R, 2 * R).data;
@@ -1920,12 +1922,12 @@ try {
         await p.keyboard.press('Escape'); await p.locator('[data-tool=select]').click();
         // 155r: a crossing box (right to left) has 25% fill
         const a = await atPoint(50, 12), b2 = await atPoint(14, 35);
-        await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b2.x, b2.y, { steps: 6 });
-        const rubber = p.getByTestId('rubber'); await rubber.waitFor({ state: 'visible' });
-        const bg = await rubber.evaluate((el) => getComputedStyle(el).backgroundColor);
-        assert.ok(Math.abs(alpha(bg) - .25) < .01, `box fill is 25%, got ${bg}`);
+        await p.mouse.click(a.x, a.y); await p.mouse.move(b2.x, b2.y, { steps: 6 });
+        const rubber = p.getByTestId('selection-area'); await rubber.waitFor({ state: 'visible' });
+        const opacity = await rubber.locator('path').evaluate((el) => getComputedStyle(el).fillOpacity);
+        assert.ok(Math.abs(Number(opacity) - .25) < .01, `box fill is 25%, got ${opacity}`);
         await p.screenshot({ path: `${shotDir}/todo155r-crossing-${theme}.png` });
-        await p.mouse.up();
+        await p.mouse.click(b2.x, b2.y);
         await p.keyboard.press('Escape');
         // 155r: grips are 11 px (size 5), the one under the pointer is ACI 11, the dragged one ACI 12
         const mid = await atPoint(40, 20); await p.mouse.click(mid.x, mid.y);
@@ -7196,6 +7198,78 @@ try {
   const selCount = async () => (await t('sel-count').textContent()).trim();
   const hintWait = async (re) => (await page.waitForFunction(([s, f]) => { const x = document.querySelector('[data-testid=cmd-hist]').textContent; return new RegExp(s, f).test(x) && x; }, [re.source, re.flags], { timeout: 8000 })).jsonValue();       // the status line once it matches, returned from the wait
   const waitSel = (txt) => page.waitForFunction((x) => document.querySelector('[data-testid=sel-count]').textContent.trim() === x, txt, { timeout: 8000 }).catch(async (e) => { throw new Error('waiting for ' + txt + ', it says ' + (await t('sel-count').textContent()) + ' / ' + (await t('cmd-prompt').textContent())); });
+  await step('TODO 391a: Drawings lasso and click-click rectangles, live colours, Esc and empty selection', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    page = await context.newPage();
+    try {
+      await page.goto(URL_);
+      const raw = newDoc(4);
+      addEntities(raw, dxfLine(27, 30, 34, 30), dxfLine(40, 35, 76, 35), dxfLine(64, 16, 73, 16), dxfLine(18.5, 27, 19.2, 27));
+      await t('picker').setInputFiles({ name: 'selection-391a.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
+      await waitTab(page, 'selection-391a.dxf');
+      await page.locator('[data-tool=select]').click();
+      const move = async (x, y) => { const p = await at(x, y); await page.mouse.move(p.x, p.y); };
+      const preview = t('selection-area');
+      const esc = () => page.keyboard.press('Escape');
+      const style = () => preview.locator('path').evaluate((path) => {
+        const s = getComputedStyle(path);
+        return [s.stroke, s.fill, s.fillOpacity, s.strokeDasharray];
+      });
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        await move(20, 22); await page.mouse.down();
+        await move(18, 46);
+        assert.equal(await preview.isVisible(), true, 'dragging blank canvas opens a lasso');
+        assert.deepEqual(await style(), ['rgb(0, 133, 43)', 'rgb(0, 244, 52)', '0.25', '5px, 3px']);
+        await move(59, 46); await move(52, 24);
+        assert.deepEqual(await style(), ['rgb(57, 140, 255)', 'rgb(0, 100, 248)', '0.25', 'none']);
+        const windowShot = `${shotDir}/391a-window-${theme}.png`;
+        await page.screenshot({ path: windowShot }); assert.ok(readFileSync(windowShot).length);
+        await page.mouse.up(); await waitSel('1 selected');
+        await said(/1 entity inside the lasso/);
+        await esc();
+        await move(59, 23); await page.mouse.down();
+        await move(61, 46); await move(20, 46); await move(22, 23);
+        assert.deepEqual(await style(), ['rgb(0, 133, 43)', 'rgb(0, 244, 52)', '0.25', '5px, 3px']);
+        const crossingShot = `${shotDir}/391a-crossing-${theme}.png`;
+        await page.screenshot({ path: crossingShot }); assert.ok(readFileSync(crossingShot).length);
+        await page.mouse.up(); await waitSel('2 selected');
+        await said(/2 entities touching the lasso/);
+        await esc();
+      }
+      await click(20, 22); await move(52, 46);
+      assert.equal(await preview.isVisible(), true, 'the first click opens the rectangle');
+      await click(52, 46); await waitSel('1 selected');
+      await click(60, 24); await page.keyboard.down('Control'); await click(82, 9); await page.keyboard.up('Control');
+      await waitSel('2 selected');
+      await esc();
+      await click(20, 22); await move(25, 26); await page.mouse.down(); await move(52, 46); await page.mouse.up();
+      await waitSel('1 selected');
+      await esc();
+      await click(59, 46); await click(28, 30); await waitSel('2 selected');
+      await click(66, 23); await move(83, 29); await esc();
+      assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
+      await waitSel('2 selected');
+      await esc(); await waitSel('0 selected');
+      await click(30, 30); await waitSel('1 selected');
+      await click(66, 23); await move(71, 27); await page.mouse.down(); await move(83, 29); await page.mouse.up();
+      await waitSel('0 selected');
+      await click(30, 30); await waitSel('1 selected');
+      await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await esc(); await page.mouse.up();
+      assert.equal(await preview.isVisible(), false, 'Esc closes the lasso during a drag');
+      await waitSel('1 selected');
+      await page.keyboard.down('Shift');
+      await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await page.mouse.up();
+      await page.keyboard.up('Shift'); await waitSel('0 selected');
+      await click(30, 30); await page.keyboard.press('Delete');
+      assert.equal((await savedDoc()).entities.length, 3, 'the source remains editable');
+      await page.keyboard.press('Control+z');
+      assert.equal((await savedDoc()).entities.length, 4, 'one Undo restores the edit');
+    } finally {
+      page = previousPage;
+      await context.close();
+    }
+  });
   // pixels of the drawing canvas close to the accent colour (the selection)
   const accentInk = () => t('drawing').evaluate((c) => {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, a = getComputedStyle(document.documentElement).getPropertyValue('--selection').trim();
@@ -7258,7 +7332,7 @@ try {
       await pick(100, 120); await count(4); // a selected member turns on rotate arrows for the whole selection
       await p.locator('.ovl [data-rot]').first().waitFor();
       assert.equal(await p.locator('.ovl [data-rot]').count(), 4);
-      await pick(80, 80); await count(0);
+      await pick(80, 80); await pick(90, 90); await count(0);
       await p.waitForFunction(() => !document.querySelector('.ovl [data-rot]'));   // the overlay repaints one frame after the count
       assert.equal(await p.locator('.ovl [data-rot]').count(), 0);
       await pick(100, 120); await count(1);
@@ -7307,7 +7381,7 @@ try {
       const count = (n) => p.waitForFunction((n) => document.querySelector('[data-testid=sel-count]').textContent.trim() === `${n} selected`, n);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
-        await pick(80, 80);
+        await pick(80, 80); await pick(90, 90);
         await pick(120, 100); await count(1);
         await pick(120, 100, 'right'); await q('ctx-menu').waitFor();
         assert.deepEqual((await p.getByRole('menuitem').allTextContents()).slice(0, 6), ['Select connected', 'Extract part…', 'Keep only this', 'DuplicateCtrl+D', 'Close', 'Measure from here']);       // TODO 388b: D's items are the top group; Group, Ungroup and Delete are in the Edit menu below
@@ -7326,7 +7400,7 @@ try {
       assert.match(await q('contour-hint').textContent(), /^Apply makes 1 new outline/);
       await q('contour-close').click();
       for (const [x, y, name] of [[120, 100, 'Horizontal edge'], [100, 120, 'Vertical edge']]) {
-        await pick(80, 80);
+        await pick(80, 80); await pick(90, 90);
         await pick(x, y); await count(1);
         await q('bar-extract').click(); await q('name-dialog').waitFor(); await count(4);
         assert.match(await q('name-dialog').textContent(), /100\.00 × 60\.00 mm/);
@@ -7341,7 +7415,7 @@ try {
         assert.deepEqual([stored.w, stored.h], [100, 60]);
         assert.equal((await q('entities').textContent()).trim(), 'Entities 6', 'extraction leaves the source intact');
       }
-      await pick(80, 80); await pick(120, 100); await count(1); await q('bar-keep').click();
+      await pick(80, 80); await pick(90, 90); await pick(120, 100); await count(1); await q('bar-keep').click();
       assert.equal((await q('entities').textContent()).trim(), 'Entities 1', 'Keep only keeps exactly the selected edge');
       await p.keyboard.press('Control+z');
       assert.equal((await q('entities').textContent()).trim(), 'Entities 6');
@@ -7373,7 +7447,7 @@ try {
     await page.screenshot({ path: shotDir + '/s5-selected-light.png' });
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
-  await step('edit: Shift+click adds a shape and takes it out again; Esc clears; a click on empty space clears', async () => {
+  await step('edit: Shift+click adds a shape and takes it out again; Esc and an empty rectangle clear', async () => {
     await clickConnected(50, 0); await waitSel('8 selected');
     await click(38, 30, { shift: true });              // the dial
     await waitSel('9 selected');
@@ -7384,7 +7458,7 @@ try {
     assert.equal(await t('selrow').isVisible(), false);
     assert.equal(await accentWhen((n) => n === 0), 0, 'highlight gone');
     await clickConnected(50, 0); await waitSel('8 selected');
-    await click(115, 45); await waitSel('0 selected');          // empty space
+    await click(115, 45); await click(121, 51); await waitSel('0 selected');
   }, { needs: ['edit: Select connected selects the whole loop (8 entities), drawn in the accent colour'] });
 
   await step('edit: a shape inside, the leader that crosses the outline, and the block are each one thing', async () => {
@@ -7394,13 +7468,13 @@ try {
     await page.keyboard.press('Escape');
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
-  await step('edit: dragging a box from empty space selects what lies fully inside it', async () => {
+  await step('edit: a click-click rectangle from empty space selects what lies fully inside it', async () => {
     const a = await at(-5, -5), b = await at(101, 61);
-    await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
-    assert.equal(await t('rubber').isVisible(), true, 'the box is drawn while dragging');
-    await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
+    await page.mouse.click(a.x, a.y); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+    assert.equal(await t('selection-area').isVisible(), true, 'the rectangle follows the second corner');
+    await page.mouse.click(b.x, b.y);
     await waitSel('13 selected');                                // the plate and what is inside; not the leader or the block
-    assert.equal(await t('rubber').isVisible(), false);
+    assert.equal(await t('selection-area').isVisible(), false);
     await page.keyboard.press('Escape'); await waitSel('0 selected');
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
@@ -9889,10 +9963,10 @@ try {
     await waitColour(...redAt, (c) => near(c, RED), 'Undo brings it back');
     await page.keyboard.press('Escape');
     // a window round the turned picture takes it alone; a crossing over one corner of the red one takes that alone
-    const drag = async (a, b) => { const p = await at(...a), q = await at(...b); await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(q.x, q.y, { steps: 6 }); await page.mouse.up(); };
-    await drag([52, 8], [82, 33]); await waitSel('1 selected');
+    const rectangle = async (a, b) => { await click(...a); await click(...b); };
+    await rectangle([52, 8], [82, 33]); await waitSel('1 selected');
     await page.keyboard.press('Escape'); await waitSel('0 selected');
-    await drag([46, 5], [40, 16]); await waitSel('1 selected');
+    await rectangle([46, 5], [40, 16]); await waitSel('1 selected');
     await page.keyboard.press('Delete');
     await waitColour(...redAt, (c) => !near(c, RED), 'the crossing took the red picture');
     await page.keyboard.press('Control+z');
@@ -16575,7 +16649,7 @@ try {
       await page.keyboard.down('Control'); await page.keyboard.down('Shift');
       await page.mouse.move(start.x, start.y); await page.mouse.down();
       await page.mouse.move(end.x, end.y, { steps: 5 });
-      assert.equal(await t('rubber').isVisible(), false, 'copy drag does not start box selection');
+      assert.equal(await t('selection-area').isVisible(), false, 'copy drag does not start a lasso');
       await page.mouse.up(); await page.keyboard.up('Shift'); await page.keyboard.up('Control');
       await waitSel('2 selected');
       const copied = await savedDoc();
@@ -16599,7 +16673,7 @@ try {
     const start = await at(30, 20), end = await at(45, 30);
     await page.keyboard.down('Shift');
     await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 5 });
-    assert.equal(await t('rubber').isVisible(), false, 'Shift-drag of selected objects moves straight');
+    assert.equal(await t('selection-area').isVisible(), false, 'Shift-drag of selected objects moves straight');
     await page.mouse.up(); await page.keyboard.up('Shift');
     await waitSel('2 selected');
     const straight = await savedDoc();
@@ -16611,9 +16685,9 @@ try {
     assert.deepEqual((await savedDoc()).entities, before.entities);
     const empty = await at(10, 10), corner = await at(70, 50);
     await page.keyboard.down('Shift');
-    await page.mouse.move(empty.x, empty.y); await page.mouse.down(); await page.mouse.move(corner.x, corner.y, { steps: 5 });
-    assert.equal(await t('rubber').isVisible(), true, 'Shift-drag from empty space keeps box selection');
-    await page.mouse.up(); await page.keyboard.up('Shift');
+    await page.mouse.click(empty.x, empty.y); await page.mouse.move(corner.x, corner.y, { steps: 5 });
+    assert.equal(await t('selection-area').isVisible(), true, 'Shift-click from empty space opens a rectangle');
+    await page.mouse.click(corner.x, corner.y); await page.keyboard.up('Shift');
     assert.deepEqual((await savedDoc()).entities, before.entities);
     await closeTabs(/straight-copy/);
     if (snapOn) await t('tog-snap').click();
@@ -16637,9 +16711,7 @@ try {
     await page.getByRole('tab', { name: 'Properties', exact: true }).click();
     if (await t('tog-snap').getAttribute('aria-pressed') === 'true') await t('tog-snap').click();
     const before = await savedDoc();
-    const boxA = await at(18, 18), boxB = await at(42, 52);
-    await page.mouse.move(boxA.x, boxA.y); await page.mouse.down();
-    await page.mouse.move(boxB.x, boxB.y, { steps: 5 }); await page.mouse.up();
+    await click(18, 18); await click(42, 52);
     await waitSel('2 selected'); // the chevron's two strokes are one joined polyline since 272a
     const start = await at(22.5, 27.5), end = await at(32.5, 32.5);
     await page.mouse.move(start.x, start.y); await page.mouse.down();
@@ -28192,7 +28264,7 @@ try {
     await waitSel('1 selected');
     assert.deepEqual(await page.locator('.or.obj.sel .onm').allTextContents(), ["Text 'REV A'"]);
     assert.equal(await oLayer('Engrave').getAttribute('aria-expanded'), 'true');
-    await click(70, 60); await waitSel('0 selected');
+    await click(70, 60); await click(80, 65); await waitSel('0 selected');
     assert.equal(await page.locator('.or.obj.sel').count(), 0);
   });
 
@@ -28203,6 +28275,7 @@ try {
     await frames();
     await click(190, 100); await frames();
     assert.equal(await selCount(), '0 selected', 'a hidden object cannot be picked on the sheet');
+    await page.keyboard.press('Escape');
     await t('obj-filter-hidden').click();
     assert.deepEqual(await oRows(), ['Circle Ø40'], 'the Hidden filter lists only what is hidden');
     assert.equal(await t('obj-filter-hidden').getAttribute('aria-pressed'), 'true');
@@ -28229,7 +28302,7 @@ try {
   });
 
   await step('Objects tab: Lock is per layer: its objects cannot be picked on the sheet or from the tree, until unlocked', async () => {
-    await click(70, 60); await waitSel('0 selected');
+    await click(70, 60); await click(80, 65); await waitSel('0 selected');
     await oLayer('Cut').locator('[data-act=lock]').click();
     assert.equal(await page.locator('.or.obj .chp.w').count(), 3, 'a "locked" chip on each object of the layer');
     assert.match(await t('obj-filter-locked').textContent(), /Locked 3/);
@@ -28243,7 +28316,7 @@ try {
     await t('obj-filter-all').click();
     await oLayer('Cut').locator('[data-act=lock]').click();
     await oRow('Line 100.0').click(); await waitSel('1 selected');
-    await click(70, 60); await waitSel('0 selected');
+    await click(70, 60); await click(80, 65); await waitSel('0 selected');
   });
 
   await step('Objects tab: the search box filters the rows by label; clearing it brings the tree back', async () => {
@@ -33193,8 +33266,7 @@ try {
     };
     const key = async (k) => { await page.locator('[data-testid=cmd-input]').evaluate((e) => e.blur()); await page.keyboard.press(k); };
     const box = async (x0, y0, x1, y1) => {
-      const a = await at(x0, y0), b = await at(x1, y1);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
+      await click(x0, y0); await click(x1, y1);
     };
     const red = async (x, y) => {
       await page.mouse.move(2, 2); await page.waitForTimeout(100);
@@ -38698,9 +38770,16 @@ try {
     }
     await menuItem('View', 'Theme: light');
     const locked = 'Layer Locked member is locked: unlock it in the Objects tab to pick this';
-    await drag97b([210, 120], [150, 90]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
-    await drag97b([215, 125], [240, 145]); assert.match(await prompt(), /^0 entities inside the box/);
-    await drag97b([90, 170], [210, 90]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
+    await click(210, 120); await click(150, 90); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
+    await click(215, 125); await click(240, 145); assert.match(await prompt(), /^0 entities inside the box/);
+    await click(90, 170); await click(210, 90); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
+    await t('ptab-objects').click();
+    const layer = page.locator('[data-testid=obj-tree] .or.layer[data-layer="Locked member"]');
+    await layer.locator('[data-act=lock]').click();
+    await layer.locator('[data-act=vis]').click();
+    await t('ptab-drawing').click();
+    await click(210, 120); await click(150, 90); await waitSel('0 selected');
+    await said(/0 entities touching the box/);
     assert.deepEqual(geometry97b(await savedDoc()), geometry97b(raw));
     await closeTabs(/./);
   });
@@ -38734,9 +38813,9 @@ try {
     await key97b('Escape'); await click(150, 100); await waitSel('Group of 2');
     await click(150, 100, { shift: true }); await waitSel('0 selected');
     await click(150, 100, { shift: true }); await waitSel('Group of 2');
-    await key97b('Escape'); await drag97b([90, 115], [210, 90]); await waitSel('0 selected');
-    await drag97b([210, 115], [90, 90]); await waitSel('Group of 2');
-    await key97b('Escape'); await drag97b([90, 175], [210, 90]); await waitSel('Group of 2');
+    await key97b('Escape'); await click(90, 115); await click(210, 90); await waitSel('0 selected');
+    await click(210, 115); await click(90, 90); await waitSel('Group of 2');
+    await key97b('Escape'); await click(90, 175); await click(210, 90); await waitSel('Group of 2');
     await page.locator('[data-ribbon-tab=Home]').click();
     const panel = page.locator('.ribbon-body [data-panel=Groups]');
     assert.equal(await panel.getByRole('button', { name: 'Group', exact: true }).isDisabled(), true);
@@ -39988,11 +40067,11 @@ try {
   await step('TODO 97g2: Drawings crossing preselection, ordinary window, Enter second point, displacement default and locked layer skipped', async () => {
     const input = doc97g2(); addLayer(input, 'Locked'); addEntities(input, dxfLine(100, 140, 200, 140, { layer: 'Locked' }));
     await open97c(input, 'stretch97g2-pre.dxf');
-    await drag97d(210, 110, 190, 90); await typeCmd('STR'); assert.equal(await prompt(), base97g2);
+    await click(210, 110); await click(190, 90); await typeCmd('STR'); assert.equal(await prompt(), base97g2);
     await typeCmd('10,5'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(await savedDoc())[0], [100, 100, 210, 105], 'Enter uses first point as displacement from origin');
     await key97c('Control+z'); await clear97g2();
-    await drag97d(90, 90, 210, 310); await typeCmd('stretch'); assert.equal(await prompt(), base97g2); await key97c('Enter');
+    await click(90, 90); await click(210, 310); await typeCmd('stretch'); assert.equal(await prompt(), base97g2); await key97c('Enter');
     assert.equal(await prompt(), 'Specify displacement <10.0000, 5.0000>:'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(await savedDoc())[0], [110, 105, 210, 105], 'ordinary window moves whole with remembered displacement');
     await key97c('Control+z'); await clear97g2();
