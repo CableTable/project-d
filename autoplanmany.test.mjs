@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlanMany, divisions, CAP } from './web/autoplanmany.js';
+import { clear, edgeDistance, polyAt, thinOutline } from './web/nest.js';
 
 const box = (id, w, h) => ({ id, poly: [[0, 0], [w, 0], [w, h], [0, h]] });
 // a 20 × 10 cm jumbo, only the whole of it (print size L at least 20 cm)
@@ -132,4 +133,20 @@ test('TODO 373c: This sheet is the only size, packed round what is on it; every 
 test('TODO 373b: a roll row is cut to the length the parts use, to 0.5 cm', () => {
   const [row] = autoPlanMany({ ...base, jumboL: 0, jumboW: 0, rollW: 20, printL: undefined, printW: undefined, mode: 'sets', maxSets: 1 }).filter((r) => r.w === 20);
   assert.deepEqual([row.w, row.h], [20, 8]);
+});
+
+test('TODO 396: a curved outline is thinned and packed parts keep the full 5 mm gap on This sheet', () => {
+  const poly = Array.from({ length: 180 }, (_, i) => {
+    const a = i * Math.PI / 90;
+    return [20 + 20 * Math.cos(a), 20 + 20 * Math.sin(a)];
+  });
+  assert.ok(thinOutline(poly, 0.05).length < poly.length);
+  const parts = [{ id: 'a', poly }, { id: 'b', poly }];
+  const fixed = [[[0, 0], [10, 0], [10, 70], [0, 70]]];
+  const sheet = { w: 11, h: 7, area: { x: 0, y: 0, w: 110, h: 70 }, fixed };
+  const [row] = run({ sheet, parts, rotations: 'free', mode: 'sets', gap: 5, maxSets: 1 }, { now: () => 0, budget: 0 });
+  assert.deepEqual([row.kind, row.counts], ['this', [1, 1]]);
+  const [a, b] = row.placements.map((p) => polyAt(poly, p.rot, p.x, p.y));
+  assert.ok(edgeDistance(a, b) >= 5);
+  assert.ok([a, b].every((p) => clear(p, fixed[0], 5)));
 });

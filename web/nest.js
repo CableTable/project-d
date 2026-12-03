@@ -112,6 +112,27 @@ function segDist(px, py, a, b) {
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
 }
+/** Douglas–Peucker on a closed outline. Kept vertices stay in the part's original coordinates. */
+export function thinOutline(poly, tolerance) {
+  if (poly.length <= 3) return poly;
+  const points = [...poly, poly[0]], middle = poly.length >> 1;
+  const keep = new Uint8Array(poly.length), spans = [[0, middle], [middle, poly.length]];
+  keep[0] = keep[middle] = 1;
+  while (spans.length) {
+    const [lo, hi] = spans.pop();
+    let far = tolerance, split = 0;
+    for (let i = lo + 1; i < hi; i++) {
+      const d = segDist(points[i][0], points[i][1], points[lo], points[hi]);
+      if (d > far) { far = d; split = i; }
+    }
+    if (split) {
+      keep[split] = 1;
+      spans.push([lo, split], [split, hi]);
+    }
+  }
+  const thinned = poly.filter((_, i) => keep[i]);
+  return thinned.length >= 3 && thinned.length < poly.length && polyArea(thinned) > 0 ? thinned : poly;
+}
 const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 /** Do two segments cross properly (their insides meet at one point)? Touching and lying along each other is not crossing. */
 function crosses(a, b, c, d) {
@@ -247,9 +268,12 @@ export function cellFor(area) {
  * { done, total, placements } (the placements so far; the same array each time); it returns the result:
  * { placements, placed, total, left: { id: n }, usedArea, areaTotal, usedPct, cell } — usedPct: the area of everything on the usable area
  * (the nested parts and `fixed`) over the usable area, %.
+ * Best fit can supply an item's full `outline` for its bounds and a wider `clearGap` for the thinned packing polygons.
+ * `lowestTop` compares turns by top edge, and `cut` can end a try before the next piece is placed.
  */
 export function* packSteps(job) {
   const { area, items } = job, gap = Math.max(0, +job.gap || 0), rots = Array.isArray(job.rotations) ? job.rotations : ROTATIONS[job.rotations] || ROTATIONS.all;
+  const { clearGap = gap, lowestTop, cut: timeUp } = job;
   const C = job.cell > 0 ? job.cell : cellFor(area);
   const gw = Math.max(0, Math.floor(area.w / C + 1e-9)), gh = Math.max(0, Math.floor(area.h / C + 1e-9)), grid = new Grid(gw, gh);
   const areaTotal = area.w * area.h;
@@ -264,21 +288,23 @@ export function* packSteps(job) {
   // the pieces, largest first (a stable order: by area, then by the order the parts were given, then by piece number)
   let pieces = [];
   items.forEach((it, n) => {
-    const a = it.poly && it.poly.length >= 3 ? polyArea(it.poly) : 0;
+    const a = it.poly && it.poly.length >= 3 ? polyArea(it.outline || it.poly) : 0;
     for (let i = 0; i < Math.min(MAX_PIECES, Math.max(0, Math.floor(it.count) || 0)); i++) pieces.push({ it, n, i, a });
   });
   pieces.sort((p, q) => q.a - p.a || p.n - q.n || p.i - q.i);
   if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = ((Math.round(job.angles[k]) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone
   if (job.order && job.order.length === pieces.length) pieces = job.order.map((k) => pieces[k]);
   const placements = [], left = {}, cache = lru();           // one cache for the masks (`id|deg`) and the no-fit marks (`\0id|deg`)
+  const variants = job.variants || cache;                    // greedy orders can share masks, but have different fixed pieces
   const total = pieces.length;
   const variant = (it, deg) => {                          // the outline turned and moved to 0,0, with its mask and the shift that undid
     const key = it.id + '|' + deg;
-    let v = cache.get(key);
+    let v = variants.get(key);
     if (v) return v;
-    const t = polyAt(it.poly, deg), [mx, my, Mx, My] = polyBox(t), pts = t.map(([x, y]) => [x - mx, y - my]);
+    const t = polyAt(it.poly, deg), [mx, my, Mx, My] = polyBox(it.outline ? polyAt(it.outline, deg) : t);
+    const pts = t.map(([x, y]) => [x - mx, y - my]);
     v = { deg, pts, mx, my, w: Mx - mx, h: My - my, mask: null };
-    cache.set(key, v);
+    variants.set(key, v);
     return v;
   };
   let done = 0;
@@ -287,27 +313,31 @@ export function* packSteps(job) {
     let best = null;
     if (pc.a > 0) {
       for (const deg of pc.deg != null ? [pc.deg] : rots) {
+        if (timeUp?.()) return;
         const nk = '\0' + it.id + '|' + deg;
         if (cache.get(nk)) continue;
         const v = variant(it, deg);
         if (v.w > area.w + EPS || v.h > area.h + EPS) { cache.set(nk, true); continue; }
-        if (!v.mask) v.mask = buildMask(v.pts, gap, C);
-        const maxX = Math.floor((area.w - v.w) / C + 1e-9), maxY = Math.floor((area.h - v.h) / C + 1e-9), runs = v.mask;
+        const bestY = best ? (lowestTop ? best.oy + (best.v.h - v.h) / C : best.oy) : Infinity;
+        if (bestY < -EPS) continue;
+        if ((!lowestTop || placedPolys.length) && !v.mask) v.mask = buildMask(v.pts, gap, C);
+        const maxX = Math.floor((area.w - v.w) / C + 1e-9), maxY = Math.floor((area.h - v.h) / C + 1e-9), runs = v.mask || [];
         let found = null, cut = false;
         scan: for (let oy = 0; oy <= maxY; oy++) {
-          if (best && oy > best.oy) { cut = true; break; }
+          if (timeUp?.()) return;
+          if (oy > bestY + EPS) { cut = true; break; }
           for (let ox = 0; ox <= maxX; ox++) {
-            if (best && oy === best.oy && ox >= best.ox) { cut = true; break scan; }
+            if (best && Math.abs(oy - bestY) <= EPS && ox >= best.ox) { cut = true; break scan; }
             let ok = true;
             for (let k = 0; k < runs.length; k += 3) if (grid.any(oy + runs[k], ox + runs[k + 1], ox + runs[k + 2])) { ok = false; break; }
             if (!ok) continue;
             const X = area.x + ox * C, Y = area.y + oy * C, abs = v.pts.map(([x, y]) => [x + X, y + Y]), box = polyBox(abs);
-            if (!placedPolys.every((q) => clear(abs, q.poly, gap))) continue;
+            if (!placedPolys.every((q) => clear(abs, q.poly, clearGap))) continue;
             found = { ox, oy, abs, box };
             break scan;
           }
         }
-        if (found) { if (!best || found.oy < best.oy || (found.oy === best.oy && found.ox < best.ox)) best = { ...found, v }; }
+        if (found) best = { ...found, v };
         else if (!cut) cache.set(nk, true);
       }
     }
