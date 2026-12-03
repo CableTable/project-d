@@ -6847,8 +6847,7 @@ function attachCanvasEvents() {
           const sel = new Set(d.sel);
           drag.move = state.entityDrag = { d, sel, raw: d.raw.entities, from: dragGrabPoint(d, drag.p, sel), copy: e.ctrlKey || e.metaKey };
         }
-        drag.areaEligible = e.pointerType === 'mouse' && !!drawingAreaDoc(d);
-        if (drag.areaEligible && !drag.dim && !drag.move && Ed.hitEntity(edIndex(d), ...drag.p, pickTol(d)) < 0) {
+        if (e.pointerType === 'mouse' && !!drawingAreaDoc(d) && !drag.dim && !drag.move && Ed.hitEntity(edIndex(d), ...drag.p, pickTol(d)) < 0) {
           drag = null; startArea(e); return;
         }
         capture(c, e);
@@ -6901,7 +6900,7 @@ function attachCanvasEvents() {
     else if (drag?.moved && drag.move) {
       if (state.entityDrag === drag.move) moveSelectionTo(drag.move, e);
     }
-    else if (drag && drag.moved && !picking && !drag.areaEligible) showRubber(drag, e);
+    else if (drag && drag.moved && !picking) showRubber(drag, e);
     const act = state.setlen || (state.tool === 'measure' ? state.meas : null);
     if (d && act && act.pts.length < 2) { act.hover = pickPoint(d, toDrawing(d, e.clientX, e.clientY), act.pts, e.shiftKey, true); paintOverlay(); }
     if (d && state.dim && dimTarget()) dimHover(d, toDrawing(d, e.clientX, e.clientY), e.shiftKey);
@@ -6992,7 +6991,7 @@ function attachCanvasEvents() {
       }
       else if (!editable()) { /* a layout tab: its placed parts are picked by the page itself (data-i) */ }
       else if (was.moved && state.tool === 'shape') shapeBox(d, was.p, p, e.shiftKey || was.shift);       // TODO 139a
-      else if (was.moved) { if (!was.areaEligible) boxSelect(d, was.p, p, e.shiftKey || was.shift, e.clientX < was.x); }
+      else if (was.moved) boxSelect(d, was.p, p, e.shiftKey || was.shift, e.clientX < was.x);       // a press on an object falls back to the box (the lasso starts only on empty canvas)
       else clickSelect(d, was.p, e.shiftKey || was.shift || e.ctrlKey || e.metaKey);
     }
     end();

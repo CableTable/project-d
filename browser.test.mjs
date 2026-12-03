@@ -7261,6 +7261,9 @@ try {
       await page.keyboard.down('Shift');
       await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await page.mouse.up();
       await page.keyboard.up('Shift'); await waitSel('0 selected');
+      await move(30, 30); await page.mouse.down(); await move(24, 38); await page.mouse.up();     // a press on an unselected object falls back to the crossing box
+      await waitSel('1 selected');
+      await esc(); await waitSel('0 selected');
       await click(30, 30); await page.keyboard.press('Delete');
       assert.equal((await savedDoc()).entities.length, 3, 'the source remains editable');
       await page.keyboard.press('Control+z');
