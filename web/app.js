@@ -297,6 +297,8 @@ const state = {
   snapPreview: false,              // Select hover markers, remembered on this PC
   grid: false,
   snapTypes: snapTypes(),          // per-type ticks, remembered on this PC
+  snapOne: null,                   // TODO 390: the one-shot override for the next point ('end', 'mid' ... or 'none'); snapMiss: its last click found no such snap
+  snapMiss: false,
   ortho: false,                    // the ORTHO toggle: a sticky Shift (picks kept straight along X or Y from the first point)
   dynamicInput: true,
   polar: { on: true, inc: 15 }, otrack: true,   // the POLAR (increment in degrees) and OTRACK toggles, remembered on this PC (track.js, mock-up R7a)
@@ -2044,7 +2046,7 @@ function setTool(id) {
   if (drawId && !drawTarget()) { note('Drawing tools work on a drawing tab or a layout'); return; }
   if (state.draw && DR.toolBusy(state.draw) && drawId) drawApply(DR.toolFinish(state.draw));      // a line or polyline in progress ends (and keeps what it has)
   if (id === 'step' && !curLay()) { note('Step and repeat is on a layout tab: New layout, or Add to layout'); return; }
-  state.tool = id;
+  state.tool = id; state.snapOne = null;
   state.text.cursorInput = null; state.text.hover = null; state.text.askHeight = false;
   state.pointLast = null;
   state.pointDoc = curDoc();
@@ -6741,6 +6743,13 @@ function attachCanvasEvents() {
     wheelAt = e.timeStamp;
     zoomAt(Math.exp(-e.deltaY * 0.0015), p.x, p.y, true);
   }, { passive: false });
+  // TODO 390: a left click with an override waiting takes a point of that kind only: where the last hover found none, nothing is taken and the override stays; after the click it ends
+  c.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !snapOne()) return;
+    snapOneTaken = false;
+    if (state.snapOne !== 'none' && snapLast === null) { e.stopImmediatePropagation(); e.preventDefault(); state.snapMiss = true; renderCommand(); }
+  }, true);
+  c.addEventListener('pointermove', () => { if (state.snapMiss) { state.snapMiss = false; renderCommand(); } });
   c.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;
     if (state.paste && e.button === 0) { e.preventDefault(); if (pasteMove(e)) placePaste(); return; }
@@ -6926,6 +6935,7 @@ function attachCanvasEvents() {
     end();
     state.entityDrag = null;
   });
+  c.addEventListener('pointerup', (e) => { if (e.button === 0 && snapOneTaken) { snapOneTaken = false; snapOneEnd(); } });       // after the tool took its point (390)
   c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
   c.addEventListener('mousedown', (e) => { if (curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
   c.addEventListener('dblclick', (e) => { if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e)) textDblClick(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
@@ -6971,7 +6981,13 @@ function attachCanvasEvents() {
 }
 
 // ---- keeping the panels in step with the layout ----
+/** TODO 390: the status line, plus the one-shot snap override while one waits. */
 function renderCommand() {
+  renderCommandBase();
+  const o = snapOne();
+  if (o) ui.hist.textContent += '   ' + (state.snapMiss ? `No ${SNAP_NAME[o]} snap here` : o === 'none' ? 'Next point: no snap' : 'Next point snaps to: ' + SNAP_NAME[o]);
+}
+function renderCommandBase() {
   if (state.distributeRect) { ui.hist.textContent = 'Command: DISTRIBUTE'; ui.prompt.textContent = activeCmd().prompt; return; }
   if (state.arrangePoint) { ui.hist.textContent = 'Command: ALIGN'; ui.prompt.textContent = activeCmd().prompt; return; }
   if (state.paste) { ui.hist.textContent = 'Command: PASTE'; ui.prompt.textContent = activeCmd().prompt; return; }
@@ -7939,41 +7955,57 @@ function pivotSnap(d, p, alt) {
   if (q[2]) { pivotHit = q; ui.canvas.dataset.pivotSnap = q[2]; }       // the test waits on this, not on canvas pixels
   return q;
 }
-const snapPoint = (d, p, skip = -1, extra = [], from = null) => {
+/** TODO 390: the one-shot snap override ('end', 'mid' ... or 'none') from the Shift+right-click menu: for the next point only, and only while a tool asks for one. */
+function snapOne() { if (state.snapOne && !toolAsks()) state.snapOne = null; return state.snapOne; }
+/** The snaps in effect: the override's one kind (even with SNAP off) or none at all, else the SNAP button and the ticked types. */
+const snapOnNow = () => { const o = snapOne(); return o ? o !== 'none' : state.snap; };
+const snapTypesNow = () => { const o = snapOne(); return o && o !== 'none' ? Object.fromEntries(Object.keys(SNAP_NAME).map((k) => [k, k === o])) : state.snapTypes; };
+function snapOneSet(o) { state.snapOne = o; state.snapMiss = false; snapLast = undefined; snapCycle = null; renderCommand(); paintOverlay(); }
+/** The override ends: the point was taken, Esc / Enter, or a tool command. */
+function snapOneEnd() { if (!state.snapOne) return; state.snapOne = null; state.snapMiss = false; snapCycle = null; renderCommand(); paintOverlay(); }
+let snapLast, snapOneTaken = false;       // snapLast: the last pick's snap kind (null = none, undefined = unknown); snapOneTaken: a click asked for a point while an override waited
+const snapPoint = (...a) => {
+  const q = snapPointAt(...a), ev = window.event?.type;
+  snapLast = q[2] || null;
+  if (state.snapOne && (ev === 'pointerdown' || ev === 'pointerup')) snapOneTaken = true;
+  return q;
+};
+function snapPointAt(d, p, skip = -1, extra = [], from = null) {
   if (state.trk.d !== d) { trackClear(); state.trk.d = d; }
+  const on = snapOnNow(), types = snapTypesNow(), guides = on && !snapOne() && ribbon.guideSnap;          // guides are no snap kind: an override leaves them out
   const item = cmpEditingItem(d);
   if (item) {
     const mm = CMP.comparePoint(item, p), tol = 7 / view.scale;
-    const sn = state.snap && cmpDoc().cmp.items.filter((it) => it.visible).reduce((best, it) => {
-      const hit = it === item ? Ed.snapPick(edIndex(d), ...p, pickTol(d), state.snap, skip, state.snapTypes, extra, from) : null;
+    const sn = on && cmpDoc().cmp.items.filter((it) => it.visible).reduce((best, it) => {
+      const hit = it === item ? Ed.snapPick(edIndex(d), ...p, pickTol(d), on, skip, types, extra, from) : null;
       const candidate = it === item ? hit && { ...hit, x: hit.x * item.factor + item.offset[0], y: hit.y * item.factor + item.offset[1] } : cmpSnap(it, it.offset, mm);
-      return preferSnap(best, candidate, ...mm, tol, state.snapTypes);
+      return preferSnap(best, candidate, ...mm, tol, types);
     }, null);
     if (sn) return [...CMP.drawingPoint(item, [sn.x, sn.y]), sn.kind];
-    if (state.snap && ribbon.guideSnap) {
+    if (guides) {
       const hit = snapGuideBox([...mm, ...mm]);
       if (hit.hits.length) return [...CMP.drawingPoint(item, [mm[0] + hit.dx, mm[1] + hit.dy]), 'guide'];
     }
     return p.slice(0, 2);
   }
-  const ed = !d.lay && !d.cmp && edIndex(d), tol = pickTol(d), types = state.snapTypes;
-  let sn = d.cmp ? state.snap && d.cmp.items.filter((it) => it.visible).reduce((best, it) => preferSnap(best, cmpSnap(it, it.offset, p), ...p, tol, types), null) : d.lay ? state.snap && layoutSnap(d.lay.parts, snapPlaced(), state.sheetW, state.sheetH, ...p, tol, types, from, state)
-    : Ed.snapPick(ed, ...p, tol, state.snap, skip, types, extra, from);
-  if (state.snap && d.lay) for (const x of extra) sn = preferSnap(sn, x, ...p, tol, types);       // the tool's own points (a polyline's first point and vertices)
-  if (state.snap && ed) {
+  const ed = !d.lay && !d.cmp && edIndex(d), tol = pickTol(d);
+  let sn = d.cmp ? on && d.cmp.items.filter((it) => it.visible).reduce((best, it) => preferSnap(best, cmpSnap(it, it.offset, p), ...p, tol, types), null) : d.lay ? on && layoutSnap(d.lay.parts, snapPlaced(), state.sheetW, state.sheetH, ...p, tol, types, from, state)
+    : Ed.snapPick(ed, ...p, tol, on, skip, types, extra, from);
+  if (on && d.lay) for (const x of extra) sn = preferSnap(sn, x, ...p, tol, types);       // the tool's own points (a polyline's first point and vertices)
+  if (on && ed) {
     if (snapRef?.ed !== ed || snapRef && (!ed.vis[snapRef.piece.it] || (skip instanceof Set ? skip.has(ed.items[snapRef.piece.it].e) : ed.items[snapRef.piece.it].e === skip))) snapRef = null;
     const piece = Ed.snapReference(ed, ...p, tol, skip);
     snapWatch(piece ? { ed, piece } : null);
     if (snapRef && (!sn || sn.kind === 'near')) for (const candidate of lineSnaps(snapRef.piece, p, from)) sn = preferSnap(sn, candidate, ...p, tol, types);
   }
-  if (state.snap && d.lay) {
+  if (on && d.lay) {
     const placed = snapPlaced();
     if (snapRef?.d !== d || snapRef && (!placed.includes(snapRef.pl) || d.lay.parts[snapRef.pl.partId] !== snapRef.part)) snapRef = null;
     const ref = layoutReference(d.lay.parts, placed, ...p, tol);
     snapWatch(ref ? { ...ref, d } : null);
     if (snapRef && (!sn || sn.kind === 'near')) for (const candidate of lineSnaps(snapRef.piece, p, from)) sn = preferSnap(sn, candidate, ...p, tol, types);
   }
-  if (!d.lay && !sn && state.snap && ribbon.guideSnap) {
+  if (!d.lay && !sn && guides) {
     const f = d.factor || 1, hit = snapGuideBox([p[0] * f, p[1] * f, p[0] * f, p[1] * f]);
     if (hit.hits.length) sn = { x: p[0] + hit.dx / f, y: p[1] + hit.dy / f, kind: 'guide' };
   }
@@ -7981,20 +8013,20 @@ const snapPoint = (d, p, skip = -1, extra = [], from = null) => {
   if (snapCycle) {
     const same = snapCycle.d === d && snapCycle.ed === ed && snapCycle.skip === skip && snapCycle.from?.[0] === from?.[0] && snapCycle.from?.[1] === from?.[1];
     const hit = same && snapObjectCandidates(snapQuery, false);
-    if (state.snap && hit && hit.object === snapCycle.object && hit.e === snapCycle.e) sn = snapCycle.candidates[snapCycle.index];
+    if (on && hit && hit.object === snapCycle.object && hit.e === snapCycle.e) sn = snapCycle.candidates[snapCycle.index];
     else snapCycle = null;
   }
   return sn ? [sn.x, sn.y, sn.kind] : [p[0], p[1]];
-};
+}
 function snapObjectCandidates(q, candidates = true) {
-  const { d, ed, p, skip, from } = q, tol = pickTol(d), types = state.snapTypes;
+  const { d, ed, p, skip, from } = q, tol = pickTol(d), types = snapTypesNow();
   if (d.cmp) return null;
   if (d.lay) return layoutCandidates(d.lay.parts, snapPlaced(), state.sheetW, state.sheetH, ...p, tol, types, from, candidates, state);
   const e = Ed.snapObject(ed, ...p, tol, skip, types);
   return e < 0 ? null : { object: ed, e, candidates: candidates ? Ed.snapCandidates(ed, e, ...p, tol, types, from) : [] };
 }
 function snapTab(e) {
-  if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || state.orthoAsk || state.attdispAsk || state.eatteditAsk || !state.snap || !snapPointer || snapPointer.buttons && pdrag?.kind !== 'pivot' && state.drawingRotate?.drag?.kind !== 'pivot') return;
+  if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || state.orthoAsk || state.attdispAsk || state.eatteditAsk || !snapOnNow() || !snapPointer || snapPointer.buttons && pdrag?.kind !== 'pivot' && state.drawingRotate?.drag?.kind !== 'pivot') return;
   if (document.querySelector('.pop-back, .pdlg-back, dialog[open], [data-testid=ctx-menu], :popover-open')) return;
   if (e.target !== document.body && !ui.canvas.contains(e.target) || e.target.closest?.('input, textarea, select, button, a, [contenteditable=true]')) return;
   if (cursorDynamic() && DI.hasTyped(cursorInput())) return;
@@ -8112,10 +8144,10 @@ function drawingRotateOverlay(out) {
 
 /** The snap on the selected objects' own points near `point`: { x, y, kind } or null. It is the drag's grab and, before any press, the hover marker (TODO 340). */
 function ownSnap(d, point, sel) {
-  if (!state.snap) return null;
+  if (!snapOnNow()) return null;
   const ed = !d.lay && edIndex(d);
-  return d.lay ? placedSnap(d.lay.parts, [...sel].map((i) => placedNow[i]), ...point, pickTol(d), state.snapTypes)
-    : Ed.snapPick(ed, ...point, pickTol(d), state.snap, new Set(ed.shown.filter((i) => !sel.has(i))), state.snapTypes);
+  return d.lay ? placedSnap(d.lay.parts, [...sel].map((i) => placedNow[i]), ...point, pickTol(d), snapTypesNow())
+    : Ed.snapPick(ed, ...point, pickTol(d), snapOnNow(), new Set(ed.shown.filter((i) => !sel.has(i))), snapTypesNow());
 }
 function dragGrabPoint(d, point, sel) {
   const grab = ownSnap(d, point, sel);
@@ -9621,16 +9653,16 @@ function drawApply(r) {
   state.msg = r.msg || null; renderCommand(); paintOverlay();
 }
 /** Enter / Esc / right-click: the tool ends what it has (a line or polyline keeps it) and the acquired points go. */
-function drawFinish() { state.draw.cursorInput = null; trackClear(); state.draw.cont = contFrom(state.drawDoc); drawApply(DR.toolFinish(state.draw)); }
+function drawFinish() { state.draw.cursorInput = null; trackClear(); snapOneEnd(); state.draw.cont = contFrom(state.drawDoc); drawApply(DR.toolFinish(state.draw)); }
 /** Esc in the Pen: the whole path goes, nothing is made. */
 function drawCancel() { state.penDrag = null; state.draw.cursorInput = null; trackClear(); drawApply(DR.toolCancel(state.draw)); }
 const lastDrawn = new WeakMap();                                    // tab document → { shape (mm), live() }: the last shape drawn in it, where the Arc's Continue starts (347c)
 const contFrom = (d) => { const l = lastDrawn.get(d); return l && l.live() ? l.shape : null; };       // null once Undo or Erase took that shape out
 /** Shift+right-click while a tool asks for a point (TODO 72): Enter, Cancel, Close and Undo last point where they apply, then the snap types. → false when no such tool is on */
+const toolAsks = () => drawLive() || modLive() || (state.tool === 'measure' && !!measureTarget()) || (state.tool === 'dimension' && !!dimTarget());
 function toolMenu(e) {
   const T = drawLive() ? state.draw : null;
-  if (!T && !modLive() && !(state.tool === 'measure' && measureTarget()) && !(state.tool === 'dimension' && dimTarget())) return false;
-  const tick = (on, text) => (on ? '✓ ' : '  ') + text;
+  if (!toolAsks()) return false;
   const rows = [];
   if (T) {
     rows.push(['Enter', () => { state.msg = null; drawFinish(); }, 'Enter']);
@@ -9639,7 +9671,7 @@ function toolMenu(e) {
     if (T.kind === 'polyline' || T.kind === 'pen') rows.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
     rows.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
   } else rows.push(['Cancel', () => { setTool('select'); note('Cancelled'); }]);
-  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : [tick(state.snapTypes[kind], 'Snap: ' + SNAP_NAME[kind]), () => setSnapType(kind, !state.snapTypes[kind])])));
+  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : ['Snap: ' + SNAP_NAME[kind], () => snapOneSet(kind)])), ['Snap: None', () => snapOneSet('none')], '-', ['Snap settings...', () => document.getElementById('snap-types')?.showPopover()]);       // TODO 390: a pick is for the next point only; the ticked types stay
   popMenu(e.clientX, e.clientY, rows);
   return true;
 }
@@ -9681,7 +9713,7 @@ function drawCommit(d, kind, shapes) {
 function drawTyped(raw) {
   if (!drawLive()) return false;
   const T = state.draw, word = raw.trim().toLowerCase();
-  T.cursorInput = null;
+  T.cursorInput = null; snapOneEnd();       // a typed point, U or C ends a waiting snap override (390)
   if (word && !DR.toolBusy(T) && !DR.toolWords(T).has(word)) { const cmd = CB.resolve(word, 'draw', ownCommands); if (cmd && (TOOL_OF[cmd.name] || cmd.name) !== T.kind) { runCommand(cmd); return true; } }       // a command typed between two shapes
   state.msg = null; T.cont = contFrom(state.drawDoc);
   drawApply(DR.toolType(T, raw, drawingUnit()));
@@ -15021,7 +15053,7 @@ function cmpWarm(c) {
 }
 /** The snap near sheet point p (mm) on a side drawn at offset o (follows the SNAP button): { x, y (mm), kind } or null. */
 function cmpSnap(sd, o, p) {
-  const f = sd.factor, sn = Ed.snapPick(cmpSnapEd(sd), (p[0] - o[0]) / f, (p[1] - o[1]) / f, 7 / (view.scale * f), state.snap, -1, state.snapTypes);
+  const f = sd.factor, sn = Ed.snapPick(cmpSnapEd(sd), (p[0] - o[0]) / f, (p[1] - o[1]) / f, 7 / (view.scale * f), snapOnNow(), -1, snapTypesNow());
   return sn && { x: sn.x * f + o[0], y: sn.y * f + o[1], kind: sn.kind };
 }
 /** Move the selected snapshot with the editor's snaps, without calculating differences. */
@@ -15168,6 +15200,7 @@ async function init() {
   for (const type of ['keydown', 'keyup']) document.addEventListener(type, (e) => { if (e.key === 'Control') arcFlip(type === 'keydown'); });
   window.addEventListener('blur', () => arcFlip(false));
   document.addEventListener('keydown', snapTab, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Enter') snapOneEnd(); }, true);       // 390: Esc / Enter end a waiting snap override
   document.addEventListener('keydown', cursorKey, true);
   renderWorkArea();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { cssCache = null; renderWorkArea(); update(); });

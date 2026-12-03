@@ -3338,7 +3338,7 @@ try {
         assert.ok(Math.abs(start[0] - 70) < .01 && Math.abs(start[1] - (r.h - 30)) < .01, 'pick lands on the spline minimum');
         await p.keyboard.press('Escape');
         await p.mouse.move(x, y); await p.keyboard.down('Shift'); await p.mouse.click(x, y, { button: 'right' }); await p.keyboard.up('Shift');
-        assert.ok(await p.getByRole('menuitem', { name: '✓ Snap: extreme', exact: true }).isVisible(), 'right-click menu uses the same snap list');
+        assert.ok(await p.getByRole('menuitem', { name: 'Snap: extreme', exact: true }).isVisible(), 'right-click menu uses the same snap list');
         await p.keyboard.press('Escape');
         await q('snap-types-open').click(); await q('snap-type-extreme').uncheck(); await p.keyboard.press('Escape');
       }
@@ -36436,7 +36436,7 @@ try {
     await t('ctx-menu').waitFor();
   };
   const menuRows = () => page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => [b.childNodes[0].textContent, b.disabled]));
-  const SNAP_ROWS = SNAP_MENU.filter((kind) => kind !== '-').map((kind) => [(kind === 'extreme' ? ' ' : '✓') + ' Snap: ' + SNAP_NAME[kind], false]);       // TODO 388c: AutoCAD's order
+  const SNAP_ROWS = [...SNAP_MENU.filter((kind) => kind !== '-').map((kind) => 'Snap: ' + SNAP_NAME[kind]), 'Snap: None', 'Snap settings...'].map((name) => [name, false]);       // TODO 388c: AutoCAD's order; 390: no ticks, None and Snap settings... at the end
 
   await step('TODO 72: Shift+right-click while a tool is on opens Enter / Cancel / Close / Undo last point and the snap types; plain right-click still finishes', async () => {
     await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
@@ -36504,13 +36504,15 @@ try {
     await typeCmd('mv'); assert.match(await prompt(), /Specify base point/);
     await shiftRight(110, 60);
     assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS]);
-    await page.getByRole('menuitem', { name: '✓ Snap: end', exact: true }).click();
-    assert.equal(await t('snap-type-end').isChecked(), false, 'the row unticked end');
-    assert.equal(await t('tool-chip').textContent(), 'Tool: Move', 'a snap row keeps the tool on');
-    await shiftRight(110, 60);
-    assert.equal((await menuRows())[1][0], '  Snap: end', 'the menu shows end unticked now');
     await page.getByRole('menuitem', { name: 'Snap: end', exact: true }).click();
-    assert.equal(await t('snap-type-end').isChecked(), true);
+    assert.equal(await t('snap-type-end').isChecked(), true, 'a snap row is a one-shot override: the ticked type stays');
+    assert.equal(await t('tool-chip').textContent(), 'Tool: Move', 'a snap row keeps the tool on');
+    const hist = () => t('cmd-hist').textContent();
+    assert.match(await hist(), /Next point snaps to: end/, 'the status line names the override');
+    await shiftRight(110, 60);
+    assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS], 'the rows show no ticks');
+    await page.getByRole('menuitem', { name: 'Snap: None', exact: true }).click();
+    assert.match(await hist(), /Next point: no snap(?!.*snaps to)/, 'a second override replaces the first');
     await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     for (const tool of ['measure', 'dimension']) {
@@ -36522,6 +36524,94 @@ try {
       assert.equal(await t('tool-chip').textContent(), 'Tool: ' + (tool === 'measure' ? 'Measure' : 'Dimension'), 'Esc only closed the menu');
     }
     await page.locator('[data-tool=select]').click();
+  });
+
+  await step('TODO 390: a Shift+right-click snap row is a one-shot override for the next point: that kind only, no point where it finds none, ended by the point, Esc or Enter; None; Snap settings...; the ticked types stay', async () => {
+    await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
+    const hint = () => t('cmd-hist').textContent();
+    const pickSnap = async (name) => { await page.locator('[data-tool=line]').click(); await shiftRight(110, 60); await page.getByRole('menuitem', { name, exact: true }).click(); };
+    const ends = async () => { const e = (await savedDoc()).entities.at(-1); return [10, 20, 11, 21].map((c) => Number(fieldOf(e, c))); };
+    const near = (got, want, what) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1, `${what}: ${got} ≈ ${want}`));
+    await page.locator('[data-tool=line]').click();
+    await pickSnap('Snap: middle');
+    assert.match(await hint(), /Next point snaps to: middle/, 'the status line names the override');
+    await click(119.6, 30.3);                                       // at the line's end, but only a middle is allowed
+    assert.match(await hint(), /No middle snap here/, 'no middle there: no point is taken and the hint says so');
+    assert.equal(await t('draw-preview').count(), 0, 'no first point was taken');
+    await click(72, 31);                                            // near the line's middle (70, 30)
+    assert.doesNotMatch(await hint(), /Next point|No middle/, 'the point ends the override');
+    await click(119.6, 30.3);                                       // the running snaps work again: the end (120, 30)
+    await page.keyboard.press('Escape');
+    near(await ends(), [70, 30, 120, 30], 'middle, then the end');
+    const ticked = (kind) => t('snap-type-' + kind).isChecked();
+    assert.deepEqual([await ticked('end'), await ticked('mid')], [true, true], 'the end and middle ticks were never touched');
+    // None: the next point takes no snap even beside an end; Esc ends an override waiting
+    await pickSnap('Snap: None');
+    assert.match(await hint(), /Next point: no snap/);
+    await click(118, 31); await click(140.3, 30.3); await page.keyboard.press('Escape');
+    const free = await ends();
+    assert.ok(Math.abs(free[0] - 118) < 1 && Math.abs(free[1] - 31) < 1, 'None: the first point is where it was clicked: ' + free);
+    near([free[2], free[3]], [140, 30], 'the running end snap is back for the next point');
+    await pickSnap('Snap: end'); await page.keyboard.press('Escape');
+    assert.doesNotMatch(await hint(), /Next point/, 'Esc ends the override');
+    await pickSnap('Snap: end'); await page.keyboard.press('Enter');
+    assert.doesNotMatch(await hint(), /Next point/, 'Enter ends the override');
+    // an override works with the SNAP button off
+    await t('tog-snap').click();
+    await pickSnap('Snap: end'); await click(119.6, 30.3); await click(60, 100); await page.keyboard.press('Escape');
+    near((await ends()).slice(0, 2), [120, 30], 'Snap off: the override still snaps once');
+    await t('tog-snap').click();
+    // Snap settings... opens the existing Snap types list
+    await page.locator('[data-tool=line]').click();
+    await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Snap settings...', exact: true }).click();
+    const open = () => t('snap-types').evaluate((el) => el.matches(':popover-open'));
+    assert.equal(await open(), true, 'Snap settings... opens the Snap types list');
+    await shotBoth('snap390', async () => { if (!await open()) await t('snap-types-open').click(); }, async () => { await page.keyboard.press('Escape'); });
+    await page.locator('[data-tool=select]').click();
+  });
+
+  await step('TODO 390 on a layout and a Compare tab: the override takes only its own kind there too', async () => {
+    const hint = (pg = page) => pg.getByTestId('cmd-hist').textContent();
+    await freshLayoutWithPlate();
+    await typeCmd('line'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd(''); await page.keyboard.press('Escape');
+    await page.locator('[data-tool=line]').click();
+    await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Snap: middle', exact: true }).click();
+    await click(299.6, 600.3);
+    assert.match(await hint(), /No middle snap here/, 'a layout: no middle at the end, nothing taken');
+    await click(175.3, 600.3);
+    assert.doesNotMatch(await hint(), /Next point|No middle/, 'a layout: the middle is taken and the override ends');
+    await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
+    await closeTabs(/./);
+    // Compare: the 156c1 pair; Line snaps to the other snapshot's line, here only by its middle
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+    p.on('pageerror', (e) => errors.push(String(e)));
+    const first = newDoc(4), second = newDoc(1);
+    addEntities(first, [dxfPoly([[10, 20], [70, 20], [70, 80], [10, 80]], true), dxfLine(45, 50, 60, 50)]);
+    addEntities(second, [dxfPoly([[110, 120], [170, 120], [170, 180], [110, 180]].map((pt) => pt.map((v) => v / 25.4)), true)]);
+    const point = (x, y) => p.evaluate(([x, y]) => {
+      const sheet = document.querySelector('rect.sheet'), b = sheet.getBoundingClientRect(), sc = b.width / +sheet.getAttribute('width');
+      return { x: b.x + x * sc, y: b.y + (+sheet.getAttribute('height') - y) * sc };
+    }, [x, y]);
+    const cclick = async (x, y) => { const pt = await point(x, y); await p.mouse.click(pt.x, pt.y); };
+    try {
+      await p.goto(URL_); await p.locator('[data-tool=select]').waitFor();
+      for (const [name, raw] of [['first-390.dxf', first], ['second-390.dxf', second]]) { await q('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(raw)) }); await waitTab(p, name); }
+      await p.locator('.dtab').filter({ has: p.locator('.tname', { hasText: 'first-390' }) }).click();
+      await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click();
+      await q('cmp-name-2').click(); await q('cmp-run').click();
+      if (!await q('cmd-input').isVisible()) await q('cmd-echo').click();
+      await q('cmd-input').fill('line'); await q('cmd-input').press('Enter');
+      const pt = await point(30, 90);
+      await p.keyboard.down('Shift');
+      try { await p.mouse.click(pt.x, pt.y, { button: 'right' }); } finally { await p.keyboard.up('Shift'); }
+      await p.getByRole('menuitem', { name: 'Snap: middle', exact: true }).click();
+      await cclick(45.05, 50.05);
+      assert.match(await hint(p), /No middle snap here/, 'Compare: the line has no middle at its end');
+      await cclick(52.5, 50.05);
+      assert.doesNotMatch(await hint(p), /Next point|No middle/, 'Compare: the middle is taken and the override ends');
+      await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    } finally { await context.close(); }
   });
 
   const zoomSaid = async () => (await histLine()) + ' ' + (await prompt());
@@ -42743,7 +42833,7 @@ try {
     const hotGrip = async (id) => { const a = await gripBox(id); await page.mouse.click(a.x, a.y); await frames(); };
     const GRIPS = (mode, copied = false) => ['Enter', '-', ...['Stretch', 'Move', 'Rotate', 'Scale', 'Mirror'].map((m) => m + (m === mode ? '✓' : '')), '-', 'Base Point', 'Copy' + (copied ? ' (off)' : ''),
       'Reference' + (/Rotate|Scale/.test(mode) ? '' : ' (off)'), 'Undo' + (copied ? '' : ' (off)'), '-', 'Properties', 'Exit'];
-    const SNAPS = SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k]));
+    const SNAPS = [...SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k])), 'Snap: None', '-', 'Snap settings...'];
     const snapMenu = async (toolRows) => {
       await rc(110, 60, true);
       assert.deepEqual(await rows(), [...toolRows, '-', ...SNAPS]);
