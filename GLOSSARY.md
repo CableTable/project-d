@@ -111,6 +111,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
 
+**Near row**: An amber-marked Auto plan result from the separate pass with reduced gap or grippers. The **Tolerance** sets the largest permitted reduction in mm. Where: `rook-hq/runs64/grill-405.md` (TODO 405).
+
 **Set**: In Auto plan, the ticked parts, each repeated by its **count in a set** (default 1). **Sets placed** counts whole sets. Where: `rook-hq/runs64/grill-394.md` (TODO 394).
 
 **Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.

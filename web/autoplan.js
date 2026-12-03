@@ -107,8 +107,40 @@ function setup(input) {
   return { ranges, pieces, cuts, combos, total: combos * pieces.length + cuts.length, most };
 }
 
-/** The size of the search: every combination of the ranges on the whole jumbo and on each strip width, plus the cut choices. */
+function nearGridInput(input) {
+  const { tolerance, gapX, gapY, grip } = input;
+  if (!(tolerance > 0)) return null;
+  const gap = Math.max(gapX.min, gapY.min);
+  if (!(gap > 0 || grip.min > 0)) return null;
+  const lower = (v) => Math.max(0, round(v - tolerance));
+  const minOnly = (v) => ({ min: lower(v), max: lower(v), step: 1 });
+  return { ...input, gapX: minOnly(gap), gapY: minOnly(gap), grip: minOnly(grip.min) };
+}
+
+/** The range combinations and cut choices at the requested settings. */
 export const countCombos = (input) => setup(input).total;
+
+export function autoPlan(input, { stop, progress } = {}) {
+  const legalSetup = setup(input);
+  const near = nearGridInput(input);
+  if (!near) return gridPass(input, legalSetup, { stop, progress });
+  const nearSetup = setup(near), total = legalSetup.total + nearSetup.total;
+  let stopped = false;
+  const shouldStop = () => (stopped ||= !!stop?.());
+  const legal = gridPass(input, legalSetup, { stop: shouldStop, progress: (done, _, top) => progress?.(done, total, top) });
+  if (stopped) return legal;
+  const merge = (close) => {
+    const rows = (kind, rate, waste, max) => {
+      const [first, ...rest] = legal[kind];
+      const better = close[kind].filter((p) => !first || diff(p[rate] - first[rate]) > 0
+        || (!diff(p[rate] - first[rate]) && diff(first[waste] - p[waste]) > 0));
+      return [...legal[kind].slice(0, 1), ...better.map((plan) => ({ ...plan, near: true })), ...rest].slice(0, max);
+    };
+    return { sheet: rows('sheet', 'parts', 'waste', TOP), roll: rows('roll', 'perMetre', 'unusedPct', ROLL_TOP) };
+  };
+  const close = gridPass(near, nearSetup, { stop: shouldStop, progress: (done, _, top) => progress?.(legalSetup.total + done, total, () => merge(top())) });
+  return merge(close);
+}
 
 /** A roll cut whose lanes have different widths, even if they use the same print size. */
 export function unequalLanes({ strips }) {
@@ -158,8 +190,7 @@ export function printSizeFits(w, h, L, W) {
  * stop() true ends the search with what was found so far; progress(done, total, top) counts as countCombos does,
  * and top() is the { sheet, roll } found up to then.
  */
-export function autoPlan(input, { stop, progress } = {}) {
-  const { ranges, pieces, cuts, combos, total, most } = setup(input);
+function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, progress }) {
   const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, printL, printW, maxUps = Infinity, perSet = 1 } = input;
   const fits = (p) => printSizeFits(p.w, p.h, printL, printW);
 

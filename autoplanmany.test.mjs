@@ -9,6 +9,52 @@ const box = (id, w, h) => ({ id, poly: [[0, 0], [w, 0], [w, h], [0, h]] });
 const base = { jumboL: 20, jumboW: 10, printL: { min: 20, max: 0 }, printW: { min: 10, max: 0 }, gap: 0, grip: 0, rotations: [0, 90, 180, 270], mode: 'fill', parts: [box('a', 80, 80), box('b', 30, 30)] };
 const run = (more, opts) => autoPlanMany({ ...base, ...more }, opts);
 
+test('TODO 405: a 0.07 mm gap shortfall can improve waste in both Turns modes; the best legal row stays first', () => {
+  const parts = [box('a', 90.07, 70), box('b', 80, 70)];
+  const input = { jumboL: 41, jumboW: 10, printL: { min: 20.5 }, printW: { min: 10 }, gap: 5, grip: 15, mode: 'sets', maxSets: 1, parts };
+  for (const rotations of [[0, 90, 180, 270], 'free']) {
+    const search = (tolerance) => {
+      let ticks = 0;
+      return run({ ...input, rotations, tolerance }, { now: () => ticks++, budget: 70 });
+    };
+    const legal = search(0);
+    assert.equal(legal.length, 1);
+    assert.deepEqual(search(0.05), legal);
+    const [first, near] = search(0.1);
+    assert.deepEqual(first, legal[0]);
+    assert.ok(near?.waste < first.waste, 'near row improves waste at the same set count');
+    assert.deepEqual([near.w, near.sets, near.near.gap, near.near.grips], [20.5, 1, 4.93, [14.9, 14.9, 14.9, 14.9]]);
+  }
+});
+
+test('TODO 405: allTried is false when Fill hits the combination cap without timing out', () => {
+  const parts = Array.from({ length: 8 }, (_, i) => box(String(i), 5, 5));
+  const input = { jumboL: 2, jumboW: 2, printL: { min: 2 }, printW: { min: 2 }, rotations: [0], parts };
+  let allTried;
+  const opts = { now: () => 0, allTried: (v) => { allTried = v; } };
+  assert.equal(run(input, opts)[0].total, 16);
+  assert.equal(allTried, false);
+  run({ ...input, parts: parts.slice(0, 2) }, opts);
+  assert.equal(allTried, true);
+});
+
+test('TODO 405: No time limit runs the legal and near passes in each round', () => {
+  const parts = [box('a', 90.07, 70), box('b', 80, 70)];
+  const input = { jumboL: 41, jumboW: 10, printL: { min: 20.5 }, printW: { min: 10 }, gap: 5, grip: 15,
+    mode: 'sets', maxSets: 1, parts, noLimit: true, tolerance: 0.1 };
+  let ticks = 0, stop = false;
+  const posts = [];
+  run(input, { now: () => ticks++, budget: 50, stop: () => stop, progress: (done, total, rows, { round }) => {
+    posts.push([round, done, total, rows]);
+    if (round > 2) stop = true;
+  } });
+  for (const round of [1, 2]) {
+    const inRound = posts.filter(([n]) => n === round);
+    assert.deepEqual([...new Set(inRound.map((p) => p[1]))], [1, 2, 3, 4]);
+    assert.ok(inRound.at(-1)[3][1]?.near);
+  }
+});
+
 test('TODO 373b: divisions are the sides / 1..16 inside the limits, biggest first; a roll takes the longest length allowed', () => {
   const sizes = divisions({ jumboL: 100, jumboW: 60, rollW: 90, printL: { min: 20, max: 50 }, printW: { min: 20, max: 30 } });
   assert.deepEqual(sizes[0], { kind: 'sheet', w: 50, h: 30 });

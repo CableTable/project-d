@@ -1122,6 +1122,7 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable tr.apstrips .btn { white-space: nowrap; }
 .aptable tbody tr:hover td, .aptable tbody tr.on td { background: var(--sel); }
 .aponl { display: block; margin-top: 2px; font-weight: 600; color: var(--accenttext); white-space: nowrap; }
+.apnear { display: block; margin-top: 2px; font-weight: 600; color: var(--mark); }
 .aptable tbody tr.apgap { cursor: default; }
 .aptable tbody tr.apgap td { border: 0; padding: 6px 0 2px; text-align: left; background: var(--canvas); color: var(--muted); font-weight: 600; }
 .apstale { color: var(--mark); font-weight: 600; }

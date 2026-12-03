@@ -13377,6 +13377,85 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 405: Auto plan Tolerance shows a near row, applies its clearances and undoes in one step', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Near row');
+    for (const [id, w] of [['a', 90.07], ['b', 80]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, 70, 0));
+      made.parts[id] = makePart(id, `Part ${id.toUpperCase()}`, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 41, jumboW: 10, gapX: 4, gapY: 5,
+      gripTop: 15, gripRight: 15, gripBottom: 15, gripLeft: 15 });
+    made.placed = [{ partId: 'b', x: 190, y: 20, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'near-row.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'near-row.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), tolerance = t('ap-tolerance'), mark = t('ap-near');
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const run = async () => {
+      await t('ap-run').click();
+      await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 20000 });
+    };
+    const save = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    const settings = (s) => [s.sheetW, s.gapX, s.gapY, s.gripTop, s.gripRight, s.gripBottom, s.gripLeft];
+    await open();
+    await tolerance.waitFor({ timeout: 5000 });
+    await becomes(() => tolerance.inputValue(), '0.1');
+    await dlg.getByRole('checkbox', { name: 'Part B', exact: true }).check();
+    await t('ap-mode-sets').click();
+    await t('ap-maxSets').fill('1');
+    await t('ap-printL-min').fill('20.5');
+    await t('ap-printW-min').fill('10');
+    await tolerance.fill('0.51');
+    await becomes(() => t('ap-run').isDisabled(), true);
+    await tolerance.fill('0');
+    await run();
+    await becomes(() => rows.count(), 1);
+    await becomes(() => mark.count(), 0);
+    await tolerance.fill('0.05');
+    await tolerance.press('ArrowUp');
+    await becomes(() => tolerance.inputValue(), '0.1');
+    await run();
+    await becomes(() => rows.count(), 2);
+    await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
+    await becomes(() => mark.textContent(), 'Near · gap 4.93 mm, gripper 14.90 mm');
+    await mark.hover();
+    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Wastage 41.9 %');
+
+    const theme = await page.locator('html').getAttribute('data-theme');
+    mkdirSync('shots-405', { recursive: true });
+    try {
+      for (const [value, amber] of [['light', 'rgb(194, 65, 12)'], ['dark', 'rgb(251, 146, 60)']]) {
+        await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, value);
+        await becomes(() => mark.evaluate((el) => getComputedStyle(el).color), amber);
+        const path = `shots-405/405-near-row-${value}.png`;
+        await dlg.screenshot({ path });
+        assert.ok(readFileSync(path).length > 1000, path);
+      }
+    } finally {
+      await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
+    }
+
+    await rows.filter({ has: mark }).getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const applied = await save();
+    assert.deepEqual(settings(applied.s), [205, 4.93, 4.93, 14.9, 14.9, 14.9, 14.9]);
+    assert.deepEqual(applied.placed.map((p) => p.partId), ['a', 'b']);
+    assert.equal(applied.autoPlan.tolerance, '0.1');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    const undone = await save();
+    assert.deepEqual(settings(undone.s), settings(made.s));
+    assert.deepEqual(undone.placed, made.placed);
+    await open();
+    await becomes(() => tolerance.inputValue(), '0.1');
+    await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
+    await becomes(() => rows.filter({ has: mark }).locator('.aponl').textContent(), '✓ on layout');
+    await page.keyboard.press('Escape');
+    await closeTabs(/./);
+  });
+
   await step('TODO 379: Auto plan parts search hides rows and keeps ticks', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan search');

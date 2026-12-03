@@ -2464,7 +2464,7 @@ function openAutoPlanDialog(onSkip) {
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
-      return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed } : null;
+      return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed, grippers: [st.gripTop, st.gripRight, st.gripBottom, st.gripLeft] } : null;
     },
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
     onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part),
@@ -2474,17 +2474,20 @@ function openAutoPlanDialog(onSkip) {
 
 /**
  * A many-part Auto plan row clicked: the packed parts become placed parts, one undo step. A print size row (set) takes the parts that were on the
- * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" (set null) keeps them, the pack went round them.
+ * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" keeps them, the pack went round them.
  */
 function applyAutoPlanMany(d, placements, set, parts) {
   if (curDoc() !== d) return;
   const lay = d.lay;
   pushLay(d, null, '', 'Auto plan');
-  if (set) {
+  if (set?.sheetW !== undefined) {
     lay.placed = lay.placed.filter((p) => lay.parts[p.partId]?.obj);
     clearLiveGrid(lay);
     Object.assign(lay.s, set, { stripCut: null });
-  } else bakeLiveGrid(lay);
+  } else {
+    bakeLiveGrid(lay);
+    if (set) Object.assign(lay.s, set);
+  }
   const n = addPacked(lay, placements, (id) => parts.find((p) => p.id === id)?.part);
   state.gapSel = null; gapSig = '';
   touch(); syncFields(); update();
