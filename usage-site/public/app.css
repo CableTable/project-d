@@ -87,7 +87,17 @@ button[aria-pressed=true] { color: var(--color-bg); background: var(--color-fg);
 .ud-chart svg { display: block; width: 100%; height: auto; }
 .ud-chart svg text { fill: var(--color-fg-muted); font: 11px 'Segoe UI', system-ui, sans-serif; }
 #breaks-chart { min-height: 0; }
+#breaks-nav { display: grid; grid-template-columns: auto auto 1fr auto; gap: 6px; align-items: center; }
+#breaks-nav button { padding-inline: 10px; min-width: 36px; }
+#breaks-nav button:disabled { cursor: default; }
+#breaks-date { text-align: center; font-size: 14px; }
+.break-days { position: relative; height: 36px; margin-bottom: 6px; }
+.break-days button { position: absolute; transform: translateX(-50%); width: 30px; min-height: 36px; padding: 4px 0; font-size: 12px; color: var(--accent-text); }
+.break-day-column, .break-bar { cursor: pointer; }
+.break-day-column:hover { fill: var(--tab-bg); }
+#breaks-chart svg > line, #breaks-chart svg > text { pointer-events: none; }
 .ud-chart svg .break-text { fill: var(--color-bg); font-weight: 600; pointer-events: none; }
+.ud-chart svg .break-short { fill: var(--color-fg); pointer-events: auto; }
 .ud-chart svg line.break-now { stroke: var(--accent-text); stroke-width: 1.5; }
 .ud-chart svg text.break-now { fill: var(--accent-text); font-weight: 600; }
 .token-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

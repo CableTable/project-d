@@ -493,6 +493,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Limit outlook** shows the most urgent 5 h or weekly hit estimate in IST for each account. All limits folds out the full readings and Done today on the Usage tab.
 
+**Breaks day view** shows one IST calendar day on the Usage tab's Breaks chart. Open it from a weekday button or column and return with Week. Where: `DECISIONS.md`, TODO 397c.
+
 **Title block**: The optional 22 mm box at the bottom of a fitted/check PDF print. Its file name, scale, part / size / page, date and footnote can be edited in PDF / Print; Reset restores automatic text. Turning it off gives its space to the drawing. Settings belong to the file. Avoid: Job strip (the separate label on a 1:1 sheet or tile).
 
 **Print data**: The 22 mm box of job facts at the bottom right of a layout's check print and Jumbo view PDF pages: typed (customer, project, volume, machine, thickness) and read from the layout (jumbo, part, print sheet, ups, grippers, gaps), each with its own tick. Saved in the layout file. Where: `rook-hq/runs61/grill-364c.md` (TODO 364c2). Avoid: title box, Title block (the separate box beside it).

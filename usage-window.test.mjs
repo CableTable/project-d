@@ -145,6 +145,21 @@ test('TODO 397afix: upcomingBreaks keeps active and future breaks, soonest first
   assert.deepEqual(upcomingBreaks(undefined, now), []);
 });
 
+test('TODO 397c: bounded breaks overlap the day and keep their original times', () => {
+  const start = '2026-12-04T00:00+05:30', end = '2026-12-05T00:00+05:30';
+  const before = '2026-12-03T22:00+05:30', during = '2026-12-04T02:00+05:30', after = '2026-12-05T02:00+05:30';
+  const rows = [
+    { account: 'Ends at start', from: before, to: start },
+    { account: 'Starts before', from: before, to: during },
+    { account: 'Ends after', from: during, to: after },
+    { account: 'Starts at end', from: end, to: after },
+  ];
+  assert.deepEqual(upcomingBreaks({ rows }, Date.parse(start), Date.parse(end)), [
+    { account: 'Starts before', from: Date.parse(before), to: Date.parse(during), why: '' },
+    { account: 'Ends after', from: Date.parse(during), to: Date.parse(after), why: '' },
+  ]);
+});
+
 test('TODO 353c: Hosting sends no-cache for the page, its html, css and js, so a deploy is seen at once (a stale css next to a new js broke the page)', () => {
   const { headers } = JSON.parse(readFileSync(new URL('./usage-site/firebase.json', import.meta.url), 'utf8')).hosting;
   for (const source of ['/', '**/*.html', '**/*.css', '**/*.js']) assert.deepEqual(headers.find((h) => h.source === source)?.headers, [{ key: 'Cache-Control', value: 'no-cache' }], source);

@@ -28,13 +28,14 @@ export function activeBreaks(breaks, now = Date.now()) {
   return out;
 }
 
-// The breaks that are on now or still to come, soonest first: [{ account, from, to (ms), why }]; past and unreadable rows are skipped. The Breaks chart draws these.
-export function upcomingBreaks(breaks, now = Date.now()) {
+// The week lists active and upcoming breaks. A bounded day lists breaks overlapping [start, end).
+export function upcomingBreaks(breaks, start = Date.now(), end) {
   const out = [];
   for (const b of Array.isArray(breaks?.rows) ? breaks.rows : []) {
     if (!b || typeof b !== 'object') continue;
     const from = Date.parse(b.from), to = Date.parse(b.to);
-    if (from < to && to >= now) out.push({ account: String(b.account ?? ''), from, to, why: String(b.why ?? '') });
+    const overlaps = end == null ? to >= start : to > start && from < end;
+    if (from < to && overlaps) out.push({ account: String(b.account ?? ''), from, to, why: String(b.why ?? '') });
   }
   return out.sort((a, b) => a.from - b.from);
 }

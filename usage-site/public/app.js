@@ -144,36 +144,136 @@ function drawLimits(limits) {
   drawBreaks(now);
 }
 
-// The Breaks card: a Gantt chart of the active and upcoming breaks, one row per account, now at the left edge. Past breaks are not drawn.
+const BREAK_HOUR = 3600e3, BREAK_DAY = 24 * BREAK_HOUR, IST_OFFSET = 5.5 * BREAK_HOUR;
+const istMidnight = (t) => Math.floor((t + IST_OFFSET) / BREAK_DAY) * BREAK_DAY - IST_OFFSET;
+const breaksBox = document.getElementById('breaks-chart'), breaksDetail = document.getElementById('breaks-detail');
+const breaksNav = document.getElementById('breaks-nav'), breaksDate = document.getElementById('breaks-date');
+const breaksWeek = document.getElementById('breaks-week'), breaksPrevious = document.getElementById('breaks-previous'), breaksNext = document.getElementById('breaks-next');
+let breakDay = null;
+
+function showBreakDetail(text) {
+  breaksDetail.textContent = text;
+  breaksDetail.hidden = !text;
+}
+
+function showBreakDay(day) {
+  const previousDay = breakDay;
+  breakDay = day;
+  showBreakDetail('');
+  drawBreaks(Date.now());
+  if (day == null) breaksBox.querySelector(`[data-break-day="${previousDay}"]`)?.focus();
+  else if (previousDay == null) breaksWeek.focus();
+}
+
+breaksWeek.addEventListener('click', () => showBreakDay(null));
+breaksPrevious.addEventListener('click', () => showBreakDay(breakDay - BREAK_DAY));
+breaksNext.addEventListener('click', () => showBreakDay(breakDay + BREAK_DAY));
+document.addEventListener('click', (event) => {
+  if (!breaksDetail.hidden && !event.target.closest('.break-bar')) showBreakDetail('');
+});
+
 function drawBreaks(now) {
-  const box = document.getElementById('breaks-chart'), HOUR = 3600e3, DAYMS = 24 * HOUR, OFFSET = 5.5 * HOUR;
-  const list = upcomingBreaks(docs.breaks, now);
-  box.replaceChildren();
-  if (!list.length) { box.append(el('p', 'ud-muted', 'No breaks planned')); return; }
-  const accounts = [...ACCOUNTS.slice(0, 3), ...new Set(list.map((b) => b.account).filter((n) => !ACCOUNTS.some((a) => accountName(a) === accountName(n))))];
-  const end = Math.min(now + 7 * DAYMS, Math.max(now + DAYMS, ...list.map((b) => b.to)));
-  const W = Math.max(260, box.clientWidth), left = 52, right = W - 8, top = 26, rowH = 28, H = top + accounts.length * rowH + 4;
-  const x = (t) => left + (Math.min(Math.max(t, now), end) - now) / (end - now) * (right - left);
-  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Breaks per account, from now, in IST' }, box);
-  accounts.forEach((name, i) => { svg('text', { x: 0, y: top + i * rowH + rowH / 2 + 4 }, chart, name.length > 7 ? name.slice(0, 6) + '…' : name); });
-  const step = end - now <= 36 * HOUR ? 3 * HOUR : 12 * HOUR;
-  for (let t = Math.ceil((now + OFFSET) / step) * step - OFFSET; t < end; t += step) {
-    const midnight = (t + OFFSET) % DAYMS === 0, tx = x(t);
-    svg('line', { x1: tx, x2: tx, y1: midnight ? 0 : top - 4, y2: H - 4, stroke: 'var(--cds-chart-grid)' }, chart);
-    if (midnight) { if (tx - left > 30) svg('text', { x: tx + 3, y: 9 }, chart, WEEKDAY.format(t)); }
-    else svg('text', { x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, String(Math.floor(((t + OFFSET) % DAYMS) / HOUR)).padStart(2, '0'));
+  const week = upcomingBreaks(docs.breaks, now), today = istMidnight(now);
+  const weekEnd = Math.min(now + 7 * BREAK_DAY, Math.max(now + BREAK_DAY, ...week.map((b) => b.to)));
+  const lastDay = istMidnight(weekEnd - 1);
+  const dayView = breakDay != null;
+  if (dayView) breakDay = Math.max(today, Math.min(breakDay, lastDay));
+  const start = dayView ? breakDay : now, end = dayView ? breakDay + BREAK_DAY : weekEnd;
+  const list = dayView ? upcomingBreaks(docs.breaks, start, end) : week;
+  const date = dayView ? noComma(WORK_DATE.format(start)) : '';
+  breaksNav.hidden = !dayView;
+  if (breaksDate.textContent !== date) breaksDate.textContent = date;
+  breaksPrevious.disabled = breakDay === today;
+  breaksNext.disabled = breakDay === lastDay;
+  document.getElementById('breaks-caption').textContent = dayView ? 'In IST' : 'Active and upcoming, in IST';
+
+  const focusedDay = document.activeElement.dataset.breakDay;
+  breaksBox.replaceChildren();
+  if (!dayView && !list.length) {
+    breaksBox.append(el('p', 'ud-muted', 'No breaks planned'));
+    showBreakDetail('');
+    return;
   }
-  svg('line', { class: 'break-now', x1: left, x2: left, y1: 0, y2: H - 4 }, chart);
-  svg('text', { class: 'break-now', x: left + 3, y: 9 }, chart, 'now');
-  for (const b of list) {
-    const row = accounts.findIndex((n) => accountName(n) === accountName(b.account)), x0 = x(b.from), width = Math.max(3, x(b.to) - x0);
+
+  const accounts = dayView ? list.map((b) => b.account) : [
+    ...ACCOUNTS.filter((a) => a !== 'Knight' || list.some((b) => accountName(b.account) === 'knight')),
+    ...new Set(list.map((b) => b.account).filter((n) => !ACCOUNTS.some((a) => accountName(a) === accountName(n)))),
+  ];
+  const W = Math.max(dayView ? 310 : 260, breaksBox.clientWidth), left = 52, right = W - (dayView ? 18 : 8), top = 26, rowH = dayView ? 38 : 28;
+  const H = top + Math.max(1, accounts.length) * rowH + 4;
+  const x = (t) => left + (Math.min(Math.max(t, start), end) - start) / (end - start) * (right - left);
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': dayView ? `${date}, breaks in IST` : 'Breaks per account, from now, in IST' }, breaksBox);
+
+  if (!dayView) {
+    const days = el('div', 'break-days');
+    breaksBox.prepend(days);
+    let nextCenter = 16;
+    for (let day = today; day <= lastDay; day += BREAK_DAY) {
+      const columnStart = x(day), columnEnd = x(day + BREAK_DAY);
+      // A partial first or last column still needs room for its weekday button.
+      const maxCenter = W - 16 - 32 * (lastDay - day) / BREAK_DAY;
+      const center = Math.min(maxCenter, Math.max(nextCenter, (columnStart + columnEnd) / 2));
+      nextCenter = center + 32;
+      const button = el('button', null, WEEKDAY.format(day));
+      button.type = 'button';
+      button.dataset.breakDay = day;
+      button.style.left = `${100 * center / W}%`;
+      button.setAttribute('aria-label', noComma(WORK_DATE.format(day)));
+      button.addEventListener('click', () => showBreakDay(day));
+      days.append(button);
+      if (button.dataset.breakDay === focusedDay) button.focus({ preventScroll: true });
+      const column = svg('rect', { class: 'break-day-column', x: columnStart, y: 0, width: columnEnd - columnStart, height: H - 4, fill: 'transparent', 'aria-hidden': 'true' }, chart);
+      column.addEventListener('click', () => showBreakDay(day));
+    }
+  }
+
+  accounts.forEach((name, i) => { svg('text', { x: 0, y: top + i * rowH + 18 }, chart, name.length > 7 ? name.slice(0, 6) + '…' : name); });
+  const step = dayView ? BREAK_HOUR : (end - start <= 36 * BREAK_HOUR ? 3 : 12) * BREAK_HOUR;
+  const dayTime = (t) => t === end ? '24:00' : HM.format(t);
+  for (let t = Math.ceil((start + IST_OFFSET) / step) * step - IST_OFFSET; dayView ? t <= end : t < end; t += step) {
+    const hour = (t - istMidnight(t)) / BREAK_HOUR, tx = x(t);
+    svg('line', { class: 'break-hour', x1: tx, x2: tx, y1: !dayView && !hour ? 0 : top - 4, y2: H - 4, stroke: 'var(--cds-chart-grid)' }, chart);
+    if (dayView && (t - start) % (3 * BREAK_HOUR) === 0) {
+      svg('text', { class: 'break-hour-label', x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, dayTime(t));
+    } else if (!dayView && hour) {
+      svg('text', { x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, String(hour).padStart(2, '0'));
+    }
+  }
+  if (!dayView || breakDay === today) {
+    const nx = x(now), nearEnd = nx > right - 28;
+    svg('line', { class: 'break-now', x1: nx, x2: nx, y1: 0, y2: H - 4 }, chart);
+    svg('text', { class: 'break-now', x: nx + (nearEnd ? -3 : 3), y: 9, 'text-anchor': nearEnd ? 'end' : 'start' }, chart, 'now');
+  }
+
+  let detailVisible = false;
+  list.forEach((b, i) => {
+    // Each break gets its own lane in the day view so short labels can stay readable.
+    const row = dayView ? i : accounts.findIndex((n) => accountName(n) === accountName(b.account));
+    const x0 = Math.min(x(b.from), right - 3), width = Math.max(3, x(b.to) - x0), y = top + row * rowH + 4;
     const color = AGENT_COLOR[ACCOUNTS.find((a) => accountName(a) === accountName(b.account))] || 'var(--color-fg-muted)';
-    const bar = svg('g', { class: 'break-bar', 'data-account': b.account }, chart);
     const text = noComma(WEEKDAY_HM.format(b.from)) + ' - ' + noComma(WEEKDAY_HM.format(b.to));
-    svg('rect', { x: x0, y: top + row * rowH + 4, width, height: rowH - 8, rx: 4, fill: color }, bar);
-    svg('title', {}, bar, text + ' IST' + (b.why ? ' · ' + b.why : ''));
-    if (width > 110) svg('text', { class: 'break-text', x: x0 + 6, y: top + row * rowH + rowH / 2 + 4 }, bar, text);
-  }
+    const title = text + ' IST' + (b.why ? ' · ' + b.why : ''), detail = b.account + ' · ' + title;
+    const bar = svg('g', { class: 'break-bar', 'data-account': b.account, role: 'button', tabindex: 0, 'aria-label': detail }, chart);
+    svg('rect', { x: x0, y, width, height: 20, rx: 4, fill: color }, bar);
+    svg('title', {}, bar, title);
+    const toggle = () => showBreakDetail(breaksDetail.textContent === detail ? '' : detail);
+    bar.addEventListener('click', toggle);
+    bar.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      toggle();
+    });
+    detailVisible ||= breaksDetail.textContent === detail;
+    if (dayView) {
+      const range = dayTime(Math.max(b.from, start)) + '-' + dayTime(Math.min(b.to, end));
+      const short = width < 74;
+      svg('text', { class: short ? 'break-text break-short' : 'break-text', x: short ? Math.min(x0, right - 62) : x0 + width / 2, y: y + (short ? 32 : 14), 'text-anchor': short ? 'start' : 'middle' }, bar, range);
+    } else if (width > 110) {
+      svg('text', { class: 'break-text', x: x0 + 6, y: y + 14 }, bar, text);
+    }
+  });
+  if (!detailVisible) showBreakDetail('');
+  if (dayView && !list.length) breaksBox.append(el('p', 'ud-muted', 'No breaks this day'));
 }
 
 function drawDispatch() {

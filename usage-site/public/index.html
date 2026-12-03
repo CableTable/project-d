@@ -52,8 +52,17 @@
     </section>
     <section id="breaks" aria-labelledby="breaks-title">
       <h2 id="breaks-title">Breaks</h2>
-      <p class="ud-muted">Active and upcoming, in IST</p>
-      <div class="ud-card ud-chart" id="breaks-chart"></div>
+      <p class="ud-muted" id="breaks-caption">Active and upcoming, in IST</p>
+      <div class="ud-card">
+        <div id="breaks-nav" hidden>
+          <button type="button" id="breaks-week">Week</button>
+          <button type="button" id="breaks-previous" aria-label="Previous day">&lt;</button>
+          <strong id="breaks-date" aria-live="polite"></strong>
+          <button type="button" id="breaks-next" aria-label="Next day">&gt;</button>
+        </div>
+        <div class="ud-chart" id="breaks-chart"></div>
+        <p class="ud-muted" id="breaks-detail" role="status" hidden></p>
+      </div>
     </section>
     <div class="ud-usage-links">
       <button class="ud-split" type="button" data-dialog="usage-history">History &amp; latest exe <span aria-hidden="true">›</span></button>

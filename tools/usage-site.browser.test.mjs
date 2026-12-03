@@ -1080,6 +1080,86 @@ test('TODO 353b2: breaks, PC and CI, answer bar and Done today by end time', asy
   }
 });
 
+test('TODO 397c: Breaks day zoom, navigation, bar details and redraw', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-397c';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const why = 'weekly <img src=x>';
+  const { context, page, errors } = await openPage(browser, { breaks: { rows: [
+    { account: 'Rook', from: '2026-12-03T08:00+05:30', to: '2026-12-03T10:00+05:30' },
+    { account: 'Bishop', from: '2026-12-03T21:00+05:30', to: '2026-12-04T02:00+05:30', why: 'pace' },
+    { account: 'Rook', from: '2026-12-04T09:00+05:30', to: '2026-12-04T18:00+05:30', why },
+    { account: 'King', from: '2026-12-04T22:45+05:30', to: '2026-12-05T00:00+05:30' },
+    { account: 'Bishop', from: '2026-12-06T14:00+05:30', to: '2026-12-06T16:00+05:30' },
+  ] } });
+  try {
+    await page.clock.install({ time: new Date('2026-12-03T12:00+05:30') });
+    await page.reload();
+    const card = page.locator('#breaks'), chart = card.locator('#breaks-chart'), detail = card.locator('#breaks-detail');
+    const friday = card.getByRole('button', { name: 'Fri 4 December' });
+    const week = card.getByRole('button', { name: 'Week', exact: true });
+    const next = card.getByRole('button', { name: 'Next day' });
+    const previous = card.getByRole('button', { name: 'Previous day' });
+    const times = () => chart.locator('.break-text').allTextContents();
+    const day = () => card.locator('#breaks-date').textContent();
+    assert.equal(await friday.count(), 1, 'the week chart has an accessible Friday button');
+    await friday.click();
+    assert.equal(await day(), 'Fri 4 December');
+    assert.deepEqual(await times(), ['00:00-02:00', '09:00-18:00', '22:45-24:00']);
+    assert.equal(await chart.locator('line.break-hour').count(), 25);
+    assert.deepEqual(await chart.locator('.break-hour-label').allTextContents(), ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00', '24:00']);
+    assert.equal(await chart.locator('.break-now').count(), 0);
+    await fits(page);
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shotDir}/breaks-day-390-light.png` });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: `${shotDir}/breaks-day-390-dark.png` });
+
+    await week.click();
+    const rookBar = chart.locator('.break-bar[data-account=Rook] rect');
+    await rookBar.click();
+    const expected = `Rook · Fri 09:00 - Fri 18:00 IST · ${why}`;
+    assert.equal(await detail.textContent(), expected);
+    assert.equal(await detail.locator('img').count(), 0);
+    await rookBar.click();
+    assert.equal(await detail.isHidden(), true);
+    await friday.press('Enter');
+    assert.equal(await day(), 'Fri 4 December');
+    await week.click();
+    await chart.locator('.break-day-column').first().click({ position: { x: 2, y: 5 } });
+    assert.equal(await day(), 'Thu 3 December');
+    assert.deepEqual(await times(), ['08:00-10:00', '21:00-24:00']);
+    assert.equal(await chart.locator('.break-now').count(), 2);
+    assert.equal(await previous.isDisabled(), true);
+    await next.click();
+    await rookBar.click();
+    assert.equal(await detail.textContent(), expected);
+    await card.getByRole('heading', { name: 'Breaks' }).click();
+    assert.equal(await detail.isHidden(), true);
+
+    const svg = chart.locator('svg'), viewBox = await svg.getAttribute('viewBox');
+    await page.setViewportSize({ width: 450, height: 844 });
+    await page.waitForFunction((old) => document.querySelector('#breaks-chart svg').getAttribute('viewBox') !== old, viewBox);
+    assert.equal(await day(), 'Fri 4 December');
+    await svg.evaluate((node) => { node.dataset.beforeMinute = 'true'; });
+    await page.clock.fastForward(60_000);
+    assert.equal(await svg.getAttribute('data-before-minute'), null);
+    assert.deepEqual(await times(), ['00:00-02:00', '09:00-18:00', '22:45-24:00']);
+    assert.equal(await day(), 'Fri 4 December');
+
+    await next.click();
+    assert.equal(await day(), 'Sat 5 December');
+    assert.equal(await chart.getByText('No breaks this day').isVisible(), true);
+    await next.click();
+    assert.equal(await day(), 'Sun 6 December');
+    assert.equal(await next.isDisabled(), true);
+    await previous.click();
+    assert.equal(await day(), 'Sat 5 December');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('TODO u3d: Usage fits at 412×800 with an open question and four limits in both themes', async (t) => {
   const shotDir = 'mockups/shots-U3e';
   mkdirSync(shotDir, { recursive: true });
