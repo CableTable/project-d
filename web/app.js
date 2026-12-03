@@ -1175,9 +1175,14 @@ function renderTabs() {
       b.addEventListener('click', () => { state.doc = i; showDoc(); });
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault(); hideMenu();
-        if (d.pdf?.pages > 1 || d.empty || (!d.raw && !d.lay && !d.cmp)) return;
-        const r = b.getBoundingClientRect();
-        const menu = popMenu(e.clientX || r.left, e.clientY || r.bottom, [['Duplicate', () => duplicateTab(d)]]);
+        const r = b.getBoundingClientRect(), art = !!(d.raw || d.lay || d.cmp), printable = d.lay ? LD.placedAll(shownLayout(d)).length > 0 : art;          // TODO 392b: on every tab; a row that cannot act there is greyed with its reason (exportSource says nothing for an empty sheet)
+        const menu = popMenu(e.clientX || r.left, e.clientY || r.bottom, [
+          ['New layout', newLayoutTab],
+          ['Duplicate', () => duplicateTab(d), null, art && !(d.pdf?.pages > 1), null, !art ? 'Nothing in this tab to duplicate yet' : d.pdf?.pages > 1 ? 'A PDF with pages cannot be duplicated' : undefined],
+          ['Rename…', () => renameTab(d, b)],
+          ['Delete', () => closeTab(d)],
+          '-',
+          ['PDF / Print…', () => { state.doc = state.docs.indexOf(d); showDoc(); exportPdf(); }, null, printable, null, printable ? undefined : 'Nothing in this tab to print yet']]);
         menu.addEventListener('keydown', (key) => key.stopPropagation());
         menu.querySelector('button').focus();
       });
@@ -1186,6 +1191,29 @@ function renderTabs() {
   const on = ui.tabs.querySelector('.dtab.on');
   if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   updateTabFades();
+}
+
+/** TODO 392b: the tab's name is edited in place: Enter keeps it, Esc cancels, an empty name stays open (a layout's own name follows). */
+function renameTab(d, b) {
+  const input = h('input', { class: 'fld tabname', type: 'text', value: d.name, 'aria-label': 'Tab name', 'data-testid': 'tab-rename', autocomplete: 'off', spellcheck: 'false' });
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    const name = input.value.trim();
+    if (keep && !name) { input.setAttribute('aria-invalid', 'true'); note('Type a name for the tab'); input.focus(); return; }
+    done = true;
+    if (keep && name !== d.name) { d.name = name; if (d.lay) d.lay.name = name; }
+    renderTabs();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(!!input.value.trim()));
+  for (const ev of ['click', 'pointerdown', 'contextmenu']) input.addEventListener(ev, (e) => e.stopPropagation());
+  const box = h('span', { class: 'dtab' + (b.classList.contains('on') ? ' on' : ''), 'data-kind': b.dataset.kind }, input);   // not inside the tab's button: a text box in a button does not take typing
+  b.replaceWith(box);
+  input.focus(); input.select();
 }
 
 /** A new unsaved tab owns its artwork and state, with no saved paths, recovery entry or caches. */
@@ -4522,9 +4550,14 @@ async function textMenu(x, y, box) {
   const ro = box.readOnly || box.disabled, has = box.selectionStart == null ? !!getSelection().toString() : box.selectionStart !== box.selectionEnd;   // a number box has no selectionStart
   const clip = await navigator.clipboard?.readText().catch(() => '');
   const run = (cmd, arg) => () => { box.focus(); document.execCommand(cmd, false, arg); };         // execCommand fires the same input event typing does
+  const cmd = box === ui.cmdUI?.input, recent = cmd ? ui.cmdUI.recent() : [];            // TODO 392b: the command line also gets Recent commands, Copy history and Options
+  let row;                                                                                // the Recent commands row: its submenu opens beside it
   const m = popMenu(x, y, [
+    ...(cmd ? [['Recent commands', () => popMenu(row.right, row.top, recent.map((name) => [name.toUpperCase(), () => ui.cmdUI.go(name)])), '›', recent.length > 0, null, recent.length ? undefined : 'No commands run yet'],
+      ['Copy history', () => ui.cmdUI.copyHistory()], ['Options…', showOptions], '-'] : []),
     ['Cut', run('cut'), 'Ctrl+X', has && !ro], ['Copy', run('copy'), 'Ctrl+C', has], ['Paste', run('insertText', clip), 'Ctrl+V', !!clip && !ro],
     '-', ['Select all', () => { box.focus(); box.select(); }, 'Ctrl+A', !!box.value]]);
+  if (cmd) row = m.querySelector('button').getBoundingClientRect();
   m.addEventListener('mousedown', (e) => e.preventDefault());                                        // the click keeps the box focused and its selection
 }
 

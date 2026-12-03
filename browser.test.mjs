@@ -739,14 +739,15 @@ try {
         assert.equal(tabs[tabs.indexOf(name) - 1], name.includes('a (') ? 'a.dxf' : name.replace(' (2)', ''), 'copy is right after original');
       };
       await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
-      await tab('Drawing 1').click({ button: 'right' }); assert.equal(await q('ctx-menu').count(), 0);
+      await tab('Drawing 1').click({ button: 'right' }); assert.equal(await q('ctx-menu').count(), 1, 'TODO 392b: the empty tab has a menu too');
+      assert.equal(await q('ctx-menu').getByRole('menuitem', { name: 'Duplicate', exact: true }).isDisabled(), true); await p.keyboard.press('Escape');
       await p.evaluate((s) => window.t268.open(s), writeDxf(addEntities(newDoc(4), [dxfLine(0, 0, 120, 80), dxfCircle(40, 40, 10)])));
       await p.evaluate(() => window.t268.prepare());
       for (const theme of ['light', 'dark']) {
         await p.locator('[data-menu=View]').click();
         await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: ' + theme + '\\b') }).click();
         await tab('a.dxf').click({ button: 'right' });
-        assert.deepEqual(await q('ctx-menu').getByRole('menuitem').allTextContents(), ['Duplicate']);
+        assert.deepEqual(await q('ctx-menu').getByRole('menuitem').allTextContents(), ['New layout', 'Duplicate', 'Rename…', 'Delete', 'PDF / Print…']);
         const path = `shots-268/tab-menu-${theme}.png`; await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
         await p.keyboard.press('Escape'); assert.equal(await q('ctx-menu').count(), 0);
       }
@@ -808,7 +809,7 @@ try {
 
       await q('picker').setInputFiles('fixtures/three-sheets.pdf'); await q('bal-sheets').waitFor();
       assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'pdf');
-      await p.locator('.dtab.on').click({ button: 'right' }); assert.equal(await q('ctx-menu').count(), 0, 'PDF menu suppressed');
+      await p.locator('.dtab.on').click({ button: 'right' }); assert.equal(await q('ctx-menu').getByRole('menuitem', { name: 'Duplicate', exact: true }).isDisabled(), true, 'PDF menu: Duplicate greyed');
       assert.deepEqual(faults, []);
       console.log('TODO 268 proof: all three kinds, deep copies, names, views, fresh Undo, autosave, live sources, source close, and PDF exclusion pass');
     } finally { await ctx.close(); }
@@ -42923,6 +42924,162 @@ try {
     assert.equal(cancelled, true, 'the browser menu is cancelled on a swatch');
     assert.equal(await t('ctx-menu').count(), 0, 'no menu of ours on a swatch');
     await closeTabs(/./);
+  });
+
+  await step('TODO 392b: tab right-click menu (New layout, Duplicate, Rename…, Delete, PDF / Print…) on a Drawing, a Layout and a Compare tab; greyed rows on an empty tab and a PDF page tab', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), asked = [];
+      let answer = 'accept';
+      p.on('pageerror', (e) => errors.push(String(e)));
+      p.on('dialog', (d) => { asked.push(d.message()); return answer === 'accept' ? d.accept() : d.dismiss(); });
+      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tab = (name) => p.locator('.tabs .dtab').filter({ has: p.locator('.tname', { hasText: new RegExp('^' + esc(name) + '$') }) });
+      const names = () => p.locator('.tabs .tname').allTextContents();
+      const item = (n) => q('ctx-menu').getByRole('menuitem', { name: n, exact: true });
+      const rows = () => q('ctx-menu').getByRole('menuitem').allTextContents();
+      const menuOn = async (loc) => { await loc.click({ button: 'right' }); await q('ctx-menu').waitFor(); };
+      const command = async (text) => { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click(); await q('cmd-input').fill(text); await q('cmd-input').press('Enter'); };
+      const ROWS = ['New layout', 'Duplicate', 'Rename…', 'Delete', 'PDF / Print…'];
+      const off = () => Promise.all(ROWS.map((n) => item(n).isDisabled())).then((a) => ROWS.filter((n, i) => a[i]));
+      const shots = async (name) => {
+        await p.screenshot({ path: `${shotDir}/todo392b-${name}-light.png` });
+        await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-dark.png` }); await p.emulateMedia({ colorScheme: 'light' });
+        await p.setViewportSize({ width: 1024, height: 800 }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-1024.png` }); await p.setViewportSize({ width: 1440, height: 900 });
+      };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      // an empty tab: the menu opens, Duplicate and PDF / Print are greyed with a reason, the rest run
+      await menuOn(tab('Drawing 1'));
+      assert.deepEqual(await rows(), ROWS);
+      assert.deepEqual(await off(), ['Duplicate', 'PDF / Print…'], 'empty tab: only what cannot act is greyed');
+      assert.match(await item('Duplicate').getAttribute('title'), /Nothing in this tab/); assert.match(await item('PDF / Print…').getAttribute('title'), /Nothing in this tab/);
+      assert.equal(await q('ctx-menu').locator('[role=separator]').count(), 1, 'a separator before PDF / Print');
+      await shots('empty');
+      await p.keyboard.press('Escape'); assert.equal(await q('ctx-menu').count(), 0);
+      // a drawing tab (made dirty), then New layout from its menu makes the Layout tab, then a Compare tab
+      await q('picker').setInputFiles({ name: 'tm392.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(addEntities(newDoc(4), [dxfLine(0, 0, 120, 80)]))) });
+      await tab('tm392.dxf').waitFor();
+      await command('line'); await command('0,0'); await command('900,500'); await p.keyboard.press('Escape');
+      assert.equal(await tab('tm392.dxf').locator('.dot').count(), 1, 'the drawing has unsaved changes');
+      await menuOn(tab('tm392.dxf'));
+      assert.deepEqual(await off(), [], 'a drawing tab: every row can act');
+      await item('New layout').click();          // the harness skips the jumbo dialog (line 83)
+      await tab('Layout 1').waitFor(); assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'layout', 'New layout from the tab menu');
+      await menuOn(tab('Layout 1')); assert.deepEqual(await off(), ['PDF / Print…'], 'an empty sheet has nothing to print: greyed'); await p.keyboard.press('Escape');
+      const part = makePart('392-part', 'Part', addEntities(newDoc(4), [dxfLine(0, 0, 100, 50)])), lay = newLayout('lay392');       // a layout file with a part on its sheet
+      lay.parts = { [part.id]: part }; lay.placed = [{ partId: part.id, x: 20, y: 30, rot: 0 }]; lay.s.gridPart = part.id; lay.s.rows = 2; lay.s.cols = 2; lay.s.fit = false;
+      await q('picker').setInputFiles({ name: 'lay392.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(layoutRaw(lay))) }); await tab('lay392.dxf').waitFor();
+      await tab('tm392.dxf').click(); await command('compare'); await p.keyboard.press('Escape'); await tab('Compare').waitFor();
+      for (const kind of ['Compare', 'lay392.dxf', 'tm392.dxf']) {
+        const n = (await names()).length;
+        // every row but Delete (Duplicate, Rename, PDF / Print) acts on the tab it was opened on, not the active one
+        await p.locator('.tabs .dtab').filter({ hasNot: p.locator('.tname', { hasText: new RegExp('^' + esc(kind) + '$') }) }).first().click();
+        await menuOn(tab(kind)); assert.deepEqual(await off(), [], kind + ': every row can act');
+        await item('PDF / Print…').click(); await q('pdf-dialog').waitFor();
+        await becomes(() => p.locator('.dtab.on .tname').textContent(), kind, kind + ': PDF / Print opens for the tab clicked, which became active');
+        await q('pdf-close').click(); await q('pdf-dialog').waitFor({ state: 'detached' });
+        await menuOn(tab(kind)); await item('Duplicate').click();
+        await becomes(async () => (await names()).length, n + 1, kind + ': Duplicate adds a tab');
+        await tab(kind).click();
+        // Rename: in place, an empty name is refused, Esc cancels, Enter keeps
+        await menuOn(tab(kind)); await item('Rename…').click();
+        const box = q('tab-rename'); await box.waitFor();
+        await becomes(() => box.inputValue(), kind, 'the box starts with the tab name'); assert.equal(await box.evaluate((el) => el === document.activeElement), true, 'the box has the focus');
+        await box.fill(''); await box.press('Enter');
+        assert.equal(await box.isVisible(), true, 'an empty name is refused: the box stays'); await becomes(() => box.inputValue(), '', 'the typed (empty) text is still there');
+        await box.fill('zzz'); await box.press('Escape');
+        assert.equal(await box.count(), 0); assert.ok(!(await names()).includes('zzz') && (await names()).includes(kind), 'Esc cancels');
+        await menuOn(tab(kind)); await item('Rename…').click();
+        await q('tab-rename').fill('Renamed ' + kind); await q('tab-rename').press('Enter');
+        assert.ok((await names()).includes('Renamed ' + kind) && !(await names()).includes(kind), 'Enter keeps the name');
+        // Delete: asks first on a tab with unsaved changes (Keep it open leaves it), then closes
+        const gone = tab('Renamed ' + kind), dirty = (await gone.locator('.dot').count()) > 0;
+        asked.length = 0; answer = 'dismiss';
+        await menuOn(gone); await item('Delete').click();
+        if (dirty) {
+          await becomes(() => asked.length, 1, kind + ': Delete asks about unsaved changes');
+          assert.match(asked[0], /not saved/); assert.equal(await gone.count(), 1, 'cancelled: the tab stays');
+          answer = 'accept'; await menuOn(gone); await item('Delete').click();
+        }
+        await becomes(() => gone.count(), 0, kind + ': Delete closes the tab');
+        if (!dirty) assert.equal(asked.length, 0, 'a clean tab closes without asking');
+      }
+      // a PDF page tab: Duplicate is greyed with its reason, the other rows run
+      await q('picker').setInputFiles('fixtures/three-sheets.pdf'); await q('bal-sheets').waitFor();
+      assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'pdf');
+      await menuOn(p.locator('.dtab.on'));
+      assert.deepEqual(await rows(), ROWS); assert.deepEqual(await off(), ['Duplicate'], 'PDF page tab: only Duplicate is greyed');
+      assert.match(await item('Duplicate').getAttribute('title'), /PDF/);
+      await shots('pdf');
+      await p.keyboard.press('Escape');
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 392b: command-line right-click menu: Recent commands, Copy history, Options…, then Cut / Copy / Paste / Select all, on a Drawing, a Layout and a Compare tab', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id);
+      p.on('pageerror', (e) => errors.push(String(e)));
+      const tab = (name) => p.locator('.tabs .dtab').filter({ has: p.locator('.tname', { hasText: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) });
+      const rows = () => q('ctx-menu').getByRole('menuitem').allTextContents();
+      const item = (n) => q('ctx-menu').getByRole('menuitem', { name: n });
+      const bar = async () => { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click(); await q('cmd-input').waitFor({ state: 'visible' }); };
+      const command = async (text) => { await bar(); await q('cmd-input').fill(text); await q('cmd-input').press('Enter'); };
+      const menu = async () => { await bar(); await q('cmd-input').click({ button: 'right' }); await q('ctx-menu').waitFor(); };
+      const ROWS = ['Recent commands›', 'Copy history', 'Options…', 'CutCtrl+X', 'CopyCtrl+C', 'PasteCtrl+V', 'Select allCtrl+A'];
+      const shots = async (name) => {
+        await p.screenshot({ path: `${shotDir}/todo392b-${name}-light.png` });
+        await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-dark.png` }); await p.emulateMedia({ colorScheme: 'light' });
+        await p.setViewportSize({ width: 1024, height: 800 }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-1024.png` }); await p.setViewportSize({ width: 1440, height: 900 });
+      };
+      const fitLines = async () => {                  // how many "Run FIT again" lines the history drawer holds
+        await p.keyboard.press('F2'); await q('cmd-history').waitFor({ state: 'visible' });
+        const n = await p.locator('[data-testid=cmd-history-line][title="Run FIT again"]').count();
+        await p.getByRole('button', { name: 'Close the history' }).click(); return n;
+      };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      // no command run yet: Recent commands is greyed, with its reason
+      await menu();
+      assert.deepEqual(await rows(), ROWS);
+      assert.equal(await item(/^Recent commands/).isDisabled(), true, 'no command yet: greyed');
+      assert.match(await item(/^Recent commands/).getAttribute('title'), /No commands run yet/);
+      assert.equal(await q('ctx-menu').locator('[role=separator]').count(), 2, 'a separator after Options… and one before Select all');
+      assert.equal(await item(/^Copy history/).isDisabled() || await item(/^Options/).isDisabled(), false);
+      await p.screenshot({ path: `${shotDir}/todo392b-cmd-grey-light.png` });
+      await p.keyboard.press('Escape');
+      await q('picker').setInputFiles({ name: 'cm392.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(addEntities(newDoc(4), [dxfLine(0, 0, 120, 80)]))) });
+      await tab('cm392.dxf').waitFor();
+      await tab('cm392.dxf').click({ button: 'right' }); await item('New layout').click(); await tab('Layout 1').waitFor();
+      await tab('cm392.dxf').click(); await command('compare'); await p.keyboard.press('Escape'); await tab('Compare').waitFor();
+      let first = true;
+      for (const kind of ['cm392.dxf', 'Layout 1', 'Compare']) {
+        await tab(kind).click();
+        await command('fit');
+        await menu();
+        assert.deepEqual(await rows(), ROWS, kind);
+        assert.equal(await item(/^Recent commands/).isDisabled(), false, kind + ': a command has run');
+        await p.keyboard.press('Escape');
+        const before = await fitLines();
+        // Recent commands: a submenu beside the row with the commands run, a click runs one again (a new line in the history)
+        await menu(); await item(/^Recent commands/).click();
+        assert.equal(await q('ctx-menu').getByRole('menuitem', { name: 'FIT', exact: true }).count(), 1, kind + ': the submenu lists FIT once');
+        if (first) { first = false; await shots('cmd-recent'); }
+        await q('ctx-menu').getByRole('menuitem', { name: 'FIT', exact: true }).click();
+        await becomes(fitLines, before + 1, kind + ': the click ran FIT again');
+        // Copy history: the lines go to the clipboard
+        await menu(); await item(/^Copy history/).click();
+        await becomes(() => p.evaluate(() => navigator.clipboard.readText()).then((s) => /fit/i.test(s)), true, kind + ': history on the clipboard');
+        await becomes(() => q('cmd-prompt').textContent().then((s) => /History copied/.test(s)), true, kind + ': the prompt says the history was copied');
+        // Options…: the Options dialog
+        await menu(); await item(/^Options/).click();
+        await p.getByRole('dialog', { name: 'Options' }).waitFor(); await p.keyboard.press('Escape'); await p.getByRole('dialog', { name: 'Options' }).waitFor({ state: 'detached' });
+      }
+      // the text-box rows below the separator still run
+      await bar(); await q('cmd-input').fill('abc');
+      await menu(); await item(/^Select all/).click();
+      assert.equal(await q('cmd-input').evaluate((el) => el.selectionStart === 0 && el.selectionEnd === 3), true, 'Select all');
+      await p.keyboard.press('Escape');
+    } finally { await context.close(); }
   });
 
   await step('TODO 111c: pasted picture', async () => {
