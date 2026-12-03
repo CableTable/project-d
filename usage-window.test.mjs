@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { activeBreaks, codexWindow, fiveHourForecast, isClosed, isTodayIst, newestTime, paceForecast, resetLabel, rookReply, sentence, stripChips, weeklyForecast, windowReading } from './usage-site/public/usage-window.js';
+import { activeBreaks, codexWindow, fiveHourForecast, isClosed, isTodayIst, newestTime, paceForecast, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-site/public/usage-window.js';
 
 test('TODO 353b2: Done today is today\'s IST date; a blank or bad end time is not today', () => {
   const now = Date.parse('2026-11-21T20:00:00Z'); // 21 Nov 01:30 IST on the 22nd
@@ -125,15 +125,24 @@ test('TODO u3d: 5 h forecasts a near hit, leaves flat use on pace and clears the
   assert.equal(fiveHourForecast({ ...row, resets: '' }, Date.parse(as_of)).hit_at, null);
 });
 
-test('TODO u3d: 5 h forecasts require at least 30 min of elapsed window time', () => {
+test('TODO u3d: 5 h forecasts need 12/168 of the window elapsed (about 21 min)', () => {
   const row = { agent: 'knight', starts: '2026-12-02T00:00:00Z', resets: '2026-12-02T05:00:00Z' };
   const forecast = (minute, used_pct) => {
     const now = Date.parse(row.starts) + minute * 60_000;
     return fiveHourForecast({ ...row, used_pct, as_of: new Date(now).toISOString() }, now).hit_at;
   };
   assert.equal(forecast(5, 2), null);
+  assert.equal(forecast(20, 8), null); // under 21.4 min
+  assert.equal(forecast(25, 10), '2026-12-02T04:10:00.000Z'); // over it
   assert.equal(forecast(30, 12), '2026-12-02T04:10:00.000Z');
   assert.equal(forecast(40, 16), '2026-12-02T04:10:00.000Z');
+});
+
+test('TODO 397afix: upcomingBreaks keeps active and future breaks, soonest first, and skips past and unreadable rows', () => {
+  const now = Date.parse('2026-12-03T10:00:00Z'), at = (h) => new Date(now + h * 3600e3).toISOString();
+  const rows = [{ account: 'King', from: at(2), to: at(3), why: 'pace' }, { account: 'Rook', from: at(-1), to: at(1) }, { account: 'Bishop', from: at(-3), to: at(-1) }, null, { account: 'X', from: 'bad', to: at(1) }, { account: 'Y', from: at(2), to: at(1) }];
+  assert.deepEqual(upcomingBreaks({ rows }, now).map((b) => [b.account, b.why]), [['Rook', ''], ['King', 'pace']]);
+  assert.deepEqual(upcomingBreaks(undefined, now), []);
 });
 
 test('TODO 353c: Hosting sends no-cache for the page, its html, css and js, so a deploy is seen at once (a stale css next to a new js broke the page)', () => {

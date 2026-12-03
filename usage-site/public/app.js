@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js';
 import { getFirestore, doc, collection, addDoc, onSnapshot, setDoc, serverTimestamp, getDocFromServer } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js';
-import { activeBreaks, fiveHourForecast, isClosed, isTodayIst, newestTime, resetLabel, rookReply, sentence, stripChips, weeklyForecast, windowReading } from './usage-window.js';
+import { activeBreaks, fiveHourForecast, isClosed, isTodayIst, newestTime, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-window.js';
 import { firebaseConfig } from './firebase-config.js';
 import { dailyTokens, niceStep } from './token-chart.js';
 
@@ -89,7 +89,6 @@ function drawLimits(limits) {
       const hit = estimate ?? Math.min(now, Date.parse(row.as_of) || now);
       return [{ window, hit, reset, estimate, rank: window === '5h' || hit <= now ? 0 : 1 }];
     }).sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-    summaries.push({ a, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
 
     const detail = el('div', 'ud-limit-detail'), lines = el('div', 'ud-limit-lines');
     // Colour = the outlook's own rule (`forecasts` above): 5 h hit or a hit time already past red, a future weekly hit amber, otherwise green.
@@ -105,6 +104,7 @@ function drawLimits(limits) {
       if (window) svg('circle', { class: 'v', cx: 32, cy: 32, r, stroke: tone(window), 'stroke-dasharray': C * Math.max(0, Math.min(100, used)) / 100 + ' ' + C }, ring);
     }
     ring.setAttribute('aria-label', a + ': ' + (rings.map(({ window, used }) => (window === '5h' ? '5 h ' : 'Week ') + used + '%').join(', ') || 'no data'));
+    summaries.push({ a, ring, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] }); // the outlook row shows a copy of the ring
     detail.append(ring, lines);
     lines.append(el('h3', null, a));
     if (!h5 && !week) { lines.append(el('p', 'ud-muted', 'no data')); box.append(detail); continue; }
@@ -131,16 +131,49 @@ function drawLimits(limits) {
     box.append(detail);
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-  outlook.replaceChildren(...summaries.map(({ a, rank, hit, reset, estimate, window }) => {
+  outlook.replaceChildren(...summaries.map(({ a, ring, rank, hit, reset, estimate, window }) => {
     const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot', rank === 0 ? '▲' : '●');
     row.dataset.account = a;
     dot.setAttribute('aria-hidden', 'true');
     const line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
     if (estimate != null) outcome.title = noComma(IST.format(estimate));
     line.append(el('strong', null, a), ' · ', outcome);
-    row.append(dot, line);
+    row.append(ring.cloneNode(true), dot, line);
     return row;
   }));
+  drawBreaks(now);
+}
+
+// The Breaks card: a Gantt chart of the active and upcoming breaks, one row per account, now at the left edge. Past breaks are not drawn.
+function drawBreaks(now) {
+  const box = document.getElementById('breaks-chart'), HOUR = 3600e3, DAYMS = 24 * HOUR, OFFSET = 5.5 * HOUR;
+  const list = upcomingBreaks(docs.breaks, now);
+  box.replaceChildren();
+  if (!list.length) { box.append(el('p', 'ud-muted', 'No breaks planned')); return; }
+  const accounts = [...ACCOUNTS.slice(0, 3), ...new Set(list.map((b) => b.account).filter((n) => !ACCOUNTS.some((a) => accountName(a) === accountName(n))))];
+  const end = Math.min(now + 7 * DAYMS, Math.max(now + DAYMS, ...list.map((b) => b.to)));
+  const W = Math.max(260, box.clientWidth), left = 52, right = W - 8, top = 26, rowH = 28, H = top + accounts.length * rowH + 4;
+  const x = (t) => left + (Math.min(Math.max(t, now), end) - now) / (end - now) * (right - left);
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Breaks per account, from now, in IST' }, box);
+  accounts.forEach((name, i) => { svg('text', { x: 0, y: top + i * rowH + rowH / 2 + 4 }, chart, name.length > 7 ? name.slice(0, 6) + '…' : name); });
+  const step = end - now <= 36 * HOUR ? 3 * HOUR : 12 * HOUR;
+  for (let t = Math.ceil((now + OFFSET) / step) * step - OFFSET; t < end; t += step) {
+    const midnight = (t + OFFSET) % DAYMS === 0, tx = x(t);
+    svg('line', { x1: tx, x2: tx, y1: midnight ? 0 : top - 4, y2: H - 4, stroke: 'var(--cds-chart-grid)' }, chart);
+    if (midnight) { if (tx - left > 30) svg('text', { x: tx + 3, y: 9 }, chart, WEEKDAY.format(t)); }
+    else svg('text', { x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, String(Math.floor(((t + OFFSET) % DAYMS) / HOUR)).padStart(2, '0'));
+  }
+  svg('line', { class: 'break-now', x1: left, x2: left, y1: 0, y2: H - 4 }, chart);
+  svg('text', { class: 'break-now', x: left + 3, y: 9 }, chart, 'now');
+  for (const b of list) {
+    const row = accounts.findIndex((n) => accountName(n) === accountName(b.account)), x0 = x(b.from), width = Math.max(3, x(b.to) - x0);
+    const color = AGENT_COLOR[ACCOUNTS.find((a) => accountName(a) === accountName(b.account))] || 'var(--color-fg-muted)';
+    const bar = svg('g', { class: 'break-bar', 'data-account': b.account }, chart);
+    const text = noComma(WEEKDAY_HM.format(b.from)) + ' - ' + noComma(WEEKDAY_HM.format(b.to));
+    svg('rect', { x: x0, y: top + row * rowH + 4, width, height: rowH - 8, rx: 4, fill: color }, bar);
+    svg('title', {}, bar, text + ' IST' + (b.why ? ' · ' + b.why : ''));
+    if (width > 110) svg('text', { class: 'break-text', x: x0 + 6, y: top + row * rowH + rowH / 2 + 4 }, bar, text);
+  }
 }
 
 function drawDispatch() {
@@ -421,7 +454,7 @@ const cutSha = (text) => text.replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{8,}\b/gi, (hex)
 function queueParts({ kind, id, out, state }) {
   const first = id.split(' ')[0], branch = first.match(/^(king|knight)\//);
   const acct = id.match(/\(([A-Za-z]\w*)[,)]/)?.[1] || id.match(/--as (\w+)/)?.[1] || (branch ? branch[1] : kind === 'knight' ? 'knight' : '');
-  const who = acct && acct[0].toUpperCase() + acct.slice(1);
+  const who = kind === 'review' ? 'Bishop' : acct && acct[0].toUpperCase() + acct.slice(1); // a review row is always Bishop
   const from = kind === 'review' ? out.match(/(?:^|\/)(?:rv|review)-(.+?)\.\w+$/)?.[1] || first.slice(0, 7) : first.replace(/^(king|knight)\//, '');
   const name = from.replace(/^(.+?)fix\d*$/, '$1 fix'), base = name.replace(/ fix$/, '');
   const done = state === 'ended', verbs = { build: ['building', 'built'], knight: ['building', 'built'], review: ['checking', 'checked'] }[kind];
@@ -455,6 +488,7 @@ function draw() {
   drawByAgent([...groups.values()].sort((a, b) => b.session - a.session || b.new_tokens - a.new_tokens));
 }
 new ResizeObserver(drawTokenChart).observe(document.getElementById('token-chart'));
+new ResizeObserver(() => drawBreaks(Date.now())).observe(document.getElementById('breaks-chart')); // the chart is drawn at the card's width
 
 const message = document.getElementById('message');
 const signin = document.getElementById('signin'), signout = document.getElementById('signout');
@@ -483,9 +517,9 @@ function showStatus() {
   const last = currentStatus.lastUpdate?.toMillis();
   const heartbeat = currentStatus.agentHeartbeat?.toMillis();
   const errorAt = currentStatus.lastErrorAt?.toMillis();
-  lastUpdateLabel.textContent = 'Last update: ' + (last ? IST.format(new Date(last)) + ' IST' : '—');
   const newest = newestTime([last, Date.parse(queueUpdated), ...data.limits.map((r) => Date.parse(r.as_of))]); // the hourly refresh alone would hide the 30 s limit and queue uploads
   const updated = newest ? 'Updated ' + HM.format(newest) + ' IST' : 'Awaiting update';
+  lastUpdateLabel.textContent = newest ? updated : 'Last update: —'; // Tickets and Questions show the same time as Usage
   document.getElementById('usage-updated').textContent = updated;
   document.getElementById('work-date').textContent = WORK_DATE.format(Date.now()).replace(/^(\w+) /, '$1, ');
   lastErrorLabel.hidden = !allowed || !currentStatus.lastError;

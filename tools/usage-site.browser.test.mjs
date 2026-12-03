@@ -471,15 +471,15 @@ test('TODO U1d: a Work card row reads Who verb item and short title, with no lon
         'next|999', // no TODO row and no words
         'next|upage-c1b Next words <img src=x>', // no TODO row: the queue's own words, as text
         'King|built 999', // no TODO 999: no title
-        'review|checked 855b495', // sha only: short sha
-        'review|checked 277 Copy objects with undo',
+        'Bishop|checked 855b495', // sha only: short sha; a review row is Bishop (TODO 397afix)
+        'Bishop|checked 277 Copy objects with undo',
         'suite|Full tests 0225cb8',
         'Bishop|job debt47',
         'fresh|Grill check U1c plain Queue rows', // letter id: title starts with "U1c:", prefix dropped
-        'review|checked 280abcd',
+        'Bishop|checked 280abcd',
         'King|built 280b fix simpler Queue tab with Next and short titles',
         'King|built 273a Huge files: Hairline on all crashes',
-        'review|checked 277 Copy objects with undo',
+        'Bishop|checked 277 Copy objects with undo',
       ]);
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now', 'Next · from TODO order']);
       assert.equal(await page.locator('#done-list h2').textContent(), 'Done today · 10 jobs');
@@ -898,6 +898,8 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       // TODO 397a: one ring per account (outer week, inner 5 h) coloured by the outlook's rule; one window = that ring only; none = a grey empty ring and "no data".
       const ringTones = (i) => page.locator('#agents .ud-limit-detail').nth(i).locator('circle.v').evaluateAll((all) => all.map((c) => c.getAttribute('stroke')));
       assert.equal(await page.locator('#agents .ud-ring').count(), 4);
+      assert.equal(await page.locator('#outlook-list li > .ud-ring:visible').count(), 4, 'the rings show in the Limit outlook rows, All limits closed');
+      assert.equal(await page.locator('#outlook-list li').nth(0).locator('circle.v').count(), 2);
       assert.deepEqual([await ringTones(0), await ringTones(1), await ringTones(2)], [['var(--color-warn)', 'var(--color-bad)'], ['var(--color-ok)', 'var(--color-ok)'], ['var(--color-warn)', 'var(--color-ok)']]);
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(0).locator('circle.v').first().getAttribute('stroke-dasharray'), `${2 * Math.PI * 28 * .94} ${2 * Math.PI * 28}`);
       await page.evaluate(() => window.__emit('limits', { rows: window.__docs.limits.rows.filter((r) => r.agent === 'Rook' && r.window === 'week') }));
@@ -907,7 +909,10 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
       // "Updated" is the newest data time (the limits rows are fresh, the status 3 h old), not the hourly refresh alone.
       await page.evaluate(() => window.__emit('status', { ...window.__docs.status, lastUpdate: Date.now() - 3 * 3600e3 }));
-      assert.equal(await page.locator('#usage-updated').textContent(), 'Updated ' + await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())) + ' IST');
+      await page.waitForFunction(() => document.getElementById('usage-updated').textContent === 'Updated ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()) + ' IST'); // the expected time is read inside the wait
+      assert.match(await page.locator('#usage-updated').textContent(), /^Updated \d\d:\d\d IST$/);
+      // TODO 397afix: Tickets and Questions show the same "Updated" time, not the hourly "Last update".
+      assert.equal(await page.locator('#last-update').textContent(), await page.locator('#usage-updated').textContent());
       // TODO 397a: every tab paints with the Usage tab's palette.
       const paint = () => page.evaluate(() => { const s = getComputedStyle(document.body); return ['--color-bg', '--color-panel', '--color-fg', '--color-fg-muted', '--color-border-line', '--accent', '--accent-text', '--color-ok', '--color-warn', '--color-bad'].map((v) => s.getPropertyValue(v)).join('|') + '|' + s.backgroundColor + '|' + s.color; });
       const usagePaint = await paint();
@@ -963,7 +968,8 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       assert.equal(await page.locator('#token-note').textContent(), 'Input + output + cache creation; cache reads excluded. Today so far: Rook 5.1M, Bishop 2.9M, Knight 5.');
       assert.equal(await page.locator('#token-chart text[text-anchor=end]').last().textContent(), '6M'); // 5.1M -> axis 0, 2M, 4M, 6M
       await page.evaluate(() => window.__emit('queue', { rows: [{ kind: 'review', id: '1739606abc', out: 'rv-Q71fix.jsonl', state: 'running', extra: '' }] }));
-      assert.equal(await page.locator('#running-title').textContent(), 'Checking Q71 fix', 'a title starts upper case (TODO 397a)');
+      await page.waitForFunction(() => document.getElementById('running-title').textContent === 'Bishop checking Q71 fix');
+      assert.equal(await page.locator('#running-title').textContent(), 'Bishop checking Q71 fix', 'a review row is Bishop; a title starts upper case (TODO 397a)');
       await page.evaluate(() => window.__emit('queue', { rows: [] }));
       assert.equal(await page.locator('#done-list').textContent(), 'Done today: nothing yet');
       assert.deepEqual(await page.locator('#work-list p').allTextContents(), ['Now: nothing running', 'Next: nothing planned (no next: line in the queue)']);
@@ -985,9 +991,9 @@ test('TODO 353b2: breaks, PC and CI, answer bar and Done today by end time', asy
     ...['101', '102', '103', '104', '105', '106'].map((id) => build(id, 'ended', now)), build('190', 'ended', now - 36 * H), build('191', 'ended'), build('280', 'running'),
   ] };
   const breaks = { rows: [
-    { account: 'Bishop', from: iso(now - 10 * 60e3), to: iso(now + 30 * 60e3) },
+    { account: 'Bishop', from: iso(now - 10 * 60e3), to: iso(now + 30 * 60e3), why: 'pace' },
     { account: '<img src=x onerror=alert(1)>', from: iso(now - 60e3), to: iso(now + 90 * 60e3) },
-    { account: 'King', from: iso(now + 60 * 60e3), to: iso(now + 120 * 60e3) }, // upcoming: no chip
+    { account: 'King', from: iso(now + 60 * 60e3), to: iso(now + 120 * 60e3), why: 'weekly' }, // upcoming: no chip
     { account: 'Rook', from: iso(now - 3 * H), to: iso(now - 60e3) }, // over: no chip
   ] };
   const docs = { breaks, forhim: { open: 3, ids: [15, 19, 28] }, ci: { status: 'completed', conclusion: 'failure', sha: '1a2b3c4d5e6f', url: 'https://example.test/run', updated: iso(now) } };
@@ -1026,6 +1032,19 @@ test('TODO 353b2: breaks, PC and CI, answer bar and Done today by end time', asy
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).locator('.ud-hit').textContent(), 'break till ' + till);
       assert.equal(await page.locator('#agents [data-field=cap_pct]').first().textContent(), 'No cap today');
       assert.equal((await outlook(page)).at(-1), 'Knight · no data');
+      // TODO 397afix: the Breaks Gantt chart: one bar per active or upcoming break (the past one is hidden), one row per account, soonest first.
+      const stamp = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)).replace(/,/g, '');
+      assert.deepEqual(await page.locator('#breaks-chart .break-bar').evaluateAll((all) => all.map((g) => [g.dataset.account, g.querySelector('title').textContent, g.querySelector('rect').getAttribute('y')])), [
+        ['Bishop', `${stamp(now - 10 * 60e3)} - ${stamp(now + 30 * 60e3)} IST · pace`, '58'],
+        ['<img src=x onerror=alert(1)>', `${stamp(now - 60e3)} - ${stamp(now + 90 * 60e3)} IST`, '114'],
+        ['King', `${stamp(now + 60 * 60e3)} - ${stamp(now + 120 * 60e3)} IST · weekly`, '86'],
+      ]); // y: Bishop row 2, King row 3, the unknown account row 4 (Rook, row 1, has only a past break)
+      assert.deepEqual(await page.locator('#breaks-chart text[x="0"]').allTextContents(), ['Rook', 'Bishop', 'King', '<img s…']);
+      assert.equal(await page.locator('#breaks-chart .break-now').count(), 2, 'a now line and its label');
+      assert.equal(await page.locator('#breaks-chart img').count(), 0);
+      await page.evaluate(() => window.__emit('breaks', { rows: [] }));
+      assert.equal(await page.locator('#breaks-chart').textContent(), 'No breaks planned');
+      await page.evaluate((rows) => window.__emit('breaks', { rows }), breaks.rows);
       // Done today: rows ended today only (6 of the 8 not running); no end time or yesterday is left out.
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now']);
       await page.locator('#limits > summary').click();
@@ -1102,7 +1121,9 @@ test('TODO u3d: Usage fits at 412×800 with an open question and four limits in 
       assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [412, 800], 'tall font');
       await tall.evaluate((node) => node.remove());
       const tab = await page.locator('.page-tabs').boundingBox();
-      assert.ok((await page.locator('#limits').boundingBox()).y + (await page.locator('#limits').boundingBox()).height < tab.y);
+      // TODO 397afix: the Breaks card (his ask) pushes All limits below the first screen, which scrolls inside the page; Work and the outlook stay on it.
+      const outlookBox = await page.locator('#outlook').boundingBox();
+      assert.ok(outlookBox.y + outlookBox.height < tab.y);
       const path = `${shotDir}/${colorScheme}.png`;
       await page.screenshot({ path, fullPage: true });
       const png = readFileSync(path);

@@ -28,6 +28,17 @@ export function activeBreaks(breaks, now = Date.now()) {
   return out;
 }
 
+// The breaks that are on now or still to come, soonest first: [{ account, from, to (ms), why }]; past and unreadable rows are skipped. The Breaks chart draws these.
+export function upcomingBreaks(breaks, now = Date.now()) {
+  const out = [];
+  for (const b of Array.isArray(breaks?.rows) ? breaks.rows : []) {
+    if (!b || typeof b !== 'object') continue;
+    const from = Date.parse(b.from), to = Date.parse(b.to);
+    if (from < to && to >= now) out.push({ account: String(b.account ?? ''), from, to, why: String(b.why ?? '') });
+  }
+  return out.sort((a, b) => a.from - b.from);
+}
+
 // The status strip's items from the `breaks`, `forhim` ({ open }) and `ci` ({ status, conclusion, sha, updated }) docs: [{ cls, text, plain? }].
 // A break is a plain muted line (plain), the rest are chips. A missing doc gives nothing.
 export function stripChips({ breaks, forhim, ci } = {}, now = Date.now()) {
