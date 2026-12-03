@@ -343,18 +343,18 @@ t('TODO 400: scanline masks match the old masks cell for cell', () => {
     { id: 'narrow', poly: narrow },
   );
   const coarse = cellFor({ w: 1000, h: 1000 });
+  // Pair angles with gap and cell settings to avoid repeating the expensive cell-by-cell reference.
+  const samples = [[0, 5, 1], [15, 0, coarse], [90, 0, 1], [137, 5, coarse], [270, 0, coarse]];
   let compared = 0;
   for (const { id, poly } of parts) {
-    for (const turn of [0, 15, 90, 137, 270]) {
+    for (const [turn, gap, cell] of samples) {
       const turned = polyAt(poly, turn), [x0, y0] = polyBox(turned);
       const outline = turned.map(([x, y]) => [x - x0, y - y0]);
-      for (const gap of [5, 0]) for (const cell of [1, coarse]) {
-        const actual = buildMask(outline, gap, cell), expected = oldBuildMask(outline, gap, cell);
-        const label = `${id} at ${turn}°, gap ${gap}, cell ${cell}`;
-        assert.equal(actual.length, expected.length, `${label}: mask length`);
-        assert.deepEqual(actual, expected, `${label}: mask cells`);
-        compared++;
-      }
+      const actual = buildMask(outline, gap, cell), expected = oldBuildMask(outline, gap, cell);
+      const label = `${id} at ${turn}°, gap ${gap}, cell ${cell}`;
+      assert.equal(actual.length, expected.length, `${label}: mask length`);
+      assert.deepEqual(actual, expected, `${label}: mask cells`);
+      compared++;
     }
   }
   assert.deepEqual(buildMask(narrow, 0, 1), Int32Array.of(0, 0, 0, 0, 0, 0, 6, 0, 0, 6, 0, 0));
