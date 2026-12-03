@@ -6745,11 +6745,10 @@ function attachCanvasEvents() {
   }, { passive: false });
   // TODO 390: a left click with an override waiting takes a point of that kind only: where the last hover found none, nothing is taken and the override stays; after the click it ends
   c.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !snapOne()) return;
+    if (e.button !== 0 || !snapOne() || e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;       // the panels the main pointerdown skips take no point
     snapOneTaken = false;
     if (state.snapOne !== 'none' && snapLast === null) { e.stopImmediatePropagation(); e.preventDefault(); state.snapMiss = true; renderCommand(); }
   }, true);
-  c.addEventListener('pointermove', () => { if (state.snapMiss) { state.snapMiss = false; renderCommand(); } });
   c.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;
     if (state.paste && e.button === 0) { e.preventDefault(); if (pasteMove(e)) placePaste(); return; }
@@ -7967,6 +7966,7 @@ let snapLast, snapOneTaken = false;       // snapLast: the last pick's snap kind
 const snapPoint = (...a) => {
   const q = snapPointAt(...a), ev = window.event?.type;
   snapLast = q[2] || null;
+  if (state.snapMiss && q[2] === state.snapOne) { state.snapMiss = false; renderCommand(); }       // the hover found a snap of the override's kind: the "No ... snap here" goes
   if (state.snapOne && (ev === 'pointerdown' || ev === 'pointerup')) snapOneTaken = true;
   return q;
 };

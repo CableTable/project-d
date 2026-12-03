@@ -631,7 +631,7 @@
   "TODO 359d: an edit repaints only the changed box on the kept picture (Move, Delete, paste, INSERT move), pixel-equal to a full paint": 12,
   "TODO 72: Shift+right-click while a tool is on opens Enter / Cancel / Close / Undo last point and the snap types; plain right-click still finishes": 4.53,
   "fix72: Shift+right-click Cancel keeps a pending polyline and returns to Select; one Undo removes it": 4.54,
-  "TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row ticks the type and the Snap types list follows": 3.45,
+  "TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row is a one-shot override and the ticked type stays": 3.45,
   "TODO 390: a Shift+right-click snap row is a one-shot override for the next point: that kind only, no point where it finds none, ended by the point, Esc or Enter; None; Snap settings...; the ticked types stay": 3,
   "TODO 390 on a layout and a Compare tab: the override takes only its own kind there too": 3,
   "TODO 137: type a zoom level and pick a preset": 12.28,

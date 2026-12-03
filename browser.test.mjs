@@ -7193,6 +7193,7 @@ try {
     await page.getByRole('menuitem', { name: 'Select connected', exact: true }).click();
   };
   const selCount = async () => (await t('sel-count').textContent()).trim();
+  const hintWait = async (re) => (await page.waitForFunction(([s, f]) => { const x = document.querySelector('[data-testid=cmd-hist]').textContent; return new RegExp(s, f).test(x) && x; }, [re.source, re.flags], { timeout: 8000 })).jsonValue();       // the status line once it matches, returned from the wait
   const waitSel = (txt) => page.waitForFunction((x) => document.querySelector('[data-testid=sel-count]').textContent.trim() === x, txt, { timeout: 8000 }).catch(async (e) => { throw new Error('waiting for ' + txt + ', it says ' + (await t('sel-count').textContent()) + ' / ' + (await t('cmd-prompt').textContent())); });
   // pixels of the drawing canvas close to the accent colour (the selection)
   const accentInk = () => t('drawing').evaluate((c) => {
@@ -36498,21 +36499,20 @@ try {
     assert.deepEqual(await histLabels(), history, 'Cancel with one point adds no Undo step');
   });
 
-  await step('TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row ticks the type and the Snap types list follows', async () => {
+  await step('TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row is a one-shot override and the ticked type stays', async () => {
     await openGrips();
     await click(70, 30); await waitSel('1 selected');
     await typeCmd('mv'); assert.match(await prompt(), /Specify base point/);
     await shiftRight(110, 60);
     assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS]);
     await page.getByRole('menuitem', { name: 'Snap: end', exact: true }).click();
+    assert.match(await hintWait(/Next point snaps to: end/), /Next point snaps to: end/, 'the status line names the override');
     assert.equal(await t('snap-type-end').isChecked(), true, 'a snap row is a one-shot override: the ticked type stays');
     assert.equal(await t('tool-chip').textContent(), 'Tool: Move', 'a snap row keeps the tool on');
-    const hist = () => t('cmd-hist').textContent();
-    assert.match(await hist(), /Next point snaps to: end/, 'the status line names the override');
     await shiftRight(110, 60);
     assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS], 'the rows show no ticks');
     await page.getByRole('menuitem', { name: 'Snap: None', exact: true }).click();
-    assert.match(await hist(), /Next point: no snap(?!.*snaps to)/, 'a second override replaces the first');
+    assert.match(await hintWait(/Next point: no snap(?!.*snaps to)/), /Next point: no snap/, 'a second override replaces the first');
     await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     for (const tool of ['measure', 'dimension']) {
@@ -36534,10 +36534,20 @@ try {
     const near = (got, want, what) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1, `${what}: ${got} ≈ ${want}`));
     await page.locator('[data-tool=line]').click();
     await pickSnap('Snap: middle');
-    assert.match(await hint(), /Next point snaps to: middle/, 'the status line names the override');
+    assert.match(await hintWait(/Next point snaps to: middle/), /Next point snaps to: middle/, 'the status line names the override');
     await click(119.6, 30.3);                                       // at the line's end, but only a middle is allowed
-    assert.match(await hint(), /No middle snap here/, 'no middle there: no point is taken and the hint says so');
+    assert.match(await hintWait(/No middle snap here/), /No middle snap here/, 'no middle there: no point is taken and the hint says so');
     assert.equal(await t('draw-preview').count(), 0, 'no first point was taken');
+    for (const [x, y] of [[95, 45], [96, 45.5]]) { const m = await at(x, y); await page.mouse.move(m.x, m.y); }       // a small move with no middle near keeps the message
+    assert.match(await hint(), /No middle snap here/, 'a move with no middle near keeps the message');
+    const pct = () => page.locator('.zoombox .pct').textContent();       // a .zoombox click works while the override finds no snap
+    const before = await pct();
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await page.waitForFunction((b) => document.querySelector('.zoombox .pct').textContent !== b, before, { timeout: 8000 });
+    assert.notEqual(await pct(), before, 'the Zoom in button zoomed');
+    assert.match(await hint(), /No middle snap here/, 'the zoom button left the override and its message');
+    assert.equal(await t('draw-preview').count(), 0, 'the zoom button click took no point');
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await click(72, 31);                                            // near the line's middle (70, 30)
     assert.doesNotMatch(await hint(), /Next point|No middle/, 'the point ends the override');
     await click(119.6, 30.3);                                       // the running snaps work again: the end (120, 30)
