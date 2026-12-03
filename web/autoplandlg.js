@@ -11,6 +11,7 @@ import { placements } from './apply.js';
 import { planJumbo } from './printsize.js';
 
 const WARN = 1e6;
+const RUNS = 'Runs until you press Stop. The best layouts so far stay.';      // the warning line of a No time limit Run
 const SLOW = 20;          // a many-part Run on more print sizes than this asks first
 const STALE = 'Part or jumbo changed since this plan: run again';
 const MAX_CUTS = 500000;
@@ -26,7 +27,7 @@ const stripUps = (s, perSet = 1) => Math.floor(s.cols * s.rows / perSet) * perSe
 export function autoPlanDefaults({ gapX, gapY, grip }) {
   const r = (min, max = min) => ({ min: String(min), max: String(max), step: '1' });
   const print = () => ({ min: '0', max: '' });
-  return { mode: 'fill', maxSets: '', turns: 'all', turnStep: '90', upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
+  return { mode: 'fill', maxSets: '', turns: 'all', turnStep: '90', noLimit: false, upsAcross: r(1, 10), upsAlong: r(1, 10), upsAll: { min: '', max: '' }, gapX: r(gapX), gapY: r(gapY), grip: r(grip), extraX: r(0), extraY: r(0),
     printL: print(), printW: print(), multi: false, strips: '2', stripStep: '5' };
 }
 
@@ -198,7 +199,7 @@ function packInput(typed) {
   const input = { gap: Math.max(minOf(typed, 'gapX', 'Gap X'), minOf(typed, 'gapY', 'Gap Y')), mode: typed.mode, maxSets: maxSetsOf(typed), rotations: rotationsOf(typed) };
   const [minParts, maxParts] = ['min', 'max'].map((k) => limit(typed.upsAll[k], 'Ups (all parts): a number from 1, or leave it empty'));
   if (maxParts > 0 && minParts > maxParts) bad('Ups (all parts): min is more than max');
-  return { ...input, minParts, maxParts };
+  return { ...input, minParts, maxParts, ...(typed.noLimit && { noLimit: true }) };
 }
 
 /** The typed fields → autoplanmany.js's input, less the parts. jumbo: { jumboL, jumboW, rollW } (cm). */
@@ -392,7 +393,7 @@ export function openAutoPlan(cfg) {
   if (keptMany?.latest) keptMany.perSet?.forEach((n, i) => perSetText.set(keptMany.parts[i].id, String(n)));
   if (oneAgain) perSetText.set(kept.partId, String(kept.perSet));
   const prevFocus = document.activeElement;
-  let worker = null, ready = null, asked = false, frame = 0;
+  let worker = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
   let chosen = [], locked = false;                              // the ticked parts; the many-part rows are for something else and not clickable
   let sheetNow;                                                 // read once: the dialog is modal, the sheet does not change under it
@@ -446,8 +447,14 @@ export function openAutoPlan(cfg) {
   const mode = choice('mode', 'mode', 'Mode', [['fill', 'Fill', 'Search picks how many of each'], ['sets', 'Sets', 'Most whole sets']], () => showPerSet());
   // for two or more parts; the one-part grid search lays the part as it is
   const turnStep = named('Angle step, degrees', one('turnStep', 'Angle step, degrees'));
-  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', `Whole degrees, ${BUDGET / 1000} s a size, ${CAP / 60000} min a Run`], ['all', 'Angle step', `${STEP_BUDGET / 1000} s a size, ${CAP / 60000} min a Run`]], () => { turnStep.hidden = typed.turns !== 'all'; });
+  // the hints name the time limits; with No time limit ticked they say so (the line under the fields has the sentence, RUNS)
+  const hints = { free: [`Whole degrees, ${BUDGET / 1000} s a size, ${CAP / 60000} min a Run`, 'Whole degrees, no time limit'], all: [`${STEP_BUDGET / 1000} s a size, ${CAP / 60000} min a Run`, 'No time limit'] };
+  const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', hints.free[0]], ['all', 'Angle step', hints.all[0]]], () => { turnStep.hidden = typed.turns !== 'all'; });
   turnStep.hidden = typed.turns !== 'all';
+  const noLimit = h('input', { type: 'checkbox', 'data-testid': 'ap-nolimit', 'aria-label': 'No time limit (runs till you press Stop)', checked: typed.noLimit });
+  const showHints = () => { const [free, all] = turns.querySelectorAll('.lbl'), on = +typed.noLimit; free.textContent = hints.free[on]; all.textContent = hints.all[on]; };
+  noLimit.addEventListener('change', () => { typed.noLimit = noLimit.checked; showHints(); count(); save(); });
+  showHints();
 
   const list = cfg.parts.map((p, i) => {
     const box = h('input', { type: 'checkbox', checked: ticked.has(p.id), 'data-testid': `ap-tick-${i}`, 'aria-label': p.name });
@@ -501,6 +508,7 @@ export function openAutoPlan(cfg) {
     list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
     h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
     h('span', { class: 'lbl' }, 'Turns'), turns, turnStep,
+    h('label', { class: 'row nolimit' }, noLimit, h('span', null, 'No time limit (runs till you press Stop)')),
     h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend));
 
   const partText = h('span', { 'data-testid': 'ap-part' });
@@ -613,10 +621,12 @@ export function openAutoPlan(cfg) {
           if (!sheet) bad('The grippers leave no room on the sheet');
           ready = { many: true, input: thisSheetInput(sheet, typed), sizes: 1, base: sheetBase(sheet) };
           countText.textContent = 'This sheet, inside its own grippers (no jumbo set)';
+          if (typed.noLimit) warn.textContent = RUNS;
         } else if (!part) {
           const jumboCm = { jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW }, input = manyInput(jumboCm, typed), sizes = divisions(input).length;
           ready = { many: true, input: { ...input, fixed: cfg.title ? [cfg.title] : [] }, sizes, base: { ...jumboCm, ...titleBase(cfg.title) } };
           countText.textContent = `${sizes} print size${sizes === 1 ? '' : 's'}`;
+          if (typed.noLimit) warn.textContent = RUNS;
         } else {
           ready = autoPlanInput(base, typed, perSet?.[0]);
           countText.textContent = `${ready.total.toLocaleString('en-GB')} combinations`;
@@ -673,14 +683,22 @@ export function openAutoPlan(cfg) {
     paint();
   }
 
+  /** The status while the search runs: the % of the print sizes, or (No time limit) the round and the best so far. */
+  function searching() {
+    if (last.round == null) return `Searching… ${last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100)} %`;
+    const [top] = last.rows, s = Math.max(0, Math.round((Date.now() - last.foundAt) / 1000)), two = (v) => String(v).padStart(2, '0');
+    return `Round ${last.round} · ${top ? `best ${top.waste.toFixed(1)}% on ${n(top.w)} × ${n(top.h)} cm · found ${two(Math.floor(s / 60))}:${two(s % 60)} ago` : 'no layout yet'}`;
+  }
+
   function paint() {
     cancelAnimationFrame(frame);
     frame = 0;
     if (!last) { updatePreview(); return; }
-    const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100);
+    const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100), endless = !!worker && last.round != null;
+    bar.classList.toggle('indet', endless);                     // No time limit: no end to show, no value
     bar.firstChild.style.width = pct + '%';
-    bar.setAttribute('aria-valuenow', String(pct));
-    if (worker) status.textContent = `Searching… ${pct} %`;
+    if (endless) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', String(pct));
+    if (worker) status.textContent = searching();
     if (last.rows) { paintMany(); return; }
     // the first cell is a button for the keyboard; its click reaches the row's
     const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!worker, ...more }, text);
@@ -776,6 +794,8 @@ export function openAutoPlan(cfg) {
     if (!worker) return;
     worker.terminate();
     worker = null;
+    clearInterval(ticker);
+    bar.classList.remove('indet');
     dlg.dataset.state = 'idle';
     stopBtn.disabled = true;
     lock(false);
@@ -803,7 +823,7 @@ export function openAutoPlan(cfg) {
       warn.textContent = 'More than 1,000,000 combinations: this can take a long time. Press Run anyway to start.';
       return;
     }
-    if (ready.many && ready.sizes > SLOW && !asked) {
+    if (ready.many && ready.sizes > SLOW && !asked && !typed.noLimit) {      // No time limit: nothing to warn of, the line says it runs till Stop
       asked = true;
       cancelBtn.hidden = false;
       const free = ready.input.rotations === 'free';
@@ -811,7 +831,7 @@ export function openAutoPlan(cfg) {
       warn.scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (ready.many) { asked = false; warn.textContent = ''; }
+    if (ready.many) { asked = false; warn.textContent = typed.noLimit ? RUNS : ''; }
     cancelBtn.hidden = true;
     runBtn.textContent = 'Run';
     last = null;
@@ -824,6 +844,7 @@ export function openAutoPlan(cfg) {
     updatePreview();
     bar.firstChild.style.width = '0%';
     bar.setAttribute('aria-valuenow', '0');
+    bar.classList.toggle('indet', !!ready.input.noLimit);
     status.textContent = 'Searching…';
     // many parts: the outlines go with the input; the rows are named in the ticked order, as their counts are. gap, grip, base: kept with the rows
     const { perSet } = ready;
@@ -840,9 +861,10 @@ export function openAutoPlan(cfg) {
     } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     worker.onmessage = (e) => {
       const m = e.data;
-      if (m.type === 'best') { last = { ...m, ...(many || { perSet: perSet?.[0] }) }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end(m.capped ? `Stopped at ${CAP / 60000} min` : 'Done'); else failed(m.error);
+      if (m.type === 'best') { last = { ...m, ...(many || { perSet: perSet?.[0] }) }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end(m.capped ? `Stopped at ${CAP / 60000} min` : m.allTried ? 'Done: all tried' : 'Done'); else failed(m.error);
     };
     worker.onerror = (e) => failed(e.message || 'the worker did not start');
+    ticker = setInterval(() => { if (worker && last?.round != null) status.textContent = searching(); }, 1000);
     dlg.dataset.state = 'running';
     runBtn.disabled = true;
     stopBtn.disabled = false;

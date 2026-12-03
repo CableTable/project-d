@@ -8032,7 +8032,7 @@ try {
       await p.setViewportSize({ width: 1440, height: 900 });
       await p.evaluate(() => { delete document.documentElement.dataset.theme; });
       await q('ap-list').locator('.nrow', { hasText: 'Plan A' }).locator('input').check();
-      await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+      await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
       await q('ap-table').locator('tbody tr[data-kind=sheet]').first().locator('td').nth(5).click();
       await q('ap-dialog').waitFor({ state: 'detached' });
       await says('cmd-prompt', /Auto plan: sheet /);
@@ -12592,7 +12592,7 @@ try {
       fit: document.querySelector('[data-testid=fit-switch]').checked, rotate: document.querySelector('[data-testid=rotate]').value,
     }));
     const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
-    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const holds = (id, value) => page.waitForFunction(([i, v]) => { const el = document.querySelector(`[data-testid=${i}]`); return !!el && (el.type === 'checkbox' ? el.checked : el.value) === v; }, [id, value], { timeout: 10000 });
     const sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
 
@@ -12686,7 +12686,7 @@ try {
     };
     const dlg = t('ap-dialog'), sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
     const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
-    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const openDlg = async () => { await t('autoplan').click(); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const jumboView = t('jumbo-view-switch');
@@ -12856,7 +12856,7 @@ try {
     const dlg = t('ap-dialog'), ap = (name) => dlg.getByRole('button', { name, exact: true });
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
     const pressed = async (...ids) => Promise.all(ids.map((id) => t(id).getAttribute('aria-pressed')));
-    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
     const shows = (id, want) => page.waitForFunction(([x, w]) => { const e = document.querySelector(`[data-testid=${x}]`); return !!e && (e.value ?? e.textContent) === w; }, [id, want], { timeout: 10000 });
     const looks = async (name) => {
@@ -12955,7 +12955,7 @@ try {
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
     const rows = t('ap-table').locator('tbody tr[data-kind]');
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
-    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const three = async () => { await tick('Plan B').check(); await tick('Plan C').check(); await shows('ap-part', '3 parts ticked'); };
     const looks = async (what) => {
       for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
@@ -13047,6 +13047,88 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 398: Auto plan No time limit: the tick runs rounds with a moving bar, Stop and Esc keep the rows, the tick is remembered on reopen, a changed jumbo makes the rows stale', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan endless');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a' });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    await t('picker').setInputFiles({ name: 'plan-endless.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-endless.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), nolimit = t('ap-nolimit'), bar = dlg.getByRole('progressbar');
+    for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
+    const openDlg = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const status = () => t('ap-status').textContent();
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo398-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    await openDlg();
+    await t('ap-part').waitFor();
+    await tickParts();
+    await becomes(() => nolimit.isChecked(), false, 'off by default');
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await nolimit.check();
+    await becomes(() => t('ap-warn').textContent(), 'Runs until you press Stop. The best layouts so far stay.');
+    await looks('tick');
+    await t('ap-run').click();
+    await inRound(1); await inRound(2);
+    assert.deepEqual([await dlg.getAttribute('data-state'), await bar.evaluate((b) => b.classList.contains('indet')), await bar.getAttribute('aria-valuenow')], ['running', true, null], 'running: the bar has no end');
+    await page.waitForFunction(() => {
+      const best = document.querySelector('[data-testid=ap-table] tbody tr[data-kind] td button')?.textContent;
+      return best && document.querySelector('[data-testid=ap-preview-caption]').textContent.startsWith(best + ' cm · ');
+    });
+    await looks('running');
+    await t('ap-stop').click();
+    await becomes(() => status(), 'Stopped');
+    await becomes(() => dlg.getAttribute('data-state'), 'idle');
+    assert.ok(await rows.count() > 0, 'Stop keeps the rows');
+    const kept = await rows.allTextContents();
+    await shut(); await openDlg();
+    assert.deepEqual([await nolimit.isChecked(), await rows.allTextContents()], [true, kept], 'the tick and the rows are there on reopen');
+
+    // Esc mid-run: the dialog closes, what was found stays
+    await t('ap-run').click();
+    await inRound(1);
+    await shut();
+    await openDlg();
+    assert.ok(await rows.count() > 0, 'Esc mid-run keeps the rows');
+    await becomes(() => nolimit.isChecked(), true);
+
+    // a changed jumbo makes the rows stale
+    await shut();
+    await page.locator('[data-key=jumboW]').fill('50'); await page.locator('[data-key=jumboW]').blur();
+    await openDlg();
+    await becomes(() => t('ap-stale').textContent(), 'Part or jumbo changed since this plan: run again');
+    await nolimit.uncheck();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('30'); await t(`ap-${key}-max`).fill('30'); }
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
+    await becomes(() => status(), 'Done: all tried');
+    await shut();
+    await closeTabs(/./);
+
+    async function tickParts() {
+      const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+      await tick('Plan B').check(); await tick('Plan C').check();
+      await becomes(() => t('ap-part').textContent(), '3 parts ticked');
+    }
+  });
+
   await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan apply');
@@ -13066,7 +13148,7 @@ try {
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
     const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
-    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
     const saved = async () => { const { text } = await downloaded(() => page.keyboard.press('Control+s')); return { text, lay: layoutFromRaw(readDxf(text)) }; };
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -13225,7 +13307,7 @@ try {
       const { text } = await downloaded(() => page.keyboard.press('Control+s'));
       return { text, lay: layoutFromRaw(readDxf(text)) };
     };
-    const run = async () => { await t('ap-run').click(); await becomes(() => t('ap-status').textContent(), 'Done'); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     await openFile('whole-sets.dxf', writeDxf(layoutRaw(made)));
     const before = (await save()).lay;
     await open();
@@ -13431,7 +13513,7 @@ try {
     await t('ap-mode-sets').click();
     await t('ap-maxSets').fill('2');
     await t('ap-run').click();
-    await becomes(() => t('ap-status').textContent(), 'Done', 'This sheet run complete');
+    await becomes(() => t('ap-status').textContent(), 'Done: all tried', 'This sheet run complete');
     await checkSize('8.5 × 4.5');
     await becomes(() => t('ap-preview-jumbo').isVisible(), false, 'no Jumbo pick for This sheet');
     const key = dlg.locator('.ap-preview-legend span');
@@ -13487,7 +13569,7 @@ try {
 
     await openDlg();
     await t('ap-run').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
     const ranked = await rowTexts();
     assert.ok(ranked.length > 3);
     assert.equal(await t('ap-table').locator('.aponl').count(), 0);
@@ -13538,7 +13620,7 @@ try {
     await apply(3);                                                           // a stale row still applies
     await openDlg();
     await t('ap-run').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
     assert.deepEqual([await stale.isVisible(), await t('ap-table').locator('.aponl').count()], [false, 0], 'a new run: not stale, no row applied yet');
     await shut();
 

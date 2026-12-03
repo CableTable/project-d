@@ -252,6 +252,12 @@ test('TODO 373b: the typed fields for several parts: the tightest gap and grippe
     mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
   const sets = input({ mode: 'sets', maxSets: '2', turns: 'free', upsAll: { min: '3', max: '12' } });
   assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'free', 3, 12]);
+  // TODO 398: No time limit is off by default, remembered when saved, and reaches the search only when ticked
+  assert.equal(autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }).noLimit, false);
+  assert.equal(autoPlanTyped(typed(), { noLimit: true }).noLimit, true);
+  assert.equal(autoPlanTyped(typed(), { noLimit: 'yes' }).noLimit, false);
+  assert.deepEqual([input({ noLimit: true }).noLimit, 'noLimit' in input()], [true, false]);
+  assert.equal(thisSheetInput({ w: 100, h: 100, area: { x: 0, y: 0, w: 100, h: 100 }, fixed: [] }, typed({ noLimit: true })).noLimit, true);
   assert.deepEqual(input({ turnStep: '100' }).rotations, [0, 100, 200, 300]);
   assert.deepEqual(input({ turnStep: '180' }).rotations, [0, 180]);
   assert.equal(input({ turnStep: '1' }).rotations.length, 360);

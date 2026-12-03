@@ -1148,6 +1148,10 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .nestdlg.running .pd-left > :not(.lbl:first-child) { opacity: .55; }
 .pbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; width: 100%; }
 .pbar i { display: block; height: 100%; background: var(--accent); }
+.pbar.indet i { width: 30% !important; animation: pbar-slide 1.4s ease-in-out infinite alternate; position: relative; }     /* no end to show (Auto plan, No time limit) */
+@keyframes pbar-slide { from { left: 0; } to { left: 70%; } }
+@media (prefers-reduced-motion: reduce) { .pbar.indet i { animation: none; left: 35%; } }
+.autoplandlg .nolimit { gap: 8px; cursor: pointer; }
 .nres { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--mark); border-radius: var(--r); background: var(--field); margin-top: auto; }
 .nres.all { border-left-color: var(--ok); }
 .pvwrap { flex: 1; min-height: 0; padding: 6px 4px 10px 0; display: flex; }
