@@ -35,7 +35,11 @@ export function toSheet(pl, u, v) {
 export const corners = (part, pl) => [[0, 0], [part.w, 0], [part.w, part.h], [0, part.h]].map(([u, v]) => toSheet(pl, u, v));
 
 /** Window contains the rotated outline box; crossing includes any touch, in sheet mm (y up). */
-export function boxHit(part, pl, box, crossing = false) {
+export function boxHit(part, pl, box, crossing = false, region = null) {
+  if (region) {
+    if (!boxHit(part, pl, region.bounds, crossing)) return false;
+    return region.outline(corners(part, pl), ([x, y]) => boxHit(part, pl, [x, y, x, y], true));
+  }
   const [x0, y0, x1, y1] = box, b = placedBox(part, pl), t = 1e-6;
   if (!crossing) return b[0] >= x0 - t && b[1] >= y0 - t && b[2] <= x1 + t && b[3] <= y1 + t;
   if (b[2] < x0 - t || b[0] > x1 + t || b[3] < y0 - t || b[1] > y1 + t) return false;

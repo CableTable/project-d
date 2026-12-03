@@ -2037,43 +2037,40 @@ try {
       const start = async (a, b, shift = false) => {
         const from = await atPoint(...a), to = await atPoint(...b);
         if (shift) await p.keyboard.down('Shift');
-        await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 5 });
-        await q('rubber').waitFor({ state: 'visible' });
+        await p.mouse.click(from.x, from.y); await p.mouse.move(to.x, to.y, { steps: 5 });
+        await q('selection-area').waitFor({ state: 'visible' });
       };
-      const finish = async (shift = false) => { await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
-      const drag = async (a, b, shift = false) => { await start(a, b, shift); await finish(shift); };
-      const style = () => q('rubber').evaluate((el) => {
-        const s = getComputedStyle(el); return [s.borderTopStyle, s.borderTopColor, s.backgroundColor];
+      const finish = async (shift = false) => { await p.mouse.down(); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
+      const rectangle = async (a, b, shift = false) => { await start(a, b, shift); await finish(shift); };
+      const style = () => q('selection-area').locator('path').evaluate((el) => {
+        const s = getComputedStyle(el); return [s.strokeDasharray, s.stroke, s.fill, s.fillOpacity];
       });
-      await clear(); await drag([105, 100], [85, 85]); await selected([]);
+      await clear(); await rectangle([105, 100], [85, 85]); await selected([]);
       assert.match(await q('cmd-prompt').textContent(), /No part touches/);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
         for (const crossing of [false, true]) {
           await clear(); await start(crossing ? [210, 110] : [130, 70], crossing ? [130, 70] : [210, 110]);
-          const s = await style(), colour = theme === 'light' ? '#1d1d1d' : '#eef1f4';       // 157b
-          assert.equal(s[0], crossing ? 'dashed' : 'solid');
-          assert.equal(s[1], `rgb(${colour.match(/[a-f\d]{2}/gi).map((c) => parseInt(c, 16)).join(', ')})`);
-          assert.notEqual(s[2], 'rgba(0, 0, 0, 0)');
+          assert.deepEqual(await style(), crossing ? ['5px, 3px', 'rgb(0, 133, 43)', 'rgb(0, 244, 52)', '0.25'] : ['none', 'rgb(57, 140, 255)', 'rgb(0, 100, 248)', '0.25']);
           await p.screenshot({ path: `${shotDir}/todo71b-${crossing ? 'crossing' : 'window'}-${theme}.png` });
           await finish(); await selected(crossing ? [0] : []);
         }
       }
-      await clear(); await start([210, 210], [220, 240]); assert.equal((await style())[0], 'solid');
+      await clear(); await start([210, 210], [220, 240]); assert.equal((await style())[0], 'none');
       const left = await atPoint(180, 240); await p.mouse.move(left.x, left.y, { steps: 5 });
-      assert.equal((await style())[0], 'dashed', 'layout style switches live to crossing');
+      assert.equal((await style())[0], '5px, 3px', 'layout style switches live to crossing');
       const right = await atPoint(220, 240); await p.mouse.move(right.x, right.y, { steps: 5 });
-      assert.equal((await style())[0], 'solid', 'layout style switches back to window');
+      assert.equal((await style())[0], 'none', 'layout style switches back to window');
       await finish();
-      await drag([75, 70], [205, 205]); await selected([0]);
+      await rectangle([75, 70], [205, 205]); await selected([0]);
       for (const crossing of [false, true]) {
-        await clear(); await drag([290, 70], [390, 170]); await selected([1]);
-        await drag(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
-        await drag(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
+        await clear(); await rectangle([290, 70], [390, 170]); await selected([1]);
+        await rectangle(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
+        await rectangle(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
       }
       for (const crossing of [false, true]) {
-        await clear(); await drag(crossing ? [520, 310] : [420, 70], crossing ? [420, 70] : [520, 310]); await selected([]);
-        await drag(crossing ? [140, 360] : [40, 260], crossing ? [40, 260] : [140, 360]); await selected([4, 5]);
+        await clear(); await rectangle(crossing ? [520, 310] : [420, 70], crossing ? [420, 70] : [520, 310]); await selected([]);
+        await rectangle(crossing ? [140, 360] : [40, 260], crossing ? [40, 260] : [140, 360]); await selected([4, 5]);
       }
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
@@ -7266,13 +7263,68 @@ try {
       await page.keyboard.down('Shift');
       await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await page.mouse.up();
       await page.keyboard.up('Shift'); await waitSel('0 selected');
-      await move(30, 30); await page.mouse.down(); await move(24, 38); await page.mouse.up();     // a press on an unselected object falls back to the crossing box
+      await move(30, 30); await page.mouse.down(); await move(39, 38);     // a press on an unselected object falls back to the box
+      const rubberStroke = () => t('rubber').evaluate((e) => getComputedStyle(e).borderTopColor);
+      assert.equal(await rubberStroke(), 'rgb(57, 140, 255)');
+      await move(24, 38); assert.equal(await rubberStroke(), 'rgb(0, 133, 43)'); await page.mouse.up();
       await waitSel('1 selected');
       await esc(); await waitSel('0 selected');
       await click(30, 30); await page.keyboard.press('Delete');
       assert.equal((await savedDoc()).entities.length, 3, 'the source remains editable');
       await page.keyboard.press('Control+z');
       assert.equal((await savedDoc()).entities.length, 4, 'one Undo restores the edit');
+    } finally {
+      page = previousPage;
+      await context.close();
+    }
+  });
+  await step('TODO 391b: Layouts lasso window and crossing, click-click rectangles, misses and Esc', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    page = await context.newPage();
+    try {
+      await page.goto(URL_);
+      const lay = newLayout('Selection 391b'), raw = newDoc(4);
+      lay.s.sheetW = 600; lay.s.sheetH = 400;
+      addEntities(raw, dxfPoly([[0, 0], [80, 0], [80, 80], [0, 80]], { closed: true }));
+      lay.parts.plate = makePart('plate', 'Plate', raw);
+      lay.placed = [{ partId: 'plate', x: 140, y: 80, rot: 45 }, { partId: 'plate', x: 220, y: 80, rot: 0 }];
+      await t('picker').setInputFiles({ name: 'layout-391b.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(layoutRaw(lay))) });
+      await waitTab(page, 'layout-391b.dxf');
+      await page.locator('[data-tool=select]').click();
+      const preview = t('selection-area'), esc = () => page.keyboard.press('Escape');
+      const selected = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-group=tools] .sel-box, [data-group=tools] .sel-multi').length === n, n, { timeout: 5000 });
+      const move = async (x, y) => { const p = await at(x, y); await page.mouse.move(p.x, p.y); };
+      const trace = async (start, ...points) => {
+        await move(...start); await page.mouse.down();
+        for (const p of points) await move(...p);
+      };
+      const style = () => preview.locator('path').evaluate((p) => {
+        const s = getComputedStyle(p); return [s.stroke, s.fillOpacity, s.strokeDasharray];
+      });
+      await trace([70, 65], [70, 205], [260, 205], [260, 65]);
+      assert.equal(await preview.isVisible(), true, 'dragging the empty sheet opens the lasso');
+      assert.deepEqual(await style(), ['rgb(57, 140, 255)', '0.25', 'none']);
+      const windowShot = `${shotDir}/391b-layout-window.png`;
+      await page.screenshot({ path: windowShot }); assert.ok(readFileSync(windowShot).length);
+      await page.mouse.up(); await selected(1);
+      await trace([260, 65], [260, 205], [70, 205], [70, 65]);
+      assert.deepEqual(await style(), ['rgb(0, 133, 43)', '0.25', '5px, 3px']);
+      const crossingShot = `${shotDir}/391b-layout-crossing.png`;
+      await page.screenshot({ path: crossingShot }); assert.ok(readFileSync(crossingShot).length);
+      await page.mouse.up(); await selected(2);
+      await click(70, 65); await move(260, 205);
+      assert.equal(await preview.isVisible(), true, 'first click opens a rectangle');
+      await click(260, 205); await selected(1);
+      await click(260, 205); await click(70, 65); await selected(2);
+      await click(325, 80); await move(365, 130); await esc(); await selected(2);
+      assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
+      await trace([325, 80], [325, 130], [365, 130]); await esc(); await page.mouse.up(); await selected(2);
+      assert.equal(await preview.isVisible(), false, 'Esc closes the lasso');
+      await click(325, 80); await click(365, 130); await selected(0);
+      await click(140, 130); await selected(1);
+      await trace([325, 80], [325, 130], [365, 130]); await page.mouse.up(); await selected(0);
+      await click(200, 205); await click(140, 130); await selected(1);
+      assert.equal(await preview.isVisible(), false, 'a click on a part completes the rectangle');
     } finally {
       page = previousPage;
       await context.close();
@@ -11236,6 +11288,7 @@ try {
       await page.mouse.up();
     } finally { for (const k of keys.slice().reverse()) await page.keyboard.up(k); }
   };
+  const rectangleMm = async (from, to) => { await click(...from); await click(...to); };
   /** The client position of a point inside the selected part: the centre moved f of the way to its first corner. */
   const partPoint = (f) => page.evaluate((fr) => {
     const poly = document.querySelector('[data-group=tools] .sel-box'), m = poly.ownerSVGElement.getScreenCTM(); // points are sheet mm: skip the path's own part transform (TODO 352)
@@ -22839,6 +22892,46 @@ try {
     assert.match(await prompt(), /Difference 1: 0\.[56]\d mm/);
   });
 
+  await step('TODO 391b: Compare selects on the visible source and drags the snapshot from its box', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    page = await context.newPage();
+    try {
+      await page.goto(URL_);
+      const raw = newDoc(4);
+      addEntities(raw, dxfLine(30, 50, 50, 50), dxfLine(90, 75, 210, 75));
+      await t('picker').setInputFiles({ name: 'compare-391b.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
+      await waitTab(page, 'compare-391b.dxf');
+      await typeCmd('compare');
+      await t('cmp-lineup-manual').click();
+      await page.keyboard.press('ArrowRight');
+      const offset = await cmpOffX(), preview = t('selection-area');
+      const move = async (x, y) => { const p = await at(x, y); await page.mouse.move(p.x, p.y); };
+      const stroke = async () => {
+        await move(26 + offset, 46); await page.mouse.down();
+        await move(26 + offset, 62); await move(62 + offset, 62); await move(60 + offset, 46);
+      };
+      await stroke();
+      assert.equal(await preview.isVisible(), true, 'outside the snapshot box the drag opens a lasso');
+      await page.mouse.up(); await waitSel('1 selected');
+      assert.equal(await cmpOffX(), offset, 'the selection keeps the offset');
+      await page.keyboard.press('Escape');
+      await click(26 + offset, 46); await click(60 + offset, 62); await waitSel('1 selected');
+      await move(70 + offset, 60); await page.mouse.down(); await move(85 + offset, 60);
+      assert.equal(await preview.isVisible(), false, 'inside the box the drag moves the snapshot');
+      await page.mouse.up(); assert.ok(await cmpOffX() > offset);
+      await t('cmp-eye').click();
+      await stroke(); assert.equal(await preview.isVisible(), false, 'a hidden source cannot start a lasso');
+      await page.mouse.up();
+      await t('cmp-eye').click();
+      await page.locator('.dtab .tname', { hasText: 'compare-391b.dxf' }).click();
+      await page.keyboard.press('Delete'); assert.equal((await savedDoc()).entities.length, 1);
+      await page.keyboard.press('Control+z'); assert.equal((await savedDoc()).entities.length, 2);
+    } finally {
+      page = previousPage;
+      await context.close();
+    }
+  });
+
   await step('Compare: distinct colours, Line up Centres and Manual (arrow keys nudge by the step, a drag moves drawing 2), Add file… picks another drawing', async () => {
     assert.deepEqual(await t('cmp-item').evaluateAll((rs) => rs.map((r) => r.dataset.colour)), ['red', 'blue']);
     assert.match(await t('cmd-hist').textContent(), /plate-b\.dxf \(red\)/);
@@ -22858,8 +22951,8 @@ try {
     // idle: no repeating work (no animation frames) while a Compare result is on show
     const frames = await page.evaluate(() => new Promise((res) => { let n = 0; const raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => { n++; return raf(f); }; setTimeout(() => { window.requestAnimationFrame = raf; res(n); }, 1000); }));
     assert.equal(frames, 0, 'Compare is idle until something changes');
-    const b = await t('canvas').boundingBox();
-    await page.mouse.move(b.x + 400, b.y + 300); await page.mouse.down(); await page.mouse.move(b.x + 450, b.y + 300, { steps: 4 }); await page.mouse.up();
+    const start = await at(151, 90);
+    await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(start.x + 50, start.y, { steps: 4 }); await page.mouse.up();
     await page.waitForFunction(() => !/X 1\.00,/.test(document.querySelector('[data-testid=cmp-hint]').textContent));
     assert.ok((await cmpOffX()) > 1, 'dragged right');
     assert.equal(await t('cmp-stale').isVisible(), true, 'a drag marks the result out of date');
@@ -22896,7 +22989,7 @@ try {
     await t('canvas').getByRole('button', { name: 'Fit', exact: true }).click();     // both corners in view
     const drag = async (shot) => {                                      // drawing 2's bottom-left corner (0, 0) to drawing 1's bottom-right one (300, 0), 4 px short and 3 px high
       const a = await at(0, 0), z = await at(300, 0);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(z.x - 4, z.y - 3, { steps: 6 });
+      await page.mouse.move(a.x + 2, a.y - 2); await page.mouse.down(); await page.mouse.move(z.x - 2, z.y - 5, { steps: 6 });
       if (shot) await page.screenshot({ path: `${shotDir}/s16-compare-snap-light.png` });
       await page.mouse.up();
     };
@@ -22916,7 +23009,7 @@ try {
       await t('cmp-lineup-bl').click(); await t('cmp-lineup-manual').click();
       await t('canvas').getByRole('button', { name: 'Fit', exact: true }).click();
       const a = await at(0, 0), z = await at(x, y);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(z.x - 4, z.y - 3, { steps: 6 }); await page.mouse.up();
+      await page.mouse.move(a.x + 2, a.y - 2); await page.mouse.down(); await page.mouse.move(z.x - 2, z.y - 5, { steps: 6 }); await page.mouse.up();
       return page.evaluate(() => /X (-?[\d.]+), Y (-?[\d.]+)/.exec(document.querySelector('[data-testid=cmp-hint]').textContent).slice(1).map(Number));
     };
     assert.deepEqual(await drop(300, 0), [300, 0], 'the corner snaps');
@@ -36190,8 +36283,8 @@ try {
       await pixels('select click');
       await p.mouse.click(cx, cy); await frame();             // the full pass above kept a new base: Escape and a second click are over it again
       const again = await paints();
-      await p.mouse.click(b.x + 60, b.y + 90); await frame();
-      assert.doesNotMatch(await selected(), /[1-9]\d* selected/, 'a click on empty paper clears the selection');
+      await p.mouse.click(b.x + 60, b.y + 90); await p.mouse.click(b.x + 72, b.y + 102); await frame();
+      assert.doesNotMatch(await selected(), /[1-9]\d* selected/, 'a rectangle on empty paper clears the selection');
       assert.equal(await paints(), again, 'clearing the selection does no full paint');
       await p.mouse.click(cx + 20, cy + 14); await frame();
       assert.equal(await paints(), again, 'a second click does no full paint');
@@ -36203,7 +36296,7 @@ try {
       await p.screenshot({ path: `${shotDir}/t327-1024.png` });
       for (const f of ['light', 'dark', '1024']) assert.ok(readFileSync(`${shotDir}/t327-${f}.png`).length > 1000, 'required screenshot exists');
       assert.deepEqual(errors, []);
-      console.log('T327: Compare start 1 full paint; select click, a click on empty paper and a second click 0 full paints on the kept picture; pixels equal a full paint');
+      console.log('T327: Compare start 1 full paint; select click, an empty rectangle and another click 0 full paints on the kept picture; pixels equal a full paint');
     } finally { await ctx.close(); }
   });
 
@@ -40121,7 +40214,7 @@ try {
     assert.deepEqual(vertices97g2(raw), [[100, 180], [210, 185], [210, 235], [100, 230]]); assert.deepEqual(out.placed.map((p) => p.g), initial.placed.map((p) => p.g));
     assert.equal((await histLabels()).at(-1), 'Stretch'); await key97c('Control+z'); assert.deepEqual((await savedDoc()).entities, before);
     lay.placed.forEach((p) => { delete p.g; }); await open97c(layoutRaw(lay), 'layout97g2-picks.dxf');
-    await clear97g2(); await drag97d(210, 110, 190, 90); await typeCmd('str'); assert.equal(await prompt(), base97g2); await typeCmd('10,5'); await key97c('Enter');
+    await clear97g2(); await rectangleMm([210, 110], [190, 90]); await typeCmd('str'); assert.equal(await prompt(), base97g2); await typeCmd('10,5'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(objectDoc(layoutFromRaw(await savedDoc())).raw)[0], [100, 100, 210, 105]); await key97c('Control+z'); await clearLayout();
     await typeCmd('stretch'); assert.equal(await prompt(), 'Select objects:'); await click(370, 100); await click(470, 120); await key97c('Enter'); assert.equal(await prompt(), base97g2); await typeCmd('D'); await typeCmd('10,5');
     out = layoutFromRaw(await savedDoc()); raw = objectDoc(out).raw;
@@ -40145,7 +40238,7 @@ try {
     const partRaw = newDoc(4); addEntities(partRaw, dxfPoly([[0, 0], [40, 0], [40, 40], [0, 40]], { closed: true }));
     lay.parts.part = makePart('part', 'Placed part', partRaw, 1); lay.placed.push({ partId: 'part', x: 450, y: 100, rot: 0, mirrorX: false, mirrorY: false });
     await open97c(layoutRaw(lay), 'layout97g2-copy.dxf'); await clear97g2();
-    await drag97d(210, 110, 190, 90); await typeCmd('move'); await typeCmd('0,0'); await typeCmd('0,300');
+    await rectangleMm([210, 110], [190, 90]); await typeCmd('move'); await typeCmd('0,0'); await typeCmd('0,300');
     const lines = async () => lineEnds97c(objectDoc(layoutFromRaw(await savedDoc())).raw);
     const moved = await lines(); assert.ok(moved.map(String).includes('100,400,200,400'), 'the line is 300 mm up');
     await typeCmd('str'); assert.equal(await prompt(), base97g2); await typeCmd('D'); await typeCmd('10,5');

@@ -112,10 +112,11 @@ export function polygonRegion(points, crossing) {
       return hits;
     });
   };
-  const box = ([x0, y0, x1, y1]) => {
-    const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-    const hit = (p, i) => segment(p, corners[(i + 1) % 4]);
-    return crossing ? corners.some(hit) || points.some(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1) : corners.every(hit);
+  const outline = (corners, contains) => {
+    const hit = (p, i) => segment(p, corners[(i + 1) % corners.length]);
+    return crossing ? corners.some(hit) || points.some(contains) : corners.every(hit);
   };
-  return { bounds, point, segment, curve, box };
+  const box = ([x0, y0, x1, y1]) => outline([[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+    ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+  return { bounds, point, segment, curve, box, outline };
 }

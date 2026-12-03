@@ -143,9 +143,9 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Zoom Window**: Fills the view with a box dragged on the canvas. Where: `DECISIONS.md`, More zooms (TODO 74).
 
-**Window selection**: Finishing to the right of the start selects only objects lying fully inside the area. On Drawings with the Select tool, the lasso and click-click rectangle have a blue fill and solid blue outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391a. Avoid: Box select, Marquee, Zoom Window (a different thing).
+**Window selection**: Finishing to the right of the start selects only objects lying fully inside the area. On Drawings, Layouts and Compare with the Select tool, the lasso and click-click rectangle have a blue fill and solid blue outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391. Avoid: Box select, Marquee, Zoom Window (a different thing).
 
-**Crossing selection**: Finishing to the left of the start selects objects the area touches or encloses. On Drawings with the Select tool, the lasso and click-click rectangle have a green fill and dashed green outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391a. Avoid: Box select, Marquee.
+**Crossing selection**: Finishing to the left of the start selects objects the area touches or encloses. On Drawings, Layouts and Compare with the Select tool, the lasso and click-click rectangle have a green fill and dashed green outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391. Avoid: Box select, Marquee.
 
 **Lasso**: A closed selection area traced by holding the left mouse button and dragging from empty canvas. Releasing the button closes the outline and selects objects.
 

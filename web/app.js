@@ -22,7 +22,7 @@ import * as Ed from './edit.js';
 import { follow as followGroups, remap as remapGroups, splice as spliceGroups, swap as swapGroups, copy as copyGroups, group as groupDrawing, ungroup as ungroupDrawing, groupOf, selectionOf, wholeGroup as wholeDrawingGroup } from './groups.js';
 import * as AD from './autodim.js';
 import { cyclePick } from './selection-cycle.js';
-import { selectionGesture } from './selection-area.js';
+import { polygonRegion, selectionGesture } from './selection-area.js';
 import { SNAP_NAME, SNAP_MENU, snapTypes, lineSnaps, preferSnap } from './snap.js';
 import { pushView, popView } from './viewhist.js';
 import { restoreView } from './doc-view.js';
@@ -1392,7 +1392,7 @@ function showDoc() {
   showStartScreen(!!curDoc().parked);
   const changed = shownDoc !== curDoc();
   if (changed) {
-    cancelDrawingArea();
+    cancelSelectionArea();
     // Callers have already changed state.doc; the global view still belongs to shownDoc.
     if (shownDoc) shownDoc.view = { ...view, ...canvasSize() };
     shownDoc = curDoc();
@@ -2058,7 +2058,7 @@ function setDimType(type) {
 }
 
 function setTool(id) {
-  cancelDrawingArea();
+  cancelSelectionArea();
   state.arrangePoint = null; state.distributeRect = null;
   if (state.paste) cancelPaste();
   state.orthoAsk = false;
@@ -3758,30 +3758,37 @@ function lockSel(on) {
   say(on ? `${name} locked: it cannot be moved, turned, mirrored or deleted until you unlock it` : `${name} unlocked`, loosenedNote(r.g));
 }
 
-/** A layout window or crossing box picks eligible parts and their groups; Shift adds. */
-function layoutBoxSelect(r, e) {
+/** A layout window or crossing area picks eligible parts and their groups. */
+function layoutBoxSelect(r, e, area = null) {
   const lay = curLay();
   if (!lay) return;
-  if (!r.moved) {
+  if (!area && !r.moved) {
     // an empty click with the Select (or Shape: its nodes go with it) tool clears; Ctrl/Cmd keeps; Stretch / Step / Contour picks stay
     if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { selectMany([]); update(); note('Selection cleared'); } else if (state.gapSel?.gid && !selIdxs().length) { state.gapSel = null; update(); } }
     else if (selIdxs().length > 1 && !r.shift) { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); }
     return;
   }
-  const a = sheetAt(r.x, r.y), b = sheetAt(e.clientX, e.clientY), crossing = e.clientX < r.x;
+  const a = area ? sheetAt(...area.start) : sheetAt(r.x, r.y), b = sheetAt(e.clientX, e.clientY), crossing = area ? area.crossing : e.clientX < r.x;
   const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  const polygon = area?.polygon?.map(([x, y]) => sheetAt(x, y)), region = polygon && polygonRegion(polygon, crossing);
+  const hit = (p) => (!polygon || region) && PL.boxHit(lay.parts[p.partId], p, box, crossing, region);
   const eligible = partSelectable;
   const seen = new Set(), hits = [];
   placedNow.forEach((p, i) => {
     if (state.mod?.kind === 'stretch' && p.lock && PL.boxHit(lay.parts[p.partId], p, box, crossing)) state.mod.lockMessage = LOCKED;
-    if (seen.has(i) || !eligible(p) || !PL.boxHit(lay.parts[p.partId], p, box, crossing)) return;
+    if (seen.has(i) || !eligible(p) || !hit(p)) return;
     const grp = groupIdxs(i).filter((k) => eligible(placedNow[k]));
     grp.forEach((k) => seen.add(k));
     hits.push(...grp);
   });
-  if (!hits.length) { note(crossing ? 'No part touches that box' : 'No part lies fully inside that box'); return; }
-  const add = r.shift || e.shiftKey || state.mod?.kind === 'stretch' && state.mod.stage === 'pick', cur = add ? selIdxs() : [];
-  selectMany([...cur, ...hits.filter((k) => !cur.includes(k))], null, stretchSelection(curDoc().stretchSelection, add, crossing ? [] : hits, crossing ? { x0: a[0], y0: a[1], x1: b[0], y1: b[1] } : null));
+  if (!hits.length) {
+    if (area) { selectMany([]); update(); }
+    note((crossing ? 'No part touches that ' : 'No part lies fully inside that ') + (polygon ? 'lasso' : 'box'));
+    return;
+  }
+  const add = area ? area.add : r.shift || e.shiftKey || state.mod?.kind === 'stretch' && state.mod.stage === 'pick', cur = add ? selIdxs() : [];
+  const stretchBox = crossing ? (polygon ? { polygon } : { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }) : null;
+  selectMany([...cur, ...hits.filter((k) => !cur.includes(k))], null, stretchSelection(curDoc().stretchSelection, add, crossing ? [] : hits, stretchBox));
   update();
   const n = selIdxs().length;
   note(`${n} part${n === 1 ? '' : 's'} selected` + (n > 1 ? ' (the numbers show the order they were picked)' : ''));
@@ -5837,7 +5844,7 @@ function commandBlocked(cmd) {
 /** A command of the table started by its name (typed in the bar, a history line, Space on the drawing). */
 function runCommand(cmd) {
   if (!cmd || commandBlocked(cmd)) return;
-  cancelDrawingArea();
+  cancelSelectionArea();
   const n = cmd.name;
   if (DIM_OF[n]) { if (cmpDoc() && !cmpEdit()) return; if (dimTarget()) setDimType(DIM_OF[n]); else note('Dimensions work on a drawing tab or a layout: open one first'); }
   else if (DO[n]) DO[n]();
@@ -6239,7 +6246,7 @@ function applyHidden() {
 const canvasSize = () => { const r = ui.canvas.getBoundingClientRect(); return { w: Math.max(r.width, 1), h: Math.max(r.height, 1) }; };
 
 function applyView(gesture = false) {
-  if (selectionArea.open) cancelDrawingArea();       // the first corner is in screen pixels: a zoom or pan would move it in the drawing (391a)
+  if (selectionArea.open) cancelSelectionArea();       // the first corner is in screen pixels: a zoom or pan would move it in the drawing (391a)
   const { w, h: ch } = canvasSize();
   const step = G.rulerTicks(0, 0, view.scale, 16).major * view.scale;
   ui.gridDisplay.style.backgroundSize = `${step}px ${step}px`;
@@ -6804,8 +6811,11 @@ function attachCanvasEvents() {
     const rl = e.target.closest && e.target.closest('.ruler'), gh0 = e.target.closest && e.target.closest('[data-guide]');
     if (e.button === 0 && rl && !rl.classList.contains('corner')) { guideDown(e, rl.dataset.axis === 'top' ? 'y' : 'x', null); if (gdrag) { capture(c, e); } return; }
     if (e.button === 0 && gh0 && guideTarget() && (curLay() || state.tool === 'select') && !state.setlen && state.tool !== 'pan' && state.tool !== 'measure' && !guideTarget().s.guidesLock) { guideDown(e, gh0.dataset.axis, Number(gh0.dataset.guide)); if (gdrag) { capture(c, e); } return; }
-    if (e.button === 0 && e.pointerType === 'mouse' && selectionArea.open && drawingAreaDoc()) { startArea(e); return; }
-    if (e.button === 0 && cmpDoc() && cmpSelected(cmpDoc().cmp)?.visible === false && !['pan', 'measure'].includes(state.tool)) { cmpEdit(); return; }
+    if (e.button === 0 && e.pointerType === 'mouse' && selectionArea.open && selectionAreaDoc()) { startArea(e); return; }
+    if (e.button === 0 && cmpDoc() && cmpSelected(cmpDoc().cmp)?.visible === false && !['pan', 'measure'].includes(state.tool)) {
+      if (state.tool !== 'select' || activeCmd()) cmpEdit();
+      return;
+    }
     if (e.button === 0 && state.tool === 'select' && cmpDown(e)) return;
     if (e.button === 1 || (e.button === 0 && state.tool === 'pan')) {
       e.preventDefault();
@@ -6848,13 +6858,15 @@ function attachCanvasEvents() {
           const sel = new Set(d.sel);
           drag.move = state.entityDrag = { d, sel, raw: d.raw.entities, from: dragGrabPoint(d, drag.p, sel), copy: e.ctrlKey || e.metaKey };
         }
-        if (e.pointerType === 'mouse' && !!drawingAreaDoc(d) && !drag.dim && !drag.move && Ed.hitEntity(edIndex(d), ...drag.p, pickTol(d)) < 0) {
+        if (e.pointerType === 'mouse' && selectionAreaDoc() === d && !drag.dim && !drag.move && Ed.hitEntity(edIndex(d), ...drag.p, pickTol(d)) < 0) {
           drag = null; startArea(e); return;
         }
         capture(c, e);
       }
       if (curLay() && (state.tool === 'select' || state.tool === 'shape' || state.tool === 'step' || state.tool === 'contour' || (layModLive() && state.mod.stage === 'pick'))) {
+        const area = e.pointerType === 'mouse' && selectionAreaDoc();
         if (placedDown(e)) { if (state.tool === 'shape' && pdrag?.kind === 'move') pdrag = null; capture(c, e); }       // TODO 139a: the Shape tool picks objects, it does not move them
+        else if (area) startArea(e);
         else if (!gh) { lrub = { x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, moved: false }; capture(c, e); }
       } else if (layModLive()) { lmod = { x: e.clientX, y: e.clientY, shift: e.shiftKey, moved: false }; lengthenDown(mdoc(curDoc()), lmod); capture(c, e); }
     }
@@ -6879,9 +6891,9 @@ function attachCanvasEvents() {
     if (state.drawingRotate?.drag) drawingRotateMove(e);
     if (lrub) { if (!lrub.moved && Math.hypot(e.clientX - lrub.x, e.clientY - lrub.y) > 4) lrub.moved = true; if (lrub.moved) showRubber(lrub, e); }
     const d = pointTarget();
-    if (e.pointerType === 'mouse' && (selectionArea.open || areaPointer === e.pointerId) && drawingAreaDoc(d)) {
+    if (e.pointerType === 'mouse' && (selectionArea.open || areaPointer === e.pointerId) && selectionAreaDoc()) {
       const area = selectionArea.move(e);
-      if (area) showDrawingArea(area);
+      if (area) showSelectionArea(area);
     }
     if (state.penDrag) penDragMove(e);
     if (drawLive() && !state.penDrag?.moved) drawHoverAt(state.drawDoc, e.clientX, e.clientY, e.shiftKey, e.ctrlKey);
@@ -6901,7 +6913,7 @@ function attachCanvasEvents() {
     else if (drag?.moved && drag.move) {
       if (state.entityDrag === drag.move) moveSelectionTo(drag.move, e);
     }
-    else if (drag && drag.moved && !picking) showRubber(drag, e);
+    else if (drag && drag.moved && !picking) showRubber(drag, e, e.pointerType === 'mouse' && !!selectionAreaDoc());
     const act = state.setlen || (state.tool === 'measure' ? state.meas : null);
     if (d && act && act.pts.length < 2) { act.hover = pickPoint(d, toDrawing(d, e.clientX, e.clientY), act.pts, e.shiftKey, true); paintOverlay(); }
     if (d && state.dim && dimTarget()) dimHover(d, toDrawing(d, e.clientX, e.clientY), e.shiftKey);
@@ -6931,11 +6943,12 @@ function attachCanvasEvents() {
   c.addEventListener('pointerup', (e) => {
     if (e.button === 0 && areaPointer === e.pointerId) {
       areaPointer = null; areaUp = true;
-      const d = drawingAreaDoc(), area = d && selectionArea.up(e);
-      if (!d) cancelDrawingArea();
-      else if (selectionArea.open) showDrawingArea(selectionArea.move(e));
+      const d = selectionAreaDoc(), area = d && selectionArea.up(e);
+      if (!d) cancelSelectionArea();
+      else if (selectionArea.open) showSelectionArea(selectionArea.move(e));
       else ui.selectionArea.hidden = true;
-      if (area) {
+      if (area && d.lay) layoutBoxSelect(null, e, area);
+      else if (area) {
         const drawingPoint = ([x, y]) => toDrawing(d, x, y);
         boxSelect(d, drawingPoint(area.start), drawingPoint(area.end), area.add, area.crossing, { polygon: area.polygon?.map(drawingPoint) });
       }
@@ -6999,11 +7012,11 @@ function attachCanvasEvents() {
     state.entityDrag = null;
   });
   c.addEventListener('pointerup', (e) => { if (e.button === 0 && snapOneTaken) { snapOneTaken = false; snapOneEnd(); } });       // after the tool took its point (390)
-  c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
-  c.addEventListener('mousedown', (e) => { if (curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
+  c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (!areaUp && gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
+  c.addEventListener('mousedown', (e) => { if (areaPointer === null && curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
   c.addEventListener('dblclick', (e) => { if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e)) textDblClick(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
   c.addEventListener('mousedown', (e) => { if (e.button === 0 && state.tool === 'text' && !e.target.closest('.texted, .zoombox, .contourpanel')) e.preventDefault(); });      // the click places a text: it must not take the focus from the box it opens
-  c.addEventListener('pointercancel', () => { cancelDrawingArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
+  c.addEventListener('pointercancel', () => { cancelSelectionArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
   c.addEventListener('auxclick', (e) => e.preventDefault());
   c.addEventListener('contextmenu', (e) => {                       // right-click an outline on a drawing tab: Extract part… and the other things to do with it
     e.preventDefault();
@@ -7046,7 +7059,7 @@ function attachCanvasEvents() {
 // ---- keeping the panels in step with the layout ----
 /** TODO 390: the status line, plus the one-shot snap override while one waits. */
 function renderCommand() {
-  if (selectionArea.open && !drawingAreaDoc()) cancelDrawingArea();
+  if (selectionArea.open && !selectionAreaDoc()) cancelSelectionArea();
   renderCommandBase();
   const o = snapOne();
   if (o) ui.hist.textContent += '   ' + (state.snapMiss ? `No ${SNAP_NAME[o]} snap here` : o === 'none' ? 'Next point: no snap' : 'Next point snaps to: ' + SNAP_NAME[o]);
@@ -8328,25 +8341,26 @@ function boxSelect(d, a, b, add, crossing, area = null) {
   if (held && moveLocked(d, held.members, 'pick')) return;
   note(inside.length + (inside.length === 1 ? ' entity' : ' entities') + (crossing ? ' touching the ' : ' inside the ') + (polygon ? 'lasso' : 'box'));
 }
-function drawingAreaDoc(d = editable()) {
-  return d && !cmpDoc() && state.tool === 'select' && !state.dimHot && !activeCmd() ? d : null;
+function selectionAreaDoc() {
+  return state.tool === 'select' && !state.dimHot && !activeCmd() ? curLay() ? curDoc() : editable() : null;
 }
-function showDrawingArea({ start, end, polygon, crossing }) {
+function showSelectionArea({ start, end, polygon, crossing }) {
   const { left, top } = ui.canvas.getBoundingClientRect();
   const points = polygon || [start, [end[0], start[1]], end, [start[0], end[1]]];
   ui.selectionPath.setAttribute('d', 'M' + points.map(([x, y]) => (x - left) + ' ' + (y - top)).join('L') + 'Z');
   ui.selectionArea.classList.toggle('crossing', crossing);
   ui.selectionArea.hidden = false;
 }
-function cancelDrawingArea() {
+function cancelSelectionArea() {
   if (!selectionArea.cancel()) return false;
   ui.selectionArea.hidden = true;
   return true;
 }
-function showRubber(drag, e) {
+function showRubber(drag, e, selection = false) {
   const r = ui.canvas.getBoundingClientRect(), x0 = Math.min(drag.x, e.clientX) - r.left, y0 = Math.min(drag.y, e.clientY) - r.top;
   const st = ui.rubber.style;
   ui.rubber.classList.toggle('crossing', !drag.zoom && e.clientX < drag.x);
+  ui.rubber.classList.toggle('selection-rubber', selection);
   st.left = x0 + 'px'; st.top = y0 + 'px'; st.width = Math.abs(e.clientX - drag.x) + 'px'; st.height = Math.abs(e.clientY - drag.y) + 'px';
   ui.rubber.hidden = false;
 }
@@ -13299,7 +13313,7 @@ function editKey(e) {
     if (state.attdispAsk) { e.preventDefault(); state.attdispAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.orthoAsk) { e.preventDefault(); state.orthoAsk = false; ui.cmdUI.escape(); renderCommand(); return; }
     if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && e.target !== ui.jumboSwitch && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
-    if (cancelDrawingArea()) { e.preventDefault(); return; }
+    if (cancelSelectionArea()) { e.preventDefault(); return; }
     if (ui.preflight && !ui.preflight.hidden && !activeCmd() && !ui.cmdUI.isOpen()) { closePreflight(); e.preventDefault(); return; }
     const wasOn = !!activeCmd(), shut = ui.cmdUI.escape();                 // Esc shuts the bar (and the history); a command that is on is cancelled too
     if (shut === 'drawer' || (shut === 'bar' && !wasOn)) return;
@@ -14821,7 +14835,7 @@ async function cmpCalc(c) {
 /** The Compare button also recalculates after an alignment or tolerance change. */
 async function cmpRun(d) { const done = cmpCalc(d.cmp); update(); await done; }
 /** A move or setting change marks the last result out of date, without calculating; a run still going is dropped. */
-function cmpMoved(d, refit = false) { const c = d.cmp; c.run = null; c.items = CMP.lineUpItems(c.items, c.mode); if (c.res) c.stale = true; update(refit && view.fitted); }
+function cmpMoved(d, refit = false) { cancelSelectionArea(); const c = d.cmp; c.run = null; c.items = CMP.lineUpItems(c.items, c.mode); if (c.res) c.stale = true; update(refit && view.fitted); }
 
 function cmpAdd(d, source, offset = null) {
   try {
@@ -15147,10 +15161,14 @@ function cmpSnap(sd, o, p) {
 function cmpDown(e) {
   const d = cmpDoc(), c = d && d.cmp, item = c && cmpSelected(c), ref = c && CMP.reference(c.items);
   if (!c || !item?.visible || !item.box) return false;
+  const p0 = sheetAt(e.clientX, e.clientY), m0 = [...item.offset], mode0 = c.mode;
+  if (e.pointerType === 'mouse' && !activeCmd()) {
+    const x = p0[0] - m0[0], y = p0[1] - m0[1], [x0, y0, x1, y1] = item.box, pad = 1 / view.scale;
+    if (x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad) return false;
+  }
   const source = editable(), p = source && toDrawing(source, e.clientX, e.clientY);
   if (source && (e.target.closest('[data-rot], [data-pivot]') || gripOn(source) && gripAt(source, e.clientX, e.clientY) || dimGrab(source, p)?.text)) return false;       // a press on the selected dimension's text moves it in its drawing (TODO 345a); on its line the snapshot moves, as before
   const target = ref === item ? c.items.find((x) => x !== item && x.checked && x.visible) : ref?.visible ? ref : null;
-  const p0 = sheetAt(e.clientX, e.clientY), m0 = [...item.offset], mode0 = c.mode;
   let grab, g;                        // looked up at the first move, so a click builds no snap index (150 000 entities: 350 ms, TODO 327)
   c.moving = true;
   let moved = false, manual = false, free = false, last = null;       // free: Alt was pressed in this drag, so this drop snaps to no object (guides stay)
