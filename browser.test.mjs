@@ -40090,6 +40090,20 @@ try {
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
 
+  await step('TODO 97g2: Drawings crossing lasso preselection stretches only the points inside the lasso (391a)', async () => {
+    await open97c(doc97g2(), 'stretch97g2-lasso.dxf'); const before = (await savedDoc()).entities;
+    const path = [[215, 90], [215, 240], [190, 240], [190, 95], [185, 95]];       // ends left of its start: crossing; holds the line's right end and two polyline vertices
+    const p0 = await at(...path[0]); await page.mouse.move(p0.x, p0.y); await page.mouse.down();
+    for (const q of path.slice(1)) { const p = await at(...q); await page.mouse.move(p.x, p.y, { steps: 4 }); }
+    await page.mouse.up(); await frames();
+    await typeCmd('STR'); await said(/^Specify base point or \[Displacement\] <Displacement>:$/); await typeCmd('10,5'); await key97c('Enter');
+    const raw = await savedDoc();
+    assert.deepEqual(lineEnds97c(raw), [[100, 100, 210, 105], [100, 300, 200, 300]], 'only the end inside the lasso moves');
+    assert.deepEqual(vertices97g2(raw), [[100, 180], [210, 185], [210, 235], [100, 230]]);
+    await key97c('Control+z'); assert.deepEqual((await savedDoc()).entities, before, 'one Undo');
+    await closeTabs(/./); assert.deepEqual(errors, []);
+  });
+
   await step('TODO 97g2: Layouts crossing line and polyline, preselection, circle, placed insertion, locks, Enter rule, one Undo and source edit', async () => {
     const input = doc97g2(), lay = newLayout('Stretch layout');
     input.entities.forEach((e, i) => { lay.parts['o' + i] = objectPart('o' + i, 'Object ' + i, e, input.layers); });

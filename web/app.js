@@ -8321,7 +8321,7 @@ function boxSelect(d, a, b, add, crossing, area = null) {
   if (area && !inside.length) add = false;
   const next = new Set(add ? d.sel : []);
   for (const e of inside) next.add(e);
-  const stretchBox = crossing && !polygon ? { x0: a[0], y0: a[1], x1: b[0], y1: b[1] } : null;
+  const stretchBox = crossing ? (polygon ? { polygon } : { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }) : null;
   setSel(d, next, stretchSelection(d.stretchSelection, add, stretchBox ? [] : inside, stretchBox));
   if (state.mod?.kind === 'stretch' && moveLocked(d, hit)) { state.mod.lockMessage = state.msg; return; }
   const held = d.raw.groups?.find((g) => g.selectable !== false && g.members.some((i) => !free(i)) && (crossing ? g.members.some((i) => got.has(i)) : g.members.every((i) => got.has(i))));       // a group with a member on a locked layer is not picked, as on a click

@@ -765,6 +765,7 @@
   "TODO 140b: Pen click-drag makes a Symmetrical curve node, Shift locks the handle angle, closing drag on node 1, one Undo; Drawings, Layouts, Compare": 12,
   "TODO 97g2: Drawings crossing line and two polyline vertices, multiple boxes, groups, preview, Esc, Undo and source edit": 7.93,
   "TODO 97g2: Drawings crossing preselection, ordinary window, Enter second point, displacement default and locked layer skipped": 7.25,
+  "TODO 97g2: Drawings crossing lasso preselection stretches only the points inside the lasso (391a)": 3,
   "TODO 97g2: Layouts crossing line and polyline, preselection, circle, placed insertion, locks, Enter rule, one Undo and source edit": 12.4,
   "TODO 97g2: Layouts a moved selection drops its crossing box and a box that changes nothing says Nothing to stretch": 6.94,
   "TODO 97g2: Compare crossing line and polyline, circle, displacement, locked layer, Undo and source edit": 7.58,
