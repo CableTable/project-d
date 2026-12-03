@@ -43422,7 +43422,8 @@ try {
       const tab = (name) => p.locator('.tabs .dtab').filter({ has: p.locator('.tname', { hasText: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) });
       const rows = () => q('ctx-menu').getByRole('menuitem').allTextContents();
       const item = (n) => q('ctx-menu').getByRole('menuitem', { name: n });
-      const bar = async () => { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click(); await q('cmd-input').waitFor({ state: 'visible' }); };
+      // the bar's focusout handler closes it one tick after focus leaves (a closed dialog gives focus back): settle, then open it if that closed it
+      const bar = async () => { for (let i = 0; i < 2; i++) { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click(); await q('cmd-input').waitFor({ state: 'visible' }); await p.evaluate(() => new Promise((r) => setTimeout(r, 50))); } };
       const command = async (text) => { await bar(); await q('cmd-input').fill(text); await q('cmd-input').press('Enter'); };
       const menu = async () => { await bar(); await q('cmd-input').click({ button: 'right' }); await q('ctx-menu').waitFor(); };
       const ROWS = ['Recent commands›', 'Copy history', 'Options…', 'CutCtrl+X', 'CopyCtrl+C', 'PasteCtrl+V', 'Select allCtrl+A'];
