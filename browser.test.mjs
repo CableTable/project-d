@@ -32563,7 +32563,7 @@ try {
     // a loose line plus the leader (it would stay put in a mode): refused the same way, nothing moves
     await page.keyboard.press('Escape'); await typeCmd('line'); await typeCmd('50,260'); await typeCmd('300,260'); await typeCmd(''); await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
     const w0 = await at(20, 140), w1 = await at(330, 280);
-    await page.mouse.move(w0.x, w0.y); await page.mouse.down(); await page.mouse.move(w1.x, w1.y, { steps: 5 }); await page.mouse.up(); await frames();
+    await page.mouse.click(w0.x, w0.y); await page.mouse.click(w1.x, w1.y); await frames();     // TODO 391a: a click-click window (a drag is a lasso)
     await said(/^2 parts selected/);
     await hotGrip(await gripId('b')); await press(' ');
     await said(/^Specify stretch point or/);
