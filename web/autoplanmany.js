@@ -354,13 +354,10 @@ export function autoPlanMany(input, { stop, progress, allTried, now = Date.now, 
     return rows();
   }
   let ran = 0;
-  search: for (const [p, pass] of passes.entries()) {
-    // Leave time for the near pass when the requested clearances use up their share.
-    const deadline = near && p === 0 ? start + cap / 2 : end;
+  search: for (const pass of passes) {
     for (const [i, size] of sizes.entries()) {
       if (hard()) break search;
-      if (deadline < end && now() >= deadline) break;
-      store(pass, i, plan(pass.job, size, { ...ctx, end: deadline }).next().value);
+      store(pass, i, plan(pass.job, size, ctx).next().value);
       post(++ran);
     }
   }

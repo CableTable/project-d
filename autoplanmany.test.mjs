@@ -38,6 +38,12 @@ test('TODO 405: allTried is false when Fill hits the combination cap without tim
   assert.equal(allTried, true);
 });
 
+test('TODO 405: a tolerance leaves the legal pass the whole cap', () => {
+  const input = { jumboL: 100, jumboW: 60, printL: { min: 15 }, printW: { min: 15 }, gap: 1, grip: 1, rotations: [0, 90], mode: 'fill', parts: [box('a', 8, 8)] };
+  const legal = (tolerance) => { let t = 0; return run({ ...input, tolerance }, { now: () => (t += 1), budget: 50, cap: 3000 }).filter((r) => !r.near).map((r) => `${r.w}x${r.h}`); };
+  assert.deepEqual(legal(0.1), legal(0));
+});
+
 test('TODO 405: No time limit runs the legal and near passes in each round', () => {
   const parts = [box('a', 90.07, 70), box('b', 80, 70)];
   const input = { jumboL: 41, jumboW: 10, printL: { min: 20.5 }, printW: { min: 10 }, gap: 5, grip: 15,
