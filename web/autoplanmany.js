@@ -94,21 +94,37 @@ function packCombos(parts, area, gap, { rotations, angles, fixed, clearGap }, cu
 }
 
 /** One order: place each piece at the turn with the lowest top, keeping earlier pieces fixed. */
-function packGreedy(parts, smallest, maxSets, job, cut) {
+function packGreedy(parts, indices, maxSets, job, cut) {
   const setsMode = maxSets != null;
-  const batch = parts.flatMap((p) => Array(setsMode ? p.perSet ?? 1 : 1).fill(item(p, 1)));
-  const fixed = [...(job.fixed || [])], placements = [];
-  let sets = 0;
-  for (let i = 0; i < MAX_PIECES && (!setsMode || sets < maxSets) && !cut(); i++) {
-    const next = setsMode ? batch[i % batch.length] : batch[i] || smallest;
-    const step = packSteps({ ...job, fixed, rotations: GREEDY_TURNS, items: [next], lowestTop: true, cut }).next();
-    const pl = step.value?.placements[0];
-    if (!pl || cut()) break;
-    placements.push(pl);
-    fixed.push(polyAt(next.poly, pl.rot, pl.x, pl.y));
-    if (setsMode && placements.length % batch.length === 0) sets++;
+  const counts = parts.map((p) => setsMode ? p.perSet ?? 1 : 1);
+  const batch = counts.reduce((sum, n) => sum + n, 0);
+  const copies = setsMode ? Math.min(maxSets, Math.floor(MAX_PIECES / batch)) : 1;
+  if (!copies || batch > MAX_PIECES) return { placements: [], sets: 0 };
+  const extra = setsMode ? 0 : MAX_PIECES - batch;
+  const starts = [];
+  let total = 0;
+  // packSteps numbers the pieces largest first. Read them in shuffled batches, then fill with the smallest.
+  const items = parts.map((p, i) => {
+    starts.push(total);
+    const count = counts[i] * copies + (i === parts.length - 1 ? extra : 0);
+    total += count;
+    return item(p, count);
+  });
+  const order = [];
+  for (let set = 0; set < copies; set++) {
+    for (const i of indices) {
+      for (let n = 0; n < counts[i]; n++) order.push(starts[i] + set * counts[i] + n);
+    }
   }
-  return { placements: setsMode ? placements.slice(0, sets * batch.length) : placements.length >= batch.length ? placements : [], sets };
+  for (let i = total - extra; i < total; i++) order.push(i);
+  let placements = [], placed = 0;
+  for (const step of packSteps({ ...job, items, order, rotations: GREEDY_TURNS, lowestTop: true, cut })) {
+    if (cut() || step.placements.length < step.done) break;
+    placements = step.placements;
+    placed = step.done;
+  }
+  const sets = setsMode ? Math.floor(placed / batch) : 0;
+  return { placements: placements.slice(0, setsMode ? sets * batch : placed >= batch ? placed : 0), sets };
 }
 
 // Fill: most parts, least wastage. Sets: most sets, least wastage. Below 0: a first.
@@ -152,7 +168,7 @@ function plan(input, size, { now, budget, end }) {
   if (free) {
     // Greedy orders take at most the random tries' half. Random angles use the remaining time.
     const greedyUntil = Math.min(until, now() + budget / 2), greedyCut = () => now() >= greedyUntil;
-    const seen = new Set(), rnd = mulberry32(1), smallest = item(largest.at(-1), 1), variants = lru();
+    const seen = new Set(), rnd = mulberry32(1), variants = lru();
     const maxSets = mode === 'sets' ? input.maxSets || Infinity : null;
     for (let seed = 0; seed < MAX_TRIES && !greedyCut(); seed++) {
       const indices = largest.map((_, i) => i);
@@ -163,7 +179,7 @@ function plan(input, size, { now, budget, end }) {
       const key = indices.join(',');
       if (seen.has(key)) continue;
       seen.add(key);
-      const r = packGreedy(indices.map((i) => largest[i]), smallest, maxSets, { area, gap, fixed, clearGap, variants }, greedyCut);
+      const r = packGreedy(largest, indices, maxSets, { area, gap, fixed, clearGap, variants }, greedyCut);
       keep(row(r.placements, r.sets));
     }
     const cut = () => now() >= until;

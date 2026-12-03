@@ -9,10 +9,12 @@ import { edgeDistance, polyAt, polyBox } from './web/nest.js';
 test('TODO 396: Best fit packs the four Ronin parts on the 54.5 cm roll below 45 cm', (t) => {
   const parts = Object.entries(outlines).map(([id, data]) => ({ id, poly: decodeOutline(data) }));
   const grip = 15, gap = 5;
+  // Give the 90° and greedy passes 8,000 clock reads, ending the Run before random angles.
+  let ticks = 0;
   const rows = autoPlanMany({
     parts, mode: 'sets', maxSets: 1, rotations: 'free', rollW: 54.5, gap, grip,
     printL: { min: 30, max: 98 }, printW: { min: 30, max: 54.5 },
-  });
+  }, { now: () => ticks++ / 4, cap: 2000 });
   const row = rows.find((r) => r.w === 54.5);
   assert.ok(row && row.h < 45, 'expected a 54.5 cm row below 45.0 cm, got ' + (row?.h ?? 'no row'));
   assert.deepEqual([row.sets, row.counts], [1, [1, 1, 1, 1]]);
