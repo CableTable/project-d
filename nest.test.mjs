@@ -6,7 +6,7 @@ import { placedMat, placedBox } from './web/apply.js';
 import { newDoc, addEntities, lwpoly, rect as dxfRect, line, circle as dxfCircle, text as dxfText } from './web/dxf-write.js';
 import * as LD from './web/layoutdoc.js';
 import { outlineOf, hull } from './web/nestshape.js';
-import { pack, packSteps, summary, polyAt, polyArea, polyBox, clear, edgeDistance, overlaps, ROTATIONS, freeTry, mulberry32, lru, CACHE_MAX, betterTry, freeRun, buildMask, cellFor } from './web/nest.js';
+import { pack, packSteps, summary, polyAt, polyArea, polyBox, clear, edgeDistance, overlaps, ROTATIONS, freeTry, mulberry32, lru, CACHE_MAX, betterTry, freeRun, buildMask, cellFor, compact } from './web/nest.js';
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; };
@@ -331,6 +331,51 @@ function oldBuildMask(poly, gap, C) {
   if (!runs.length) for (const [x, y] of poly) runs.push(Math.floor(y / C), Math.floor(x / C), Math.floor(x / C));   // narrower than a cell: its vertices' cells
   return Int32Array.from(runs);
 }
+
+const MIX_SHA = '973597980b64bae212d746016c93844b6dfe0a4c';      // from the placements of 1b14803 (before drops and beam)
+const MIX = { area: { x: 10, y: 20, w: 300, h: 200 }, gap: 5, rotations: 'all', items: [{ id: 'c', count: 3, poly: circle(30) }, { id: 'L', count: 4, poly: L }, { id: 'r', count: 3, poly: rect(50, 20) }] };
+t('TODO 403: without drops and beam the placements are those of before', () => {
+  const res = pack(MIX), res2 = pack({ ...MIX, drops: 0, beam: 0 });
+  assert.deepEqual(res2.placements, res.placements);
+  assert.equal(createHash('sha1').update(JSON.stringify(res.placements)).digest('hex'), MIX_SHA, 'the placements of 3 circles, 4 Ls and 3 bars');
+});
+
+t('TODO 403: drops and beam place every piece clear of the others, inside the area', () => {
+  for (const extra of [{ drops: 4 }, { beam: 3 }, { drops: 4, beam: 4 }]) {
+    const res = pack({ ...MIX, ...extra });
+    assert.equal(res.placed, 10, JSON.stringify(extra));
+    check(res, MIX.items, MIX.area, 5);
+  }
+  const g = packSteps({ ...MIX, drops: 4, beam: 2 }), seen = [];
+  for (let r = g.next(); !r.done; r = g.next()) seen.push([r.value.done, r.value.placements.length, r.value.total]);
+  assert.deepEqual(seen.map((s) => s[0]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'one step a piece');
+  assert.deepEqual(seen.map((s) => s[1]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+t('TODO 403: a drop piece lands in the pocket a bottom-left scan also finds, and a piece too big is left over', () => {
+  const items = [{ id: 'a', count: 1, poly: rect(50, 30) }, { id: 'big', count: 1, poly: rect(500, 30) }];
+  const res = pack({ area: { x: 0, y: 0, w: 200, h: 100 }, gap: 5, rotations: 'none', drops: 4, beam: 2, items });
+  assert.deepEqual(res.placements, [{ partId: 'a', i: 0, rot: 0, x: 0, y: 0 }]);
+  assert.deepEqual(res.left, { big: 1 });
+});
+
+t('TODO 403: compact slides pieces down, never closer than the gap or over the area edge, and ends', () => {
+  const items = [{ id: 'a', count: 1, poly: rect(50, 30) }, { id: 'b', count: 1, poly: L }], area = { x: 10, y: 20, w: 200, h: 150 }, fixed = [rect(40, 20).map(([x, y]) => [x + 160, y + 40])];
+  const job = { area, gap: 5, items, fixed };
+  // a at the area's floor but 3.2 mm up, b on a's right, 7.5 mm up and 1.1 mm too far: both have slack
+  const start = [{ partId: 'a', i: 0, rot: 0, x: 10, y: 23.2 }, { partId: 'b', i: 0, rot: 0, x: 66.1, y: 27.5 }];
+  const out = compact(start, job);
+  assert.equal(out.length, 2);
+  assert.ok(Math.abs(out[0].y - 20) < 1e-6, 'a ends on the floor: ' + out[0].y);
+  assert.ok(out[1].y < start[1].y - 1, 'b dropped: ' + out[1].y);
+  check({ placements: out }, items, area, 5, fixed);
+  const same = compact(out, job);                           // nothing left to move
+  assert.deepEqual(same.map((p) => [p.x, p.y]), out.map((p) => [p.x, p.y]));
+  assert.equal(start[0].y, 23.2, 'the input is not changed');
+  // a thin clear gap is kept the same way
+  const wide = compact([start[0], { ...start[1], x: 80 }], { ...job, clearGap: 8 });
+  check({ placements: wide }, items, area, 8, fixed);
+});
 
 // Load after linking the named buildMask import so base-check can diagnose a missing export.
 const { roninParts } = await import('./autoplan396.test.mjs');

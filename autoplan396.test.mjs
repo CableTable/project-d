@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 import { autoPlanMany } from './web/autoplanmany.js';
-import { edgeDistance, polyAt, polyBox } from './web/nest.js';
+import { edgeDistance, polyAt, polyBox, polyArea, thinOutline, pack } from './web/nest.js';
 
 // nest.test.mjs imports the outlines without registering these tests a second time.
 const test = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url ? registerTest : () => {};
@@ -50,6 +50,29 @@ test('TODO 396: Angle step 90 gives the same rows as a6a6050', () => {
       placements: [{ partId: 'bar', x: 5, y: 5, rot: 0 }, { partId: 'curve', x: 110, y: 5, rot: 0 }],
     },
   ]);
+});
+
+test('TODO 403: drops 4 and beam 8 pack the four Ronin parts at the c4 angles to a 36.0 cm roll', (t) => {
+  const parts = roninParts(), grip = 15, gap = 5, THIN = 0.05, angleOf = { 'Ronin 4': 358, 'Ronin RH': 195, 'Ronin LH': 0, 'Ronin 3': 100 };
+  const job = {
+    area: { x: grip, y: grip, w: 545 - 2 * grip, h: 600 - 2 * grip }, gap, clearGap: gap + 2 * THIN + 0.000003, rotations: 'all', drops: 4, beam: 8,
+    angles: [...parts].sort((a, b) => polyArea(b.poly) - polyArea(a.poly)).map((p) => angleOf[p.id]),     // the packer's largest-first numbering
+    items: parts.map((p) => ({ id: p.id, count: 1, poly: thinOutline(p.poly, THIN), outline: p.poly })),
+  };
+  const full = (placements) => placements.map((p) => polyAt(parts.find((q) => q.id === p.partId).poly, p.rot, p.x, p.y));
+  const top = (polys) => Math.max(...polys.map((q) => polyBox(q)[3])) - grip;
+  const legal = (polys) => {
+    for (const [i, poly] of polys.entries()) {
+      const [x0, y0, x1] = polyBox(poly);
+      assert.ok(x0 >= grip - 1e-6 && y0 >= grip - 1e-6 && x1 <= 545 - grip + 1e-6, `part ${i} within 15 mm of an edge`);
+      for (const other of polys.slice(i + 1)) assert.ok(edgeDistance(poly, other) >= gap - 1e-6, `parts ${i} closer than 5 mm`);
+    }
+  };
+  const t0 = Date.now(), res = pack(job), ms = Date.now() - t0, polys = full(res.placements);
+  assert.equal(res.placed, 4);
+  assert.ok(top(polys) <= 329.95, 'top above the grip line ' + top(polys));
+  legal(polys);
+  t.diagnostic(`drops 4 + beam 8: top ${top(polys).toFixed(2)} mm above the grip line in ${ms} ms`);
 });
 
 export function roninParts() {

@@ -9,7 +9,7 @@
 // is not used by other parts). The packer is deterministic: the same job always gives the same result.
 //
 // A try (optional, freeTry(seed, total)): job.angles (a degree per piece, that piece is tried at it alone) and job.order (the pieces' order), both by the piece's
-// place in the largest-first list; without them the run is as before.
+// place in the largest-first list; without them the run is as before. Also optional (TODO 403): job.drops (mm) and job.beam (B), see beamSteps; compact() after a pack.
 // A job:   { area: { x, y, w, h } (mm, y up: where parts may go), gap (mm), rotations: 'none' | 'flip' | 'all' | 'free' (free: as 'all'; nestrun.js adds the random tries), or a list of degrees,
 //            items: [{ id, count, poly: [[x, y], …] }]  poly: the part's outline in mm, its own lower-left corner is 0,0, y up,
 //            fixed: [poly in sheet mm, …]  (parts already on the sheet: kept clear of, never moved), cell (mm, optional) }
@@ -376,6 +376,7 @@ export function* packSteps(job) {
     variants.set(key, v);
     return v;
   };
+  if (job.drops > 0 || job.beam > 0) return yield* beamSteps();
   let done = 0;
   for (const pc of pieces) {
     const it = pc.it;
@@ -421,6 +422,104 @@ export function* packSteps(job) {
     yield { done, total, placements };
   }
   return { placements, placed: placements.length, total, left, usedArea, areaTotal, usedPct: areaTotal > 0 ? (usedArea / areaTotal) * 100 : 0, cell: C };
+
+  /**
+   * job.drops (mm) and/or job.beam (B): a piece's candidates at each turn are the lowest free spot of every drops-th column (dropped from above into
+   * contact; without drops: the bottom-left spot alone), each checked on the real outline like the scan above. A beam keeps the B best partial
+   * sheets (most pieces, then lowest top) after each piece; at the end the winning sheet's placements are yielded piece by piece.
+   */
+  function* beamSteps() {
+    const drop = job.drops > 0, step = drop ? Math.max(1, Math.round(job.drops / C)) : 1, B = Math.max(1, Math.floor(job.beam) || 1);
+    const free = (st, runs, ox, oy) => { for (let k = 0; k < runs.length; k += 3) if (st.grid.any(oy + runs[k], ox + runs[k + 1], ox + runs[k + 2])) return false; return true; };
+    const candidates = (pc, st) => {
+      const out = [];
+      if (pc.a > 0) for (const deg of pc.deg != null ? [pc.deg] : rots) {
+        const v = variant(pc.it, deg);
+        if (v.w > area.w + EPS || v.h > area.h + EPS) continue;
+        if (st.polys.length && !v.mask) v.mask = buildMask(v.pts, gap, C);
+        const maxX = Math.floor((area.w - v.w) / C + 1e-9), maxY = Math.floor((area.h - v.h) / C + 1e-9), runs = v.mask || [], mine = [], cols = [];
+        for (let x = 0; x < maxX; x += step) cols.push(x);
+        cols.push(maxX);
+        for (const ox of cols) {
+          if (timeUp?.()) return null;
+          for (let oy = 0, last = drop || !mine.length ? maxY : mine[0].oy - 1; oy <= last; oy++) {     // no drops: only a lower spot than the one found beats it
+            if (!free(st, runs, ox, oy)) continue;
+            const abs = v.pts.map(([x, y]) => [x + area.x + ox * C, y + area.y + oy * C]);
+            if (!st.polys.every((q) => clear(abs, q, clearGap))) continue;
+            const c = { ox, oy, abs, box: polyBox(abs), v };
+            if (drop) mine.push(c); else mine[0] = c;
+            break;
+          }
+        }
+        out.push(...mine);
+      }
+      return out;
+    };
+    const base = { grid, polys: placedPolys.map((q) => q.poly), log: [], n: 0, top: 0, sum: 0 };
+    let states = [base];
+    for (const pc of pieces) {
+      const next = [];
+      for (const st of states) {
+        const cs = candidates(pc, st);
+        if (!cs) return;
+        if (!cs.length) next.push({ st, c: null, n: st.n, top: st.top, sum: st.sum });
+        for (const c of cs) next.push({ st, c, n: st.n + 1, top: Math.max(st.top, c.box[3]), sum: st.sum + c.box[3] });
+      }
+      next.sort((a, b) => b.n - a.n || a.top - b.top || a.sum - b.sum);
+      states = next.slice(0, B).map(({ st, c, n, top, sum }) => {
+        const g = new Grid(gw, gh);
+        g.bits.set(st.grid.bits);
+        if (!c) return { grid: g, polys: st.polys, log: [...st.log, null], n, top, sum };
+        for (let k = 0, r = insideRuns(c.abs, area.x, area.y, C, gh); k < r.length; k += 3) g.set(r[k], r[k + 1], r[k + 2]);
+        const X = area.x + c.ox * C, Y = area.y + c.oy * C;
+        return { grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum };
+      });
+    }
+    for (const [k, pc] of pieces.entries()) {
+      const pl = states[0].log[k];
+      if (pl) { placements.push(pl); usedArea += pc.a; } else left[pc.it.id] = (left[pc.it.id] || 0) + 1;
+      yield { done: k + 1, total, placements };
+    }
+    return { placements, placed: placements.length, total, left, usedArea, areaTotal, usedPct: areaTotal > 0 ? (usedArea / areaTotal) * 100 : 0, cell: C };
+  }
+}
+
+/**
+ * Compaction of a finished layout: each piece slides down, then sideways when that lets it drop further, in 0.01 mm steps while it stays
+ * clear (job.clearGap ?? job.gap) of every other piece and of `fixed`, and inside job.area (the usable area, margins already off). Stops when
+ * no move holds (at most `maxMoves` steps a slide, 8 rounds). job.items gives each part's poly (and outline). Returns new placements.
+ */
+export function compact(placements, job, maxMoves = 500) {
+  const gap = Math.max(0, +job.gap || 0), clearGap = job.clearGap ?? gap, { area } = job, S = 0.01;
+  const part = new Map(job.items.map((it) => [it.id, it])), fixed = (job.fixed || []).filter((f) => f && f.length >= 3);
+  const P = placements.map((p) => ({ ...p })), at = (p, x, y) => polyAt(part.get(p.partId).poly, p.rot, x, y), polys = P.map((p) => at(p, p.x, p.y));
+  const fit = (i, x, y) => {                             // the piece's outline at x, y when that holds, else null
+    const p = P[i], it = part.get(p.partId), a = at(p, x, y), [x0, y0, x1, y1] = polyBox(it.outline ? polyAt(it.outline, p.rot, x, y) : a);
+    if (x0 < area.x - EPS || y0 < area.y - EPS || x1 > area.x + area.w + EPS || y1 > area.y + area.h + EPS) return null;
+    return fixed.every((f) => clear(a, f, clearGap)) && polys.every((q, j) => j === i || clear(a, q, clearGap)) ? a : null;
+  };
+  const slide = (i, dx, dy) => {
+    let n = 0;
+    for (; n < maxMoves; n++) {
+      const x = P[i].x + dx * S, y = P[i].y + dy * S, a = fit(i, x, y);
+      if (!a) break;
+      P[i].x = x; P[i].y = y; polys[i] = a;
+    }
+    return n;
+  };
+  for (let round = 0, moved = true; moved && round < 8; round++) {
+    moved = false;
+    for (const i of [...P.keys()].sort((a, b) => P[a].y - P[b].y)) {
+      if (slide(i, 0, -1)) moved = true;
+      for (const dx of [-1, 1]) {
+        const { x, y } = P[i];
+        slide(i, dx, 0);
+        if (slide(i, 0, -1)) moved = true;
+        else { P[i].x = x; P[i].y = y; polys[i] = at(P[i], x, y); }
+      }
+    }
+  }
+  return P;
 }
 
 /** The whole job at once: packSteps run to the end. */
