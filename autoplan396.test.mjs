@@ -1,13 +1,17 @@
 // The four block-local outlines from runs64/dump-395x/Dump/Layout 2.dxf, with arcs sampled every 4°.
 // Keep the fixture here so tools/base-check.mjs can replay this test file by itself.
-import { test } from 'node:test';
+import { test as registerTest } from 'node:test';
 import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 import { autoPlanMany } from './web/autoplanmany.js';
 import { edgeDistance, polyAt, polyBox } from './web/nest.js';
 
+// nest.test.mjs imports the outlines without registering these tests a second time.
+const test = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url ? registerTest : () => {};
+
 test('TODO 396: Best fit packs the four Ronin parts on the 54.5 cm roll below 45 cm', (t) => {
-  const parts = Object.entries(outlines).map(([id, data]) => ({ id, poly: decodeOutline(data) }));
+  const parts = roninParts();
   const grip = 15, gap = 5;
   // Give the 90° and greedy passes 8,000 clock reads, ending the Run before random angles.
   let ticks = 0;
@@ -47,6 +51,10 @@ test('TODO 396: Angle step 90 gives the same rows as a6a6050', () => {
     },
   ]);
 });
+
+export function roninParts() {
+  return Object.entries(outlines).map(([id, data]) => ({ id, poly: decodeOutline(data) }));
+}
 
 // Brotli-compressed changes in successive x/y steps, in units of 0.00001 mm.
 function decodeOutline(data) {

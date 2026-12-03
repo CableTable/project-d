@@ -231,25 +231,94 @@ function insideRuns(poly, ax, ay, C, gh) {
   return out;
 }
 
-/** The mask of an outline (its lower-left corner at 0,0 after turning): the cells whose centre is inside it or within `gap` (+ a little) of it. */
-function buildMask(poly, gap, C) {
-  const R = gap > 0 ? gap + 0.45 * C : 0, pad = Math.ceil(R / C), [, , bx1, by1] = polyBox(poly);
-  const nx = Math.ceil(bx1 / C) + 2 * pad + 1, ny = Math.ceil(by1 / C) + 2 * pad + 1, runs = [];
-  const segs = poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
-  for (let mj = 0; mj < ny; mj++) {
-    const row = mj - pad, y = (row + 0.5) * C;
-    const near = R > 0 ? segs.filter(([a, b]) => Math.min(a[1], b[1]) - R <= y && Math.max(a[1], b[1]) + R >= y) : [];
-    let c0 = -1;
-    for (let mi = 0; mi <= nx; mi++) {
-      const col = mi - pad, x = (col + 0.5) * C;
-      let hit = false;
-      if (mi < nx) {
-        hit = inside(poly, x, y);
-        if (!hit && R > 0) for (const [a, b] of near) if (segDist(x, y, a, b) <= R) { hit = true; break; }
+/** The x interval where a row meets the segment widened by radius R. */
+function capsule(a, b, y, R) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [x, py] of [a, b]) {
+    const reach2 = R * R - (y - py) ** 2;
+    if (reach2 < 0) continue;
+    const reach = Math.sqrt(reach2);
+    lo = Math.min(lo, x - reach);
+    hi = Math.max(hi, x + reach);
+  }
+
+  const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy;
+  if (len2 > 0) {
+    let left = -Infinity, right = Infinity;
+    const clip = (slope, offset, min, max) => {
+      if (slope === 0) {
+        if (offset < min || offset > max) { left = Infinity; right = -Infinity; }
+        return;
       }
-      if (hit && c0 < 0) c0 = col;
-      else if (!hit && c0 >= 0) { runs.push(row, c0, col - 1); c0 = -1; }
+      const x0 = (min - offset) / slope, x1 = (max - offset) / slope;
+      left = Math.max(left, Math.min(x0, x1));
+      right = Math.min(right, Math.max(x0, x1));
+    };
+    // Keep the projection on the segment and the perpendicular distance within R.
+    const rise = y - a[1], reach = R * Math.sqrt(len2);
+    clip(dx / len2, rise * dy / len2, 0, 1);
+    clip(dy, -rise * dx, -reach, reach);
+    if (left <= right) {
+      lo = Math.min(lo, a[0] + left);
+      hi = Math.max(hi, a[0] + right);
     }
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/** First cell whose centre is at or to the right of a crossing, using the same rounding as the old mask. */
+function crossingCol(x, C) {
+  const col = Math.ceil(x / C - 0.5);
+  if ((col + 0.5) * C < x) return col + 1;
+  if ((col - 0.5) * C >= x) return col - 1;
+  return col;
+}
+
+/** The mask of an outline (its lower-left corner at 0,0 after turning): the cells whose centre is inside it or within `gap` (+ a little) of it. */
+export function buildMask(poly, gap, C) {
+  const R = gap > 0 ? gap + 0.45 * C : 0, pad = Math.ceil(R / C), [, , bx1, by1] = polyBox(poly);
+  const lastCol = Math.ceil(bx1 / C) + pad, lastRow = Math.ceil(by1 / C) + pad, runs = [];
+  const edges = poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
+  const roundoff = 8 * Number.EPSILON * (Math.max(bx1, by1) + R);
+  for (let row = -pad; row <= lastRow; row++) {
+    const y = (row + 0.5) * C, xs = [], spans = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y)) xs.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    }
+    xs.sort((a, b) => a - b);
+    // The old inside test includes a centre on the left crossing and excludes one on the right.
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const first = crossingCol(xs[i], C), last = crossingCol(xs[i + 1], C) - 1;
+      if (first <= last) spans.push([first, last]);
+    }
+    if (R > 0) {
+      for (const [a, b] of edges) {
+        if (Math.min(a[1], b[1]) - R > y || Math.max(a[1], b[1]) + R < y) continue;
+        // Widen the candidate interval slightly so rounding at a tangency cannot drop a cell.
+        const span = capsule(a, b, y, R + roundoff);
+        if (!span) continue;
+        let first = Math.ceil((span[0] - roundoff) / C - 0.5), last = Math.floor((span[1] + roundoff) / C - 0.5);
+        // Check the end cells with the same distance and radius as the old mask.
+        while (first <= last && segDist((first + 0.5) * C, y, a, b) > R) first++;
+        while (first <= last && segDist((last + 0.5) * C, y, a, b) > R) last--;
+        if (first <= last) spans.push([first, last]);
+      }
+    }
+
+    spans.sort((a, b) => a[0] - b[0]);
+    let start = 0, end = -2;
+    for (const [lo, hi] of spans) {
+      // The old run-start sentinel dropped columns left of zero. TODO 401 restores them.
+      const first = Math.max(0, lo), last = Math.min(lastCol, hi);
+      if (first > last) continue;
+      if (first > end + 1) {
+        if (start <= end) runs.push(row, start, end);
+        start = first;
+      }
+      end = Math.max(end, last);
+    }
+    if (start <= end) runs.push(row, start, end);
   }
   if (!runs.length) for (const [x, y] of poly) runs.push(Math.floor(y / C), Math.floor(x / C), Math.floor(x / C));   // narrower than a cell: its vertices' cells
   return Int32Array.from(runs);

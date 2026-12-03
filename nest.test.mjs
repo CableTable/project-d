@@ -6,7 +6,7 @@ import { placedMat, placedBox } from './web/apply.js';
 import { newDoc, addEntities, lwpoly, rect as dxfRect, line, circle as dxfCircle, text as dxfText } from './web/dxf-write.js';
 import * as LD from './web/layoutdoc.js';
 import { outlineOf, hull } from './web/nestshape.js';
-import { pack, packSteps, summary, polyAt, polyArea, polyBox, clear, edgeDistance, overlaps, ROTATIONS, freeTry, mulberry32, lru, CACHE_MAX, betterTry, freeRun } from './web/nest.js';
+import { pack, packSteps, summary, polyAt, polyArea, polyBox, clear, edgeDistance, overlaps, ROTATIONS, freeTry, mulberry32, lru, CACHE_MAX, betterTry, freeRun, buildMask, cellFor } from './web/nest.js';
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; };
@@ -292,6 +292,90 @@ t('Free angles: workers k of K try seeds k, k+K, …; seed 0 is never cut by the
   assert.ok('free' in ROTATIONS);
   assert.deepEqual(['1', '5', '60', '600', '9999', '-3', '12.7', 'abc', ''].map(limitOf), [5, 5, 60, 600, 600, 5, 12, 60, 60]);
   n++;
+}
+
+// The cell-by-cell mask from 90c2421, with its original rounding and left-gap behavior.
+function oldInside(p, x, y) {
+  let o = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [xi, yi] = p[i], [xj, yj] = p[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) o = !o;
+  }
+  return o;
+}
+function oldSegDist(px, py, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+  let t = l ? ((px - a[0]) * dx + (py - a[1]) * dy) / l : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+}
+function oldBuildMask(poly, gap, C) {
+  const R = gap > 0 ? gap + 0.45 * C : 0, pad = Math.ceil(R / C), [, , bx1, by1] = polyBox(poly);
+  const nx = Math.ceil(bx1 / C) + 2 * pad + 1, ny = Math.ceil(by1 / C) + 2 * pad + 1, runs = [];
+  const segs = poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
+  for (let mj = 0; mj < ny; mj++) {
+    const row = mj - pad, y = (row + 0.5) * C;
+    const near = R > 0 ? segs.filter(([a, b]) => Math.min(a[1], b[1]) - R <= y && Math.max(a[1], b[1]) + R >= y) : [];
+    let c0 = -1;
+    for (let mi = 0; mi <= nx; mi++) {
+      const col = mi - pad, x = (col + 0.5) * C;
+      let hit = false;
+      if (mi < nx) {
+        hit = oldInside(poly, x, y);
+        if (!hit && R > 0) for (const [a, b] of near) if (oldSegDist(x, y, a, b) <= R) { hit = true; break; }
+      }
+      if (hit && c0 < 0) c0 = col;
+      else if (!hit && c0 >= 0) { runs.push(row, c0, col - 1); c0 = -1; }
+    }
+  }
+  if (!runs.length) for (const [x, y] of poly) runs.push(Math.floor(y / C), Math.floor(x / C), Math.floor(x / C));   // narrower than a cell: its vertices' cells
+  return Int32Array.from(runs);
+}
+
+// Load after linking the named buildMask import so base-check can diagnose a missing export.
+const { roninParts } = await import('./autoplan396.test.mjs');
+t('TODO 400: scanline masks match the old masks cell for cell', () => {
+  const parts = roninParts();
+  const narrow = rect(0.4, 6);
+  parts.push(
+    { id: 'mirrored Ronin', poly: parts[0].poly.map(([x, y]) => [-x, y]) },
+    { id: 'concave', poly: L },
+    { id: 'narrow', poly: narrow },
+  );
+  const coarse = cellFor({ w: 1000, h: 1000 });
+  let compared = 0;
+  for (const { id, poly } of parts) {
+    for (const turn of [0, 15, 90, 137, 270]) {
+      const turned = polyAt(poly, turn), [x0, y0] = polyBox(turned);
+      const outline = turned.map(([x, y]) => [x - x0, y - y0]);
+      for (const gap of [5, 0]) for (const cell of [1, coarse]) {
+        const actual = buildMask(outline, gap, cell), expected = oldBuildMask(outline, gap, cell);
+        const label = `${id} at ${turn}°, gap ${gap}, cell ${cell}`;
+        assert.equal(actual.length, expected.length, `${label}: mask length`);
+        assert.deepEqual(actual, expected, `${label}: mask cells`);
+        compared++;
+      }
+    }
+  }
+  assert.deepEqual(buildMask(narrow, 0, 1), Int32Array.of(0, 0, 0, 0, 0, 0, 6, 0, 0, 6, 0, 0));
+  const tangent = [[0, 0.6], [1.25, 1.9000000000000001], [1.575, 0]];
+  const gap = 0.05 * 0.1;
+  assert.deepEqual(buildMask(tangent, gap, 0.1), oldBuildMask(tangent, gap, 0.1), 'fractional cell at a capsule tangency');
+  compared++;
+  console.log(`TODO 400: ${compared} masks match the old masks cell for cell`);
+});
+
+{
+  const source = readFileSync(new URL('./web/nest.js', import.meta.url), 'utf8');
+  const counted = source.replace('function inside(p, x, y) {', '$& insideCalls++;');
+  assert.notEqual(counted, source, 'the inside function was instrumented');
+  const code = 'export let insideCalls = 0;\n' + counted;
+  const instrumented = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  t('TODO 400: building a mask never calls inside', () => {
+    assert.deepEqual(instrumented.buildMask(L, 5, 1), oldBuildMask(L, 5, 1));
+    assert.equal(instrumented.insideCalls, 0, 'inside() calls per mask');
+    console.log(`TODO 400: buildMask made ${instrumented.insideCalls} inside() calls`);
+  });
 }
 
 console.log(`nest.test.mjs: ${n} tests passed`);
