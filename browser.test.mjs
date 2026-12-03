@@ -43,6 +43,7 @@ function contrastRatio(foreground, background, opacity = 1) {
 }
 
 // SHARD=2/4 (env or argument); ONLY=regex / positional regex ignores shards.
+// BROWSER_REPEAT=20 THROTTLE=6 replays one filtered step with CDP CPU throttling.
 // Refresh committed per-step seconds: node browser.test.mjs 5181 --update-timings
 const { port: PORT, only, shard, updateTimings, shots: shotRoot, until } = browserArgs(process.argv.slice(2), process.env);
 const selectStep = shard
@@ -174,6 +175,14 @@ try {
           localStorage.setItem('pd-test-start-initialized', '1');
         }
       });
+      if (process.env.THROTTLE) {
+        const newPage = context.newPage.bind(context);
+        context.newPage = async () => {
+          const p = await newPage();
+          await (await context.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) });
+          return p;
+        };
+      }
       return context;
     };
     return b;
@@ -190,8 +199,6 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
   page = await ctx.newPage();
   if (process.env.SLOWRAF) await page.addInitScript(() => { const r = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => r(() => setTimeout(() => f(performance.now()), 150)); });
-  // THROTTLE=6 slows the CPU 6x (CDP) to mimic a slow CI runner and expose timing-dependent steps
-  if (process.env.THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) });
   // WIDEFONT=0.6 matches CI Linux font widths (S48 294b/c took 4 rounds); an init script, so it survives reloads and new pages
   if (process.env.WIDEFONT) await ctx.addInitScript((px) => document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = `* { letter-spacing: ${px}px !important; }`; document.head.append(s); }), process.env.WIDEFONT);
   // POLAR and OTRACK start off here: the older steps pick free points at any angle; the tracking steps switch them on
@@ -36212,7 +36219,11 @@ try {
       await p.route('**/app.js', (route) => route.fulfill({ contentType: 'text/javascript', body: readFileSync('web/app.js', 'utf8') + '\nwindow.t317Paint = () => paintOverlay();' }));
       const frame = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const paints = async () => Number(await drawing.getAttribute('data-paints'));
-      const gripAt = () => p.getByTestId('grip').first().evaluate((g) => { const b = g.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      // Compare can replace the grip SVG between Playwright locating a grip and measuring it.
+      const gripAt = async () => (await p.waitForFunction(() => {
+        const b = document.querySelector('[data-testid=grip]')?.getBoundingClientRect();
+        return b?.width > 0 && b.height > 0 && { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      })).jsonValue();
       await p.goto(URL_ + '?autosave=86400000'); await p.getByTestId('count').waitFor({ state: 'attached' });
       const buffer = Buffer.from(writeDxf(bigDoc(20000)));
       for (const name of ['t317-a.dxf', 't317-b.dxf']) {
@@ -36251,21 +36262,21 @@ try {
                 return over2;
               });
               assert.ok(diff <= 8, `${label}: the mid-drag picture equals a full paint (max channel difference 2, ${diff} pixels over; the dragged item leaves its run, which moves later run ends by one item: a few overlap pixels, TODO 359d)`);
-              await p.mouse.up(); await frame();
             } else {
               const path = `${shotDir}/t317-${kind}-${theme}.png`;
               await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000, 'required screenshot exists');
-              const during = await paints();
-              await p.mouse.up();
-              if (kind === 'drawing') {       // TODO 359d: the release repaints only the box of the moved entities on the kept base
-                await p.waitForFunction(() => document.querySelector('[data-testid=drawing]').dataset.dirty === '1');
-                assert.equal(await paints() - during, 0, `${label}: the release gives no full paint, only the changed box`);
-              } else {
-                const released = await (await p.waitForFunction((n) => { const v = +document.querySelector('[data-testid=drawing]').dataset.paints; return v > n && v; }, during)).jsonValue();       // waits for the release paint: a read after two frames was red 1 in 4 (359b review)
-                assert.equal(released - during, 1, `${label}: the release gives one full paint`);
-              }
-              assert.notDeepEqual(await gripAt(), at, `${label}: the grip drag moved the grip`);
             }
+            const during = await paints();
+            await p.mouse.up();
+            if (kind === 'compare') {
+              const released = await (await p.waitForFunction((n) => { const v = +document.querySelector('[data-testid=drawing]').dataset.paints; return v > n && v; }, during)).jsonValue();
+              assert.equal(released - during, 1, `${label}: the release gives one full paint`);
+            } else if (again) await frame();
+            else {       // TODO 359d: the release repaints only the box of the moved entities on the kept base
+              await p.waitForFunction(() => document.querySelector('[data-testid=drawing]').dataset.dirty === '1');
+              assert.equal(await paints() - during, 0, `${label}: the release gives no full paint, only the changed box`);
+            }
+            if (kind === 'compare' || !again) assert.notDeepEqual(await gripAt(), at, `${label}: the grip drag moved the grip`);
           }
           console.log(`T317 / T320: ${label}, grip moves 0 full paints, release 1, mid-drag picture equals a full paint`);
         }
@@ -43720,7 +43731,13 @@ try {
   });
 
   const picked =pickSteps(steps, only, selectStep, until);
-  for (const entry of picked) await runStep(page, entry, shotDir);
+  const repeat = Number(process.env.BROWSER_REPEAT ?? 1);
+  assert.ok(Number.isSafeInteger(repeat) && repeat > 0 && (repeat === 1 || (only && picked.length === 1)), 'BROWSER_REPEAT requires a positive count and a filter selecting one step');
+  for (let i = 0; i < repeat; i++) {
+    if (repeat > 1) console.log(`Browser repeat ${i + 1}/${repeat} (CPU throttle ${process.env.THROTTLE ?? 1}x)`);
+    for (const entry of picked) await runStep(page, entry, shotDir);
+  }
+  if (repeat > 1) console.log(`Browser repeat: ${failed}/${repeat} failed`);
 } catch (e) {
   if (until !== undefined && e.message.startsWith('--until')) {
     console.error(e.message);
