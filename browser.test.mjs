@@ -13174,9 +13174,11 @@ try {
       await t('ap-run').click();
       await rows.first().waitFor();
       assert.deepEqual(await page.evaluate(() => window.apWorkers), { started: 2, stopped: 0 });
-      const found = await rows.allTextContents();
       await t('ap-stop').click();
       await becomes(() => t('ap-status').textContent(), 'Stopped');
+      const found = await rows.allTextContents();
+      assert.ok(found.length > 0, 'Stop keeps the rows');
+      await page.waitForTimeout(300);
       assert.deepEqual(await rows.allTextContents(), found);
       assert.deepEqual(await page.evaluate(() => window.apWorkers), { started: 2, stopped: 2 });
     } finally {

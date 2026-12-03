@@ -172,6 +172,7 @@
   "TODO 373a: one Auto plan dialog with a parts list: Fill / Sets, Turns, print size range; several parts search too; a row for another part makes it the grid part": 2,
   "TODO 373b: Auto plan with three parts searches the print sizes: rows live, Stop keeps them, Fill and Sets; one part with no jumbo says so": 7,
   "TODO 398: Auto plan No time limit: the tick runs rounds with a moving bar, Stop and Esc keep the rows, the tick is remembered on reopen, a changed jumbo makes the rows stale": 24,
+  "TODO 402: Auto plan runs two workers, Stop keeps the rows and terminates both workers": 1.06,
   "TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it": 7.4,
   "TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges": 2.43,
   "TODO 379: Auto plan parts search hides rows and keeps ticks": 3,
