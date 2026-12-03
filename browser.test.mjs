@@ -43422,10 +43422,12 @@ try {
       const tab = (name) => p.locator('.tabs .dtab').filter({ has: p.locator('.tname', { hasText: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) });
       const rows = () => q('ctx-menu').getByRole('menuitem').allTextContents();
       const item = (n) => q('ctx-menu').getByRole('menuitem', { name: n });
-      // the bar's focusout handler closes it one tick after focus leaves (a closed dialog gives focus back): settle, then open it if that closed it
-      const bar = async () => { for (let i = 0; i < 2; i++) { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click(); await q('cmd-input').waitFor({ state: 'visible' }); await p.evaluate(() => new Promise((r) => setTimeout(r, 50))); } };
-      const command = async (text) => { await bar(); await q('cmd-input').fill(text); await q('cmd-input').press('Enter'); };
-      const menu = async () => { await bar(); await q('cmd-input').click({ button: 'right' }); await q('ctx-menu').waitFor(); };
+      // the bar's focusout handler closes it one tick after focus leaves (a closed dialog gives focus back): retry open + fill until the text holds
+      const fill = (text) => becomes(async () => {
+        try { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click({ timeout: 1000 }); await q('cmd-input').fill(text, { timeout: 1000 }); return await q('cmd-input').inputValue({ timeout: 1000 }); } catch { return null; }
+      }, text, 'the bar holds ' + text);
+      const command = async (text) => { await fill(text); await q('cmd-input').press('Enter'); };
+      const menu = async () => { await becomes(async () => { try { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click({ timeout: 1000 }); await q('cmd-input').click({ button: 'right', timeout: 1000 }); await q('ctx-menu').waitFor({ timeout: 1000 }); return true; } catch { return false; } }, true, 'the menu opens'); };
       const ROWS = ['Recent commands›', 'Copy history', 'Options…', 'CutCtrl+X', 'CopyCtrl+C', 'PasteCtrl+V', 'Select allCtrl+A'];
       const shots = async (name) => {
         await p.screenshot({ path: `${shotDir}/todo392b-${name}-light.png` });
@@ -43475,7 +43477,7 @@ try {
         await p.getByRole('dialog', { name: 'Options' }).waitFor(); await p.keyboard.press('Escape'); await p.getByRole('dialog', { name: 'Options' }).waitFor({ state: 'detached' });
       }
       // the text-box rows below the separator still run
-      await bar(); await q('cmd-input').fill('abc');
+      await fill('abc');
       await menu(); await item(/^Select all/).click();
       assert.equal(await q('cmd-input').evaluate((el) => el.selectionStart === 0 && el.selectionEnd === 3), true, 'Select all');
       await p.keyboard.press('Escape');
