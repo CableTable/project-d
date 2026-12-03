@@ -125,6 +125,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Drawing tab**: A tab for editing a drawing and preparing parts before putting them on a layout. Where: `DECISIONS.md`, Layout page.
 
+**Draw Order**: The back-to-front painting order of drawing objects or placed parts. Bring to Front and Send to Back move the selection as a set. Where: `DECISIONS.md`, Canvas Clipboard, Zoom, Group and Draw Order (TODO 392a).
+
 **Duplicate**: Makes copies of a placed part along a chosen direction, with distance measured edge to edge. Where: `DECISIONS.md`, Duplicate and Duplicate both ways.
 
 **Edge grip**: A handle at the middle of a selected rectangle's side. Dragging it moves that side along its normal, keeping a rectangle; Shift keeps proportions about the opposite side's midpoint. Where: `DECISIONS.md`, Rectangle edge grips. Avoid: Gripper.

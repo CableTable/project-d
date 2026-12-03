@@ -855,6 +855,7 @@
   "TODO 388b: canvas right-click, no tool: the Default menu with nothing selected (greyed what cannot run), the Edit menu on a selection with D's own items kept, Shift+right-click the same; a layout lists its own items on top; Esc in a dialog's text menu keeps the dialog and its text": 12,
   "TODO 388c: the hot-grip menu in AutoCAD's order with greyed items, Shift+right-click in a tool lists the snaps in AutoCAD's order, with no tool it is the Default menu; the same on a layout": 12,
   "TODO 388d: the number box step menu and the Snap types popover wear the right-click menu look; a swatch right-click shows no browser menu": 6,
+  "TODO 392a: canvas menus across Drawings, Layouts and Compare, with one Undo per edit and Draw Order saved": 21,
   "TODO 392b: tab right-click menu (New layout, Duplicate, Rename…, Delete, PDF / Print…) on a Drawing, a Layout and a Compare tab; greyed rows on an empty tab and a PDF page tab": 4,
   "TODO 392b: command-line right-click menu: Recent commands, Copy history, Options…, then Cut / Copy / Paste / Select all, on a Drawing, a Layout and a Compare tab": 4,
   "TODO 111c: pasted picture": 6

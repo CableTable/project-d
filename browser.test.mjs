@@ -38956,6 +38956,7 @@ try {
     await waitTab(page, 'reopened97b.dxf');
     await click(150, 160); await waitSel('Group of 2');
     const p = await at(150, 160); await page.mouse.click(p.x, p.y, { button: 'right' });
+    await t('ctx-menu').getByRole('menuitem', { name: 'Group', exact: true }).click();
     assert.equal(await page.getByRole('menuitem', { name: 'Group', exact: true }).isDisabled(), true);
     await page.getByRole('menuitem', { name: 'Ungroup', exact: true }).click(); await waitSel('2 selected');
     await typeCmd('group'); await waitSel('Group of 2');
@@ -42974,7 +42975,7 @@ try {
       await t('ctx-menu').waitFor();
     };
     const rows = async () => (await menuRows()).map(([n, off]) => (/^Repeat /.test(n) ? ['Repeat ' + n.slice(7), off] : [n, off]));
-    const REST = [['Paste', false], ['Undo', true], ['Redo', true], ['Pan', false], ['Zoom extents', false], ['Select all', false], ['Quick select…', false], ['Options…', false]];
+    const REST = [['Undo', true], ['Redo', true], ['Clipboard', false], ['Pan', false], ['Zoom', false], ['Select all', false], ['Quick select…', false], ['Options…', false]];
     await typeCmd('ze');
     await rc(60, 25);
     assert.deepEqual(await rows(), [['Repeat FIT', false], ...REST], 'nothing selected: the Default menu; Undo and Redo greyed on a fresh drawing');
@@ -42983,8 +42984,8 @@ try {
     await waitSel('3 selected');
     await rc(60, 25);
     assert.deepEqual(await rows(), [['Extract part…', false], ['Keep only this', false], ['Select connected', false], ['Duplicate', false], ['Close', false], ['Measure from here', false], ['Repeat SELECTALL', false],
-      ['Cut', false], ['Copy', false], ['Paste', false], ['Delete', false], ['Move', false], ['Copy selection', false], ['Scale', false], ['Rotate', false], ['Mirror', false],
-      ['Group', false], ['Ungroup', true], ['Select similar…', false], ['Deselect all', false], ['Properties', false]], 'a selection: D\'s items on top, then AutoCAD\'s Edit order');
+      ['Clipboard', false], ['Delete', false], ['Move', false], ['Copy selection', false], ['Scale', false], ['Rotate', false], ['Mirror', false],
+      ['Group', false], ['Draw Order', false], ['Select all', false], ['Select similar…', false], ['Deselect all', false], ['Properties', false]], 'a selection: D\'s items on top, then AutoCAD\'s Edit order');
     await shotBoth('rc388b-edit', async () => { if (!(await t('ctx-menu').count())) await rc(60, 25); }, async () => { await page.keyboard.press('Escape'); });
     await rc(60, 25); await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
     await waitSel('0 selected');
@@ -43005,11 +43006,10 @@ try {
     await rc(20, 20);
     const lay = await rows();
     assert.deepEqual(lay.slice(0, 5), [['Duplicate', false], ['Mirror X', false], ['Lock', false], ['Unlock', true], ['Measure from here', false]], 'the layout menu items are a group on top');
-    assert.deepEqual(lay.slice(6).map(([n]) => n), ['Cut', 'Copy', 'Paste', 'Delete', 'Move', 'Copy selection', 'Scale', 'Rotate', 'Mirror', 'Group', 'Ungroup', 'Select similar…', 'Deselect all', 'Properties']);
-    assert.equal(lay[6][1], true, 'Cut is greyed on a layout');
+    assert.deepEqual(lay.slice(6).map(([n]) => n), ['Clipboard', 'Delete', 'Move', 'Copy selection', 'Scale', 'Rotate', 'Mirror', 'Group', 'Draw Order', 'Select all', 'Select similar…', 'Deselect all', 'Properties']);
     await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
     await rc(20, 20);
-    assert.deepEqual((await rows()).map(([n]) => n.replace(/^Repeat .*/, 'Repeat')), ['Repeat', 'Paste', 'Undo', 'Redo', 'Pan', 'Zoom extents', 'Select all', 'Quick select…', 'Options…'], 'a layout with nothing selected: the Default menu');
+    assert.deepEqual((await rows()).map(([n]) => n.replace(/^Repeat .*/, 'Repeat')), ['Repeat', 'Undo', 'Redo', 'Clipboard', 'Pan', 'Zoom', 'Select all', 'Quick select…', 'Options…'], 'a layout with nothing selected: the Default menu');
     await page.keyboard.press('Escape');
     // Esc in a text box menu inside a dialog closes only the menu
     await openGrips(writeDxf(raw), 'rc388b.dxf');
@@ -43121,6 +43121,195 @@ try {
     assert.equal(cancelled, true, 'the browser menu is cancelled on a swatch');
     assert.equal(await t('ctx-menu').count(), 0, 'no menu of ours on a swatch');
     await closeTabs(/./);
+  });
+
+  await step('TODO 392a: canvas menus across Drawings, Layouts and Compare, with one Undo per edit and Draw Order saved', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+    page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    try {
+      page.on('pageerror', (err) => errors.push(String(err)));
+      page.on('dialog', (dlg) => dlg.accept());
+      await page.goto(URL_ + '?autosave=86400000');
+      await t('count').waitFor({ state: 'attached' });
+      await page.evaluate(() => navigator.clipboard.writeText(''));
+      const shape = (x, y, aci) => dxfPoly([[x, y], [x + 200, y], [x + 200, y + 200], [x, y + 200]], { closed: true, aci, fill: 'aci:' + aci });
+      const red = shape(100, 100, 1), blue = shape(200, 200, 5), raw = addEntities(newDoc(4), [red, blue]);
+      const part = makePart('red', 'Red part', addEntities(newDoc(4), [red]));
+      const loose = objectPart('blue', 'Blue object', blue, {}, raw.header, {});
+      const layout = newLayout('Order');
+      layout.parts = { red: part, blue: loose };
+      layout.placed = [objectPlacement(part), objectPlacement(loose)];
+      const open = async (name, data) => {
+        await t('picker').setInputFiles({ name, mimeType: 'application/dxf', buffer: Buffer.from(data, 'latin1') });
+        await waitTab(page, name);
+        await page.locator('[data-tool=select]').click();
+        await frames();
+      };
+      const row = (name) => t('ctx-menu').getByRole('menuitem', { name, exact: true });
+      const escape = () => page.keyboard.press('Escape');
+      const undo = () => page.keyboard.press('Control+z');
+      const rc = async (x = 160, y = 160) => {
+        const p = await at(x, y);
+        await page.mouse.click(p.x, p.y, { button: 'right' });
+        await t('ctx-menu').waitFor();
+      };
+      const choose = async (menu, action, x, y) => { await rc(x, y); await row(menu).click(); if (action) await row(action).click(); };
+      const disabled = async (label, reason) => {
+        await becomes(() => row(label).isDisabled(), true, label);
+        assert.match(await row(label).getAttribute('title'), reason, label);
+      };
+      const colour = async () => {
+        await frames();
+        return t('drawing').evaluate((c, pt) => {
+          const b = c.getBoundingClientRect();
+          const [r, , blue] = c.getContext('2d').getImageData(Math.floor((pt.x - b.x) * c.width / b.width), Math.floor((pt.y - b.y) * c.height / b.height), 1, 1).data;
+          return r > blue ? 'red' : blue > r ? 'blue' : 'neither';
+        }, await at(250, 250));
+      };
+      const file = () => downloaded(() => page.keyboard.press('Control+s'));
+      const saved = async () => readDxf((await file()).text);
+      const clear = async () => { await escape(); await escape(); };
+      const expectIdle = async (x, y, expectedRepeat = /^Repeat(?: |$)/) => {
+        await rc(x, y);
+        const rows = await menuRows();
+        assert.match(rows[0][0], expectedRepeat);
+        assert.deepEqual(rows.slice(1).map(([name]) => name), ['Undo', 'Redo', 'Clipboard', 'Pan', 'Zoom', 'Select all', 'Quick select…', 'Options…']);
+      };
+      const zoom = async (x, y) => {
+        const scale = async () => (await sheetPx()).sc;
+        await choose('Zoom', 'Window', x, y);
+        await said(/Drag a box with the left button to zoom/i);
+        await escape();
+        const before = await scale();
+        const canvas = await page.locator('.canvas').boundingBox();
+        await choose('Zoom', 'Window', x, y);
+        await page.mouse.move(canvas.x + canvas.width * .3, canvas.y + canvas.height * .3);
+        await page.mouse.down();
+        await page.mouse.move(canvas.x + canvas.width * .7, canvas.y + canvas.height * .7, { steps: 4 });
+        await page.mouse.up();
+        await becomes(async () => (await scale()) > before, true, 'Zoom Window zooms to the box');
+        // The original point can be outside the visible canvas after Zoom Window.
+        const p = await at(x, y);
+        const openZoom = async () => {
+          const atBlank = p.x > canvas.x + 25 && p.x < canvas.x + canvas.width && p.y > canvas.y + 25 && p.y < canvas.y + canvas.height;
+          if (atBlank) await rc(x, y);
+          else await page.mouse.click(canvas.x + 28, canvas.y + 28, { button: 'right' });
+          await row('Zoom').click();
+        };
+        await openZoom(); await row('Previous').click();
+        await becomes(async () => Math.abs((await scale()) - before) < .01, true, 'Zoom Previous restores the view');
+        await choose('Zoom', 'Extents', x, y);
+        await choose('Zoom', 'Previous', x, y);
+        await rc(x, y); await row('Repeat FIT').click();
+        await rc(x, y); await row('Pan').click();
+        assert.equal(await page.locator('[data-tool=pan]').evaluate((el) => el.classList.contains('on') || el.getAttribute('aria-pressed') === 'true'), true);
+        await page.locator('[data-tool=select]').click();
+      };
+      const edit = async (kind, blank, sourceName) => {
+        const pick = kind === 'Layout' ? [150, 160] : [100, 160];
+        const selected = (group) => kind === 'Layout'
+          ? becomes(() => t('pp-name').textContent(), group ? 'Group of 2' : '2 parts', 'layout selection')
+          : waitSel(group ? 'Group of 2' : '2 selected');
+        const count = async () => {
+          if (sourceName) await page.locator('.dtab', { hasText: sourceName }).click();
+          const doc = await saved();
+          if (sourceName) await page.locator('.dtab', { hasText: 'Compare' }).click();
+          return kind === 'Layout' ? layoutFromRaw(doc).placed.length : doc.entities.length;
+        };
+        await rc(...blank); await row('Select all').click();
+        await choose('Group', null, ...blank);
+        await disabled('Ungroup', /Select a group/); await row('Group').click();
+        await selected(true);
+        await choose('Group', null, ...blank);
+        await disabled('Group', /already one group/); await row('Ungroup').click();
+        await selected(false);
+        await undo();
+        await clear(); await rc(...pick); await selected(true); await escape();
+        await undo(); await clear();
+        await choose('Clipboard', 'Copy', ...pick);
+        await said(/Copied 1/);
+        await clear();
+        await choose('Clipboard', 'Paste', ...blank);
+        assert.match(await said(/follows the cursor/), /Paste/);
+        await escape(); assert.equal(await count(), 2, kind + ' Escape cancels Paste');
+        await choose('Clipboard', 'Paste', ...blank);
+        await said(/follows the cursor/);
+        await click(...blank);
+        await said(/at the cursor/);
+        assert.equal(await count(), 3, kind + ' Paste at the cursor');
+        await undo(); await clear();
+        assert.equal(await count(), 2, kind + ' one Undo of Paste at the cursor');
+        await choose('Clipboard', 'Paste to original place', ...blank);
+        await said(/at the same coordinates/);
+        assert.equal(await count(), 3, kind + ' Paste to original place');
+        await clear(); await rc(...blank); await row('Undo').click();
+        assert.equal(await count(), 2, kind + ' one Undo of Paste');
+        await rc(...blank); await row('Redo').click();
+        assert.equal(await count(), 3, kind + ' Redo of Paste');
+        await undo(); await clear();
+        await choose('Clipboard', 'Cut', ...pick);
+        assert.equal(await count(), 1, kind + ' Cut');
+        await undo(); assert.equal(await count(), 2, kind + ' one Undo of Cut');
+        await clear();
+      };
+      for (const [kind, data] of [['Drawing', writeDxf(raw)], ['Layout', writeDxf(layoutRaw(layout))]]) {
+        await closeTabs(/./);
+        const name = 'order-' + kind + '.dxf', blank = kind === 'Layout' ? [50, 500] : [170, 330];
+        const pick = kind === 'Layout' ? [150, 160] : [100, 160];
+        await open(name, data);
+        await clear();
+        await expectIdle(...blank);
+        await disabled('Undo', /Nothing to undo/); await disabled('Redo', /Nothing to redo/);
+        await row('Zoom').click(); await disabled('Previous', /no earlier view/); await escape();
+        if (kind === 'Drawing') {
+          await choose('Clipboard', null, ...blank);
+          await disabled('Paste', /Copy an object or picture/); await disabled('Paste to original place', /Copy an object or picture/); await escape();
+          await shotBoth('todo392a-idle', () => rc(...blank), escape);
+          await shotBoth('todo392a-object', () => rc(100, 160), escape);
+          await clear();
+        }
+        await zoom(...blank);
+        await edit(kind, blank);
+        await becomes(colour, 'blue', kind + ' initial overlap');
+        await choose('Draw Order', 'Bring to Front', ...pick);
+        await becomes(colour, 'red', kind + ' Bring to Front changes paint order');
+        await choose('Draw Order', null, ...blank);
+        await disabled('Bring to Front', /already at the front/); await row('Send to Back').click();
+        await becomes(colour, 'blue', kind + ' Send to Back changes paint order');
+        await undo(); await becomes(colour, 'red', kind + ' one Undo of Send to Back');
+        await undo(); await becomes(colour, 'blue', kind + ' one Undo of Bring to Front');
+        await clear(); await choose('Draw Order', 'Bring to Front', ...pick);
+        const dataSaved = (await file()).text;
+        await closeTabs(/./); await open('reopened-' + name, dataSaved);
+        await becomes(colour, 'red', kind + ' paint order survives Save and reopen');
+      }
+      await closeTabs(/./);
+      const sourceName = 'order-source.dxf';
+      await open(sourceName, writeDxf(raw)); await typeCmd('compare');
+      await waitTab(page, 'Compare');
+      await clear();
+      const blank = [170, 330];
+      await expectIdle(...blank, /^Repeat COMPARE$/); await escape();
+      await zoom(...blank);
+      await edit('Compare', blank, sourceName);
+      await choose('Draw Order', 'Bring to Front', 100, 160);
+      await page.locator('.dtab', { hasText: sourceName }).click();
+      await becomes(colour, 'red', 'Compare edits its open source drawing');
+      await page.locator('.dtab', { hasText: 'Compare' }).click();
+      await undo();
+      await page.locator('.dtab', { hasText: sourceName }).click();
+      await becomes(colour, 'blue', 'one Undo in Compare restores source order');
+      await page.locator('.dtab', { hasText: 'Compare' }).click();
+      await t('cmp-eye').click();
+      await rc(...blank); await disabled('Select all', /open source drawing/);
+      await row('Clipboard').click(); await disabled('Paste', /open source drawing/); await disabled('Paste to original place', /open source drawing/); await escape();
+    } catch (err) {
+      throw new Error(`${err.message}\nTab: ${await page.locator('.dtab.on .tname').textContent()} | Prompt: ${await prompt()} | Menu: ${JSON.stringify(await menuRows())}`, { cause: err });
+    } finally {
+      await context.close();
+      page = previousPage;
+    }
   });
 
   await step('TODO 392b: tab right-click menu (New layout, Duplicate, Rename…, Delete, PDF / Print…) on a Drawing, a Layout and a Compare tab; greyed rows on an empty tab and a PDF page tab', async () => {

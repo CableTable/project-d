@@ -23,6 +23,7 @@ import { follow as followGroups, remap as remapGroups, splice as spliceGroups, s
 import * as AD from './autodim.js';
 import { cyclePick } from './selection-cycle.js';
 import { polygonRegion, selectionGesture } from './selection-area.js';
+import { drawOrder } from './draw-order.js';
 import { SNAP_NAME, SNAP_MENU, snapTypes, lineSnaps, preferSnap } from './snap.js';
 import { pushView, popView } from './viewhist.js';
 import { restoreView } from './doc-view.js';
@@ -3797,33 +3798,99 @@ function layoutBoxSelect(r, e, area = null) {
 function layoutMenu(e) {
   const hit = e.target.closest && e.target.closest('[data-i]');
   if (hit) { const i = Number(hit.dataset.i); if (!selIdxs().includes(i)) { selectMany(groupIdxs(i), i); update(); } }
-  const items = selItems();                                        // Group, Ungroup and Delete are in the shared Edit menu (canvasMenu)
-  canvasMenu(e, items.length ? [['Duplicate', duplicate, 'Ctrl+D'], ['Mirror X', () => mirrorSel('x'), 'MX'],
-    ['Lock', () => lockSel(true), null, items.some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, items.some((x) => x.p.lock)],
+  const items = selItems();
+  canvasMenu(e, items.length ? [['Duplicate', duplicate, 'Ctrl+D'], canvasRow('Mirror X', () => mirrorSel('x'), 'MX', items.some((x) => x.p.lock) && 'Unlock the selection first'),
+    canvasRow('Lock', () => lockSel(true), null, items.every((x) => x.p.lock) && 'The selection is already locked'),
+    canvasRow('Unlock', () => lockSel(false), null, items.every((x) => !x.p.lock) && 'The selection is already unlocked'),
     ['Measure from here', () => { setTool('measure'); measurePoint(curDoc(), sheetAt(e.clientX, e.clientY)); }]] : []);
 }
 const deselectAll = () => { const d = editable(); if (d) setSel(d, new Set()); else if (curLay()) { selectMany([]); update(); } };
-/** TODO 388b: the canvas right-click menu with no tool on: AutoCAD's Default menu (nothing selected) or Edit menu (a selection), with the commands D has; `own` = this tab's own items, a group on top. */
+const canvasRow = (name, fn, hint, reason) => [name, fn, hint, !reason, null, reason || undefined];
+/** TODO 392a: AutoCAD's Default and Edit menus, with this tab's own actions at the top. */
 function canvasMenu(e, own = []) {
-  const lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
+  const tab = curDoc(), lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
   if (!n && activeCmd()) return;                                   // a tool is on: right-click is Enter there, not a menu
-  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name)), can = !!(lay || d);
-  const repeat = [last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !!last];
-  const paste = ['Paste', pasteSelection, 'Ctrl+V', can];
+  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name));
+  const noTarget = !lay && !d && (tab?.cmp ? 'Show and select a snapshot with an open source drawing' : 'Open a drawing or layout first');
+  const noView = !tab && 'Open a tab first';
+  const noSelection = noTarget || ((lay ? state.hidden.parts || !placedNow.some((p) => !partHid(p)) : !edIndex(d).shown.some((i) => !lockedEnt(d, i))) && 'There are no selectable objects here');
+  const repeat = canvasRow(last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !last && 'No commands run yet');
+  const all = canvasRow('Select all', cmd('selectall'), 'Ctrl+A', noSelection);
+  const submenu = (name, rows, open = popMenu) => [name, null, '›', true, null, undefined, (x, y) => open(x, y, rows)];
   if (!n) {
-    popMenu(e.clientX, e.clientY, [repeat, '-', paste, '-',
-      ['Undo', () => undoCurrent(), 'Ctrl+Z', !!state.paste || !!state.grip || !!historyOf(curDoc())?.canUndo], ['Redo', () => undoCurrent(true), 'Ctrl+Y', !!historyOf(curDoc())?.canRedo],
-      ['Pan', cmd('pan')], ['Zoom extents', cmd('fit'), 'Ctrl+0'], '-',
-      ['Select all', cmd('selectall'), 'Ctrl+A', can], ['Quick select…', cmd('qselect'), null, can], ['Options…', showOptions]]);
+    const hist = historyOf(tab), hiddenSource = tab?.cmp && cmpSelected(tab.cmp)?.visible === false;
+    const historyReason = (forward) => {
+      if (!hist?.[forward ? 'canRedo' : 'canUndo']) return forward ? 'Nothing to redo' : 'Nothing to undo';
+      if (hiddenSource && hist[forward ? 'redoHistory' : 'undoHistory'] !== tab.hist) return noTarget;
+      return '';
+    };
+    const pasteTarget = tab?.cmp ? d : undefined, pasteReason = tab?.cmp ? noTarget : !tab || tab.model || tab.parked || (!d && !lay && !!tab.raw) ? noTarget : '';
+    const paste = (inPlace) => pasteTarget ? () => pasteSystem(inPlace, pasteTarget) : inPlace ? pasteInPlace : pasteSelection;
+    popMenu(e.clientX, e.clientY, [repeat, '-',
+      canvasRow('Undo', () => undoCurrent(), 'Ctrl+Z', historyReason(false)), canvasRow('Redo', () => undoCurrent(true), 'Ctrl+Y', historyReason(true)), '-',
+      submenu('Clipboard', [canvasRow('Paste', paste(false), 'Ctrl+V', pasteReason), canvasRow('Paste to original place', paste(true), 'Ctrl+Shift+V', pasteReason)], pasteCanvasMenu),
+      canvasRow('Pan', cmd('pan'), null, noView), submenu('Zoom', [canvasRow('Window', zoomWindow, 'ZW', noView),
+        canvasRow('Previous', zoomPrevious, 'ZP', !tab?.viewHist?.length && 'There is no earlier view on this tab'), canvasRow('Extents', cmd('fit'), 'Ctrl+0', noView)]), '-',
+      all, canvasRow('Quick select…', cmd('qselect'), null, noTarget), ['Options…', showOptions]]);
     return;
   }
-  const grouped = lay ? n > 1 && !wholeGroup() : n > 1 && !wholeDrawingGroup(d.raw.groups, d.sel), grouping = lay ? items.some((x) => x.p.g) : [...d.sel].some((i) => groupOf(d.raw.groups, i));
+  const grouped = lay ? wholeGroup() : wholeDrawingGroup(d.raw.groups, d.sel);
+  const hasGroup = lay ? items.some((x) => x.p.g) : [...d.sel].some((i) => groupOf(d.raw.groups, i));
+  const locked = (lay ? items.some((x) => x.p.lock) : [...d.sel].some((i) => lockedEnt(d, i))) && 'Unlock the selection first';
+  const mod = (label, name, key) => canvasRow(label, cmd(name), key, (name !== 'copy' && locked) || (!modOk(name) && `${label} is unavailable for this selection`));
   popMenu(e.clientX, e.clientY, [...own, ...(own.length ? ['-'] : []), repeat, '-',
-    ['Cut', cutSelection, null, !!d], ['Copy', copySelection, 'Ctrl+C'], paste, '-',
-    ['Delete', () => (lay ? deletePlaced() : deleteSelection()), 'Del'], ['Move', cmd('move'), 'MV', modOk('move')], ['Copy selection', cmd('copy'), 'CO', modOk('copy')], ['Scale', cmd('scale'), 'SC', modOk('scale')],
-    ['Rotate', cmd('rotate'), 'RO', modOk('rotate')], ['Mirror', cmd('mirror'), 'MI', modOk('mirror')], '-',
-    ['Group', groupSel, 'Ctrl+G', grouped], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', grouping], '-',
+    submenu('Clipboard', [canvasRow('Cut', cutSelection, null, locked), ['Copy', copySelection, 'Ctrl+C']]),
+    canvasRow('Delete', lay ? deletePlaced : deleteSelection, 'Del', locked),
+    mod('Move', 'move', 'MV'), mod('Copy selection', 'copy', 'CO'), mod('Scale', 'scale', 'SC'), mod('Rotate', 'rotate', 'RO'), mod('Mirror', 'mirror', 'MI'), '-',
+    submenu('Group', [canvasRow('Group', groupSel, 'Ctrl+G', n < 2 ? 'Select two or more objects' : grouped && 'The selection is already one group'),
+      canvasRow('Ungroup', ungroupSel, 'Ctrl+Shift+G', !hasGroup ? 'Select a group first' : lay && A.oneItem(placedNow, selIdxs()) >= 0 && 'A part and its contour stay attached')]),
+    submenu('Draw Order', drawOrderRows(d, items, locked)), '-',
+    all,
     ['Select similar…', () => popMenu(e.clientX, e.clientY, similarItems(d))], ['Deselect all', deselectAll, 'Esc'], '-', ['Properties', () => setPtab('drawing'), 'Ctrl+1']]);
+}
+
+function drawOrderRows(d, items, locked) {
+  const list = d ? d.raw.entities : placedNow, picked = d ? [...d.sel] : items.map((x) => x.i), selected = new Set(picked);
+  const reason = locked || (d && picked.some((i) => list[i].type === 'IMAGE') && 'Pictures on drawings are painted under the linework');
+  return [[true, 'Bring to Front'], [false, 'Send to Back']].map(([front, label]) => {
+    const order = !reason && drawOrder(list.length, selected, front);
+    return canvasRow(label, () => changeDrawOrder(d, list, picked, order, label), null,
+      reason || (!order && `The selection is already at the ${front ? 'front' : 'back'}`));
+  });
+}
+
+function changeDrawOrder(d, list, picked, order, label) {
+  const at = new Map(order.map((i, k) => [i, k]));
+  if (d) {
+    const next = { entities: order.map((i) => list[i]), blocks: d.raw.blocks, sel: picked.map((i) => at.get(i)) };
+    if (!commit(d, next, label)) return;
+    note(label);
+    return;
+  }
+  const tab = curDoc(), lay = tab.lay, g = startGesture(tab, label), grid = list.findIndex((p) => p.src === 'loose');
+  const count = grid < 0 ? list.length : grid;
+  const bake = order.slice(0, count).some((i, k) => i !== k), firstGrid = lay.placed.length;
+  gMark(g);
+  if (bake) gLooseMany(g, [0]);
+  const start = bake ? 0 : count;
+  lay.placed = order.slice(start).map((i) => lay.placed[i < count ? firstGrid + list[i].i : list[i].i]);
+  selectMany(picked.map((i) => at.get(i)));
+  gCommit(g); update(); say(label, loosenedNote(g));
+}
+
+async function pasteCanvasMenu(x, y, rows) {
+  const menu = popMenu(x, y, rows);
+  if (clipboard || !rows[0][3]) return;
+  try {
+    const permission = await navigator.permissions.query({ name: 'clipboard-read' });
+    if (permission.state === 'prompt') return;
+    if (permission.state === 'granted' && (await navigator.clipboard.read()).some((item) => item.types.some((type) => type.startsWith('image/')))) return;
+  } catch { /* No readable system clipboard. */ }
+  if (ui.ctx !== menu || clipboard) return;
+  for (const row of menu.querySelectorAll('button')) {
+    row.disabled = true;
+    row.title = 'Copy an object or picture first';
+  }
 }
 
 // ---- Rulers and guides (TODO 38; mock-up R4c): mm rulers along the top and left of the canvas; guides are dragged out of them ----
@@ -4529,9 +4596,15 @@ function popMenu(x, y, items) {
   const m = h('div', { class: 'pop ctxmenu', role: 'menu', 'data-testid': 'ctx-menu' }, items.map((it) => {
     if (it instanceof HTMLElement) return it;
     if (it === '-') return h('div', { class: 'msep', role: 'separator' });
-    const [text, fn, hint, enabled, svg, title] = it;                 // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
+    const [text, fn, hint, enabled, svg, title, submenu] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
     const b = h('button', { class: 'mi', type: 'button', role: 'menuitem', disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, width: 1.5, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
-    b.addEventListener('click', (e) => { e.stopPropagation(); hideMenu(); fn(); });
+    if (submenu) b.setAttribute('aria-haspopup', 'menu');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const row = submenu && b.getBoundingClientRect();
+      hideMenu();
+      if (submenu) submenu(row.right, row.top); else fn();
+    });
     return b;
   }));
   document.body.append(m);
@@ -6367,23 +6440,18 @@ function paintOverlay(gesture = false) {
     let key = null;
     if (d?.lay) {
       if (!state.hidden.parts) {
-        const byPart = new Map(), liftedBy = new Map(), drag = pdrag?.moved ? pdrag.idxs : null, gripped = new Set(state.grip && state.grip.d.vlay === d ? gripShown(state.grip).map((e) => state.grip.d.at.get(state.grip.ents ? state.grip.ents.get(e) : state.grip.ent)) : []);       // the objects a grip drags are drawn by the overlay only
+        const drag = pdrag?.moved ? pdrag.idxs : null, gripped = new Set(state.grip && state.grip.d.vlay === d ? gripShown(state.grip).map((e) => state.grip.d.at.get(state.grip.ents ? state.grip.ents.get(e) : state.grip.ent)) : []);       // the objects a grip drags are drawn by the overlay only
+        const hiDim = gripDoc()?.layDim?.p;       // the selected dimension is drawn solid in the selection colour (TODO 345b3)
+        const mark = cssVar('--mark', '#c2410c'), selection = cssVar('--selection', '#4f46e5');
         for (const p of placedNow) {
           if (partHid(p) || p.src === 'loose' && gripped.has(p.i)) continue;
-          const to = p.src === 'loose' && drag?.includes(p.i) ? liftedBy : byPart;
-          if (!to.has(p.partId)) to.set(p.partId, []);
-          to.get(p.partId).push(p);
-        }
-        const hiDim = gripDoc()?.layDim?.p;       // the selected dimension is drawn solid in the selection colour, as on a drawing tab (TODO 345b3)
-        for (const [id, part] of Object.entries(d.lay.parts)) {
+          const part = d.lay.parts[p.partId], to = p.src === 'loose' && drag?.includes(p.i) ? lifted : calls;
           const fl = state.text.ed?.dim?.raw === part.raw ? state.text.ed.dim.fl : part.fl;
-          const slotsOf = (list) => list.map((p) => placedMat(part, p, state.sheetH));
-          for (const [list, to] of [[byPart.get(id) || [], calls], [liftedBy.get(id) || [], lifted]]) {
-            const on = list.filter((p) => !p.off && p !== hiDim), outside = list.filter((p) => p.off);          // a part off the sheet is drawn in the mark colour
-            if (on.length) to.push({ fl, off: part.off, factor: part.factor || 1, slots: slotsOf(on) });
-            if (outside.length) to.push({ fl, off: part.off, factor: part.factor || 1, slots: slotsOf(outside), tint: cssVar('--mark', '#c2410c') });
-            if (list.includes(hiDim) && !hiDim.off) to.push({ fl, off: part.off, factor: 1, slots: slotsOf([hiDim]), tint: cssVar('--selection', '#4f46e5') });
-          }
+          const tint = p.off ? mark : p === hiDim ? selection : undefined, factor = part.factor || 1;
+          const slot = placedMat(part, p, state.sheetH), prev = to.at(-1);
+          // Batch adjacent copies only, so an intervening part keeps its place in the paint order.
+          if (prev && prev.fl === fl && prev.off === part.off && prev.tint === tint && prev.factor === factor) prev.slots.push(slot);
+          else to.push({ fl, off: part.off, factor, slots: [slot], tint });
         }
       }
       key = layKey(base);
@@ -7075,11 +7143,11 @@ function renderCommandBase() {
   ui.cmdUI.status(cycling ? state.msg : '');
   measTagPlace();
   if (ui.modAsk) ui.modAsk.hidden = !((modLive() || layModLive()) && (state.mod.kind === 'mirror' && state.mod.stage === 'erase' || state.mod.kind === 'align' && state.mod.stage === 'scale'));
+  if (state.zwin) { ui.hist.textContent = 'Command: ZOOM   Window'; ui.prompt.textContent = 'Drag a box with the left button to zoom into it (Esc cancels):'; return; }
   const cm = cmpDoc();
   if (cm && state.tool === 'select' && !state.grip && !state.drawingRotate && !state.guideDrag) { cmpCommand(cm.cmp); return; }
   if (state.dsOpen) { ui.hist.textContent = 'Command: DIMSTYLE   Dimension style'; ui.prompt.textContent = 'Preset, arrow size, text height, decimals, gap, units and text position. OK applies, Esc cancels:'; return; }
   const t = TOOLS.find((x) => x.id === state.tool), lay = curLay(), ed = editable();
-  if (state.zwin) { ui.hist.textContent = 'Command: ZOOM   Window'; ui.prompt.textContent = 'Drag a box with the left button to zoom into it (Esc cancels):'; return; }
   if (state.colourTool && colourDoc() === state.colourTool.d) {
     const t = state.colourTool;
     ui.hist.textContent = 'Command: ' + t.kind.toUpperCase() + (state.msg ? '   ' + state.msg : '');
@@ -7735,8 +7803,14 @@ function copySelection() {
   note(`Copied ${d.sel.size} drawing object${d.sel.size === 1 ? '' : 's'}`);
 }
 function cutSelection() {
-  if (!editable()?.sel.size) return;
-  copySelection(); deleteSelection();
+  if (curLay()) {
+    const items = selItems();
+    if (!items.length) return;
+    if (items.some((x) => x.p.lock)) { note(LOCKED); return; }
+    copySelection(); deletePlaced();
+  } else if (editable()?.sel.size) {
+    copySelection(); deleteSelection();
+  }
 }
 let copyMarker = '';       // the text the last in-app Ctrl+C put on the system clipboard (TODO 111c): that text there means the in-app objects are the latest copy
 function markCopy() {
@@ -7744,7 +7818,8 @@ function markCopy() {
   try { navigator.clipboard.writeText(copyMarker).catch((err) => console.warn('Copy: system clipboard not written', err)); } catch (err) { console.warn('Copy: system clipboard not written', err); }
 }
 /** Edit > Paste, the ribbon, Ctrl+Shift+V: read the system clipboard (a picture from another program?), else the in-app objects. Ctrl+V itself arrives as a `paste` event. */
-async function pasteSystem(inPlace) {
+async function pasteSystem(inPlace, source) {
+  const tab = curDoc();
   let image = null, text = '';
   try {
     for (const it of await navigator.clipboard.read()) {
@@ -7753,17 +7828,18 @@ async function pasteSystem(inPlace) {
       if (it.types.includes('text/plain')) text = await (await it.getType('text/plain')).text();
     }
   } catch { /* refused or empty: the in-app objects */ }
-  return pasteFrom(image, text, inPlace);
+  if (source && (curDoc() !== tab || editable() !== source)) { note('Paste: the source drawing changed, paste again'); return; }
+  return pasteFrom(image, text, inPlace, source);
 }
 function pasteSelection() { return pasteSystem(false); }
 function pasteInPlace() { return pasteSystem(true); }
-function pasteFrom(image, text, inPlace) {
+function pasteFrom(image, text, inPlace, source) {
   if (!ui.startScreen.hidden) { note('Open or start a drawing first'); return; }       // the Start screen: no paste behind it (as every other key there)
-  return pasteChoice(image, text, copyMarker) === 'picture' ? pastePicture(image) : pasteClipboard(inPlace);
+  return pasteChoice(image, text, copyMarker) === 'picture' ? pastePicture(image, source) : pasteClipboard(inPlace, clipboard, source);
 }
 /** A picture from another program: drawn to a canvas and stored as PNG (long side at most 4096 px), then follow paste like the objects: an IMAGE on a drawing or PDF sheet, a layout object on a layout (TODO 111c). */
-async function pastePicture(blob) {
-  let tab = curDoc();
+async function pastePicture(blob, source) {
+  const active = curDoc(), tab = source || active;
   if (tab?.cmp) { note('Pictures paste in Drawings and Layouts tabs'); return; }
   if (!tab || tab.model || tab.parked) { note('Paste: open a drawing or layout first'); return; }
   let bitmap;
@@ -7776,7 +7852,7 @@ async function pastePicture(blob) {
   canvas.width = canvas.height = 0;
   if (!isPng(px)) { note('Paste: could not read this picture'); return; }
   await preloadPictures([{ k: 'i', px }]);
-  if (tab !== curDoc()) { note('Paste: the tab changed, paste again'); return; }
+  if (active !== curDoc() || source && editable() !== source) { note('Paste: the tab changed, paste again'); return; }
   if (!tab.raw && !tab.lay) ensureScratch(tab);
   const d = tab.lay ? tab : editable(), r = ui.canvas.getBoundingClientRect();
   if (!d) { note('Paste: open a drawing or layout first'); return; }
@@ -7788,10 +7864,10 @@ async function pastePicture(blob) {
     if (!part) { note('Paste: could not put the picture on the sheet'); return; }
     return pasteClipboard(false, { parts: { [part.id]: part }, placed: [LD.objectPlacement(part)] });
   }
-  return pasteClipboard(false, { raw: { header: {}, layers: {}, ltypes: {}, blocks: {}, entities: [pic] }, factor: d.factor, name: 'Picture' });
+  return pasteClipboard(false, { raw: { header: {}, layers: {}, ltypes: {}, blocks: {}, entities: [pic] }, factor: d.factor, name: 'Picture' }, source);
 }
-async function pasteClipboard(inPlace, snap = clipboard) {
-  const d = cmpDoc() || editable() || curDoc();
+async function pasteClipboard(inPlace, snap = clipboard, source) {
+  const d = source || cmpDoc() || editable() || curDoc();
   if (!snap) { note('Nothing to paste: copy drawing objects first'); return; }
   if (!d) { note('Paste: open a drawing or layout first'); return; }       // the Start screen: Paste is always on now
   if (!d?.cmp && !d?.lay && !editable()) {
