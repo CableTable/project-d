@@ -15163,7 +15163,7 @@ function cmpDown(e) {
   if (!c || !item?.visible || !item.box) return false;
   const p0 = sheetAt(e.clientX, e.clientY), m0 = [...item.offset], mode0 = c.mode;
   if (e.pointerType === 'mouse' && !activeCmd()) {
-    const x = p0[0] - m0[0], y = p0[1] - m0[1], [x0, y0, x1, y1] = item.box, pad = 1 / view.scale;
+    const x = p0[0] - m0[0], y = p0[1] - m0[1], [x0, y0, x1, y1] = item.box, pad = 4 / view.scale;       // 4 px: the selection outline's pad (cmpBase), so a press on an edge line's end grabs the snapshot
     if (x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad) return false;
   }
   const source = editable(), p = source && toDrawing(source, e.clientX, e.clientY);

@@ -16204,7 +16204,7 @@ try {
     await page.locator('[data-tool=select]').click();
     s = await state();
     const key = (p) => p.cid || p.ct, at0 = new Map(s.lay.placed.map((p) => [key(p) + (p.ct ? 'c' : 's'), [p.x, p.y]]));
-    await click(800, 100); await click(150, 330);                    // one part's click picks its whole group
+    await page.keyboard.press('Escape'); await click(150, 330);       // one part's click picks its whole group (TODO 391a: Esc clears; an empty click opens a rectangle)
     assert.equal(await t('pp-name').textContent(), 'Group of 2');
     await dragMm([150, 330], [250, 380]);
     s = await state();
@@ -18764,7 +18764,7 @@ try {
     await typeCmd('dli'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd('175,640');
     await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
     const w0 = await at(30, 570), w1 = await at(330, 680);       // a window round the line and its dimension (not the plate)
-    await page.mouse.move(w0.x, w0.y); await page.mouse.down(); await page.mouse.move(w1.x, w1.y, { steps: 5 }); await page.mouse.up(); await frames();
+    await page.mouse.click(w0.x, w0.y); await page.mouse.click(w1.x, w1.y); await frames();     // TODO 391a: a click-click window (a drag is a lasso)
     assert.match(await prompt(), /^2 parts selected/);
     const dimA = async () => { const raw = readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text), [nm, b] = Object.entries(raw.blocks).find(([k]) => /^PD_DIM/.test(k)); return readDim(nm, b).params.a; };
     await hotGrip(await gid('b')); await press(' ');
