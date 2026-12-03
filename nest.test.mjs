@@ -14,6 +14,28 @@ const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
 const circle = (r, k = 72) => Array.from({ length: k }, (_, i) => [r + r * Math.cos((i / k) * 2 * Math.PI), r + r * Math.sin((i / k) * 2 * Math.PI)]);
 const L = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60]];       // a 60 × 60 L, arms 20 thick
 const AREA = { x: 0, y: 0, w: 600, h: 390 };
+
+t('TODO 401: the mask keeps every cell in the left gap band', () => {
+  const gap = 5, coarse = cellFor({ w: 1000, h: 1000 });
+  for (const turn of [0, 90]) for (const cell of [1, coarse]) {
+    const turned = polyAt(rect(20, 12), turn), [x0, y0, , y1] = polyBox(turned);
+    const outline = turned.map(([x, y]) => [x - x0, y - y0]), height = y1 - y0;
+    const runs = buildMask(outline, gap, cell), left = new Set();
+    for (let k = 0; k < runs.length; k += 3) {
+      for (let col = runs[k + 1]; col < 0 && col <= runs[k + 2]; col++) left.add(`${runs[k]},${col}`);
+    }
+    const radius = gap + 0.45 * cell, pad = Math.ceil(radius / cell);
+    for (let row = -pad; row <= Math.ceil(height / cell) + pad; row++) {
+      const y = (row + 0.5) * cell;
+      for (let col = -pad; col < 0; col++) {
+        const x = (col + 0.5) * cell;
+        const withinGap = Math.hypot(x, Math.max(0, -y, y - height)) <= radius;
+        assert.equal(left.has(`${row},${col}`), withinGap, `${turn}° cell size ${cell}, row ${row}, column ${col}`);
+      }
+    }
+  }
+});
+
 /** The outlines on the sheet, from a result and the job's items. */
 const polysOf = (res, items) => res.placements.map((p) => polyAt(items.find((it) => it.id === p.partId).poly, p.rot, p.x, p.y));
 function check(res, items, area, gap, fixed = []) {
@@ -294,7 +316,7 @@ t('Free angles: workers k of K try seeds k, k+K, …; seed 0 is never cut by the
   n++;
 }
 
-// The cell-by-cell mask from 90c2421, with its original rounding and left-gap behavior.
+// The cell-by-cell mask from 90c2421, with its original rounding and the complete gap band.
 function oldInside(p, x, y) {
   let o = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
@@ -309,14 +331,14 @@ function oldSegDist(px, py, a, b) {
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
 }
-function oldBuildMask(poly, gap, C) {
+function referenceMask(poly, gap, C) {
   const R = gap > 0 ? gap + 0.45 * C : 0, pad = Math.ceil(R / C), [, , bx1, by1] = polyBox(poly);
   const nx = Math.ceil(bx1 / C) + 2 * pad + 1, ny = Math.ceil(by1 / C) + 2 * pad + 1, runs = [];
   const segs = poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
   for (let mj = 0; mj < ny; mj++) {
     const row = mj - pad, y = (row + 0.5) * C;
     const near = R > 0 ? segs.filter(([a, b]) => Math.min(a[1], b[1]) - R <= y && Math.max(a[1], b[1]) + R >= y) : [];
-    let c0 = -1;
+    let c0 = null;
     for (let mi = 0; mi <= nx; mi++) {
       const col = mi - pad, x = (col + 0.5) * C;
       let hit = false;
@@ -324,17 +346,17 @@ function oldBuildMask(poly, gap, C) {
         hit = oldInside(poly, x, y);
         if (!hit && R > 0) for (const [a, b] of near) if (oldSegDist(x, y, a, b) <= R) { hit = true; break; }
       }
-      if (hit && c0 < 0) c0 = col;
-      else if (!hit && c0 >= 0) { runs.push(row, c0, col - 1); c0 = -1; }
+      if (hit && c0 === null) c0 = col;
+      else if (!hit && c0 !== null) { runs.push(row, c0, col - 1); c0 = null; }
     }
   }
   if (!runs.length) for (const [x, y] of poly) runs.push(Math.floor(y / C), Math.floor(x / C), Math.floor(x / C));   // narrower than a cell: its vertices' cells
   return Int32Array.from(runs);
 }
 
-const MIX_SHA = '973597980b64bae212d746016c93844b6dfe0a4c';      // from the placements of 1b14803 (before drops and beam)
+const MIX_SHA = '02e7dd0dd1e11659b33f096c265d3c5f7e781127';      // scan placements with the full gap band (TODO 401)
 const MIX = { area: { x: 10, y: 20, w: 300, h: 200 }, gap: 5, rotations: 'all', items: [{ id: 'c', count: 3, poly: circle(30) }, { id: 'L', count: 4, poly: L }, { id: 'r', count: 3, poly: rect(50, 20) }] };
-t('TODO 403: without drops and beam the placements are those of before', () => {
+t('TODO 403: zero drops and beam give the same placements as the default scan', () => {
   const res = pack(MIX), res2 = pack({ ...MIX, drops: 0, beam: 0 });
   assert.deepEqual(res2.placements, res.placements);
   assert.equal(createHash('sha1').update(JSON.stringify(res.placements)).digest('hex'), MIX_SHA, 'the placements of 3 circles, 4 Ls and 3 bars');
@@ -379,7 +401,7 @@ t('TODO 403: compact slides pieces down, never closer than the gap or over the a
 
 // Load after linking the named buildMask import so base-check can diagnose a missing export.
 const { roninParts } = await import('./autoplan396.test.mjs');
-t('TODO 400: scanline masks match the old masks cell for cell', () => {
+t('TODO 400: scanline masks match the cell-by-cell reference', () => {
   const parts = roninParts();
   const narrow = rect(0.4, 6);
   parts.push(
@@ -395,7 +417,7 @@ t('TODO 400: scanline masks match the old masks cell for cell', () => {
     for (const [turn, gap, cell] of samples) {
       const turned = polyAt(poly, turn), [x0, y0] = polyBox(turned);
       const outline = turned.map(([x, y]) => [x - x0, y - y0]);
-      const actual = buildMask(outline, gap, cell), expected = oldBuildMask(outline, gap, cell);
+      const actual = buildMask(outline, gap, cell), expected = referenceMask(outline, gap, cell);
       const label = `${id} at ${turn}°, gap ${gap}, cell ${cell}`;
       assert.equal(actual.length, expected.length, `${label}: mask length`);
       assert.deepEqual(actual, expected, `${label}: mask cells`);
@@ -405,9 +427,9 @@ t('TODO 400: scanline masks match the old masks cell for cell', () => {
   assert.deepEqual(buildMask(narrow, 0, 1), Int32Array.of(0, 0, 0, 0, 0, 0, 6, 0, 0, 6, 0, 0));
   const tangent = [[0, 0.6], [1.25, 1.9000000000000001], [1.575, 0]];
   const gap = 0.05 * 0.1;
-  assert.deepEqual(buildMask(tangent, gap, 0.1), oldBuildMask(tangent, gap, 0.1), 'fractional cell at a capsule tangency');
+  assert.deepEqual(buildMask(tangent, gap, 0.1), referenceMask(tangent, gap, 0.1), 'fractional cell at a capsule tangency');
   compared++;
-  console.log(`TODO 400: ${compared} masks match the old masks cell for cell`);
+  console.log(`TODO 400: ${compared} masks match the cell-by-cell reference`);
 });
 
 {
@@ -417,7 +439,7 @@ t('TODO 400: scanline masks match the old masks cell for cell', () => {
   const code = 'export let insideCalls = 0;\n' + counted;
   const instrumented = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   t('TODO 400: building a mask never calls inside', () => {
-    assert.deepEqual(instrumented.buildMask(L, 5, 1), oldBuildMask(L, 5, 1));
+    assert.deepEqual(instrumented.buildMask(L, 5, 1), referenceMask(L, 5, 1));
     assert.equal(instrumented.insideCalls, 0, 'inside() calls per mask');
     console.log(`TODO 400: buildMask made ${instrumented.insideCalls} inside() calls`);
   });

@@ -307,10 +307,9 @@ export function buildMask(poly, gap, C) {
     }
 
     spans.sort((a, b) => a[0] - b[0]);
-    let start = 0, end = -2;
-    for (const [lo, hi] of spans) {
-      // The old run-start sentinel dropped columns left of zero. TODO 401 restores them.
-      const first = Math.max(0, lo), last = Math.min(lastCol, hi);
+    let start = 0, end = -Infinity;
+    for (const [first, hi] of spans) {
+      const last = Math.min(lastCol, hi);
       if (first > last) continue;
       if (first > end + 1) {
         if (start <= end) runs.push(row, start, end);
