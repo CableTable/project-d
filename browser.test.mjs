@@ -210,6 +210,18 @@ try {
     if (await open()) { await page.reload(); await page.waitForSelector('[data-testid=count]', { state: 'attached' }); }
   };
   afterStep = closeModals;
+  // TODO 393a: one box-select on empty canvas, pts in screen px ({x, y}, as `at()` gives): 'window' / 'crossing' = click-click on 2 corners (L->R / R->L),
+  // 'lasso-window' / 'lasso-crossing' = press-drag through 3+ points; keys are held for the whole gesture. Waits two frames (the file's `frames()` is defined later).
+  const boxSelect = async (kind, pts, keys = []) => {
+    const lasso = kind.startsWith('lasso-');
+    if (!['window', 'crossing', 'lasso-window', 'lasso-crossing'].includes(kind) || (lasso ? pts.length < 3 : pts.length !== 2)) throw new Error(`boxSelect(${kind}): bad kind or point count ${pts.length}`);
+    for (const k of keys) await page.keyboard.down(k);
+    try {
+      if (lasso) { await page.mouse.move(pts[0].x, pts[0].y); await page.mouse.down(); for (const p of pts.slice(1)) await page.mouse.move(p.x, p.y); await page.mouse.up(); }
+      else for (const p of pts) await page.mouse.click(p.x, p.y);
+    } finally { for (const k of [...keys].reverse()) await page.keyboard.up(k); }
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
   const t =(id) => panelControl(page, page.locator(`[data-testid=${id}]`));
   const layoutTab = () => page.locator('[data-ribbon-tab=Layout]').click();
   // TODO 364a: the Size preset list is gone; a sheet size is typed in the strip on the right panel
@@ -7244,7 +7256,7 @@ try {
       await click(20, 22); await move(25, 26); await page.mouse.down(); await move(52, 46); await page.mouse.up();
       await waitSel('1 selected');
       await esc();
-      await click(59, 46); await click(28, 30); await waitSel('2 selected');
+      await boxSelect('crossing', [await at(59, 46), await at(28, 30)]); await waitSel('2 selected');
       await click(66, 23); await move(83, 29); await esc();
       assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
       await waitSel('2 selected');
@@ -7261,9 +7273,7 @@ try {
       await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await esc(); await page.mouse.up();
       assert.equal(await preview.isVisible(), false, 'Esc closes the lasso during a drag');
       await waitSel('1 selected');
-      await page.keyboard.down('Shift');
-      await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await page.mouse.up();
-      await page.keyboard.up('Shift'); await waitSel('0 selected');
+      await boxSelect('lasso-window', [await at(66, 23), await at(83, 23), await at(80, 29)], ['Shift']); await waitSel('0 selected');
       await move(30, 30); await page.mouse.down(); await move(39, 38);     // a press on an unselected object falls back to the box
       const rubberStroke = () => t('rubber').evaluate((e) => getComputedStyle(e).borderTopColor);
       assert.equal(await rubberStroke(), 'rgb(57, 140, 255)');
@@ -7316,12 +7326,12 @@ try {
       await click(70, 65); await move(260, 205);
       assert.equal(await preview.isVisible(), true, 'first click opens a rectangle');
       await click(260, 205); await selected(1);
-      await click(260, 205); await click(70, 65); await selected(2);
+      await boxSelect('crossing', [await at(260, 205), await at(70, 65)]); await selected(2);
       await click(325, 80); await move(365, 130); await esc(); await selected(2);
       assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
       await trace([325, 80], [325, 130], [365, 130]); await esc(); await page.mouse.up(); await selected(2);
       assert.equal(await preview.isVisible(), false, 'Esc closes the lasso');
-      await click(325, 80); await click(365, 130); await selected(0);
+      await boxSelect('window', [await at(325, 80), await at(365, 130)]); await selected(0);
       await click(140, 130); await selected(1);
       await trace([325, 80], [325, 130], [365, 130]); await page.mouse.up(); await selected(0);
       await click(200, 205); await click(140, 130); await selected(1);
@@ -7519,7 +7529,7 @@ try {
     assert.equal(await t('selrow').isVisible(), false);
     assert.equal(await accentWhen((n) => n === 0), 0, 'highlight gone');
     await clickConnected(50, 0); await waitSel('8 selected');
-    await click(115, 45); await click(121, 51); await waitSel('0 selected');
+    await boxSelect('window', [await at(115, 45), await at(121, 51)]); await waitSel('0 selected');
   }, { needs: ['edit: Select connected selects the whole loop (8 entities), drawn in the accent colour'] });
 
   await step('edit: a shape inside, the leader that crosses the outline, and the block are each one thing', async () => {
@@ -10579,7 +10589,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
     await page.locator('[data-tool=select]').click();
     const a = await at(-5, -5), b = await at(101, 61);
-    await page.mouse.click(a.x, a.y); await page.mouse.click(b.x, b.y);          // TODO 391a: a click-click window (a drag is a lasso)
+    await boxSelect('window', [a, b]);                                           // TODO 391a: a click-click window (a drag is a lasso)
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=sel-count]').textContent.replace(/\D/g, '')) >= 14);
     assert.equal(await t('sel-w').inputValue(), '100.00', 'the dimension is not part of the part');
     await t('extract').click();                                                  // the Outlines section's button
@@ -14951,7 +14961,7 @@ try {
     const pickEdge = async () => {
       await page.keyboard.press('Escape');
       const a = await at(75, 75), b = await at(225, 92);
-      await page.mouse.click(a.x, a.y); await page.mouse.click(b.x, b.y);          // TODO 391a: a click-click window (a drag is a lasso)
+      await boxSelect('window', [a, b]);                                           // TODO 391a: a click-click window (a drag is a lasso)
       await waitSel('1 selected');
       if (!(await t('props-panel').isVisible())) await page.keyboard.press('Control+1');
       await frames();
@@ -16777,7 +16787,7 @@ try {
     await page.getByRole('tab', { name: 'Properties', exact: true }).click();
     if (await t('tog-snap').getAttribute('aria-pressed') === 'true') await t('tog-snap').click();
     const before = await savedDoc();
-    await click(18, 18); await click(42, 52);
+    await boxSelect('window', [await at(18, 18), await at(42, 52)]);
     await waitSel('2 selected'); // the chevron's two strokes are one joined polyline since 272a
     const start = await at(22.5, 27.5), end = await at(32.5, 32.5);
     await page.mouse.move(start.x, start.y); await page.mouse.down();
@@ -18103,7 +18113,7 @@ try {
       addEntities(rawk, dxfCircle(60.1234, 40.4321, 15), dxfLine(150.9876, 20.8765, 190, 20.8765), ...tiny);
       await openGrips(writeDxf(rawk), 'own-340-circle.dxf');
       const w0 = await at(1, 24), w1 = await at(280, 200);       // a window round the circle and the tiny lines, not the target line below it
-      await page.mouse.click(w0.x, w0.y); await page.mouse.click(w1.x, w1.y);      // TODO 391a: a click-click window (a drag is a lasso)
+      await boxSelect('window', [w0, w1]);                                         // TODO 391a: a click-click window (a drag is a lasso)
       await waitSel('202 selected');
       await frames(); assert.equal(await gripCount(), 0, 'Drawings: grips are off with 202 selected');
       const pc = await at(60.1234, 40.4321), tc = await at(150.9876, 20.8765);
@@ -18289,7 +18299,7 @@ try {
     await click(45, 30); await click(45, 30); await frames(); await turn(40, false, true);
     assert.equal(await arrows.count(), 0); await gripWhen(3); sameGeometry(await savedDoc(), before);
     assert.deepEqual(await histLabels(), history, 'Esc during a turn adds no undo step');
-    await click(45, 30); await frames(); await click(80, 55); await click(85, 60); await frames();       // TODO 391a: an empty click-click rectangle clears
+    await click(45, 30); await frames(); await boxSelect('window', [await at(80, 55), await at(85, 60)]); await frames();       // TODO 391a: an empty click-click rectangle clears
     assert.equal(await arrows.count(), 0); await gripWhen(0);
     await click(45, 30); await gripWhen(3);
     const gripStart = await gripBox('0:b'), gripEnd = await at(130, 45);
@@ -18766,7 +18776,7 @@ try {
     await typeCmd('dli'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd('175,640');
     await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
     const w0 = await at(30, 570), w1 = await at(330, 680);       // a window round the line and its dimension (not the plate)
-    await page.mouse.click(w0.x, w0.y); await page.mouse.click(w1.x, w1.y); await frames();     // TODO 391a: a click-click window (a drag is a lasso)
+    await boxSelect('window', [w0, w1]); await frames();                                        // TODO 391a: a click-click window (a drag is a lasso)
     assert.match(await prompt(), /^2 parts selected/);
     const dimA = async () => { const raw = readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text), [nm, b] = Object.entries(raw.blocks).find(([k]) => /^PD_DIM/.test(k)); return readDim(nm, b).params.a; };
     await hotGrip(await gid('b')); await press(' ');
@@ -20741,13 +20751,13 @@ try {
     addEntities(doc, Array.from({ length: 205 }, (_, i) => dxfLine(10 + (i % 41) * 4, 20 + Math.floor(i / 41) * 20, 12 + (i % 41) * 4, 26 + Math.floor(i / 41) * 20)));
     await openGrips(writeDxf(doc), 'many.dxf');
     const a = await at(0, 0), b = await at(200, 130);
-    await page.mouse.click(a.x, a.y); await page.mouse.click(b.x, b.y);    // a box round everything (TODO 391a: click-click, a drag is a lasso)
+    await boxSelect('window', [a, b]);                                     // a box round everything (TODO 391a: click-click, a drag is a lasso)
     await page.waitForFunction(() => document.querySelector('[data-testid=sel-count]').textContent.trim() === '205 selected');
     assert.equal(await gripCount(), 0, '205 selected: no grips');
     assert.equal(await t('grip-hint').isVisible(), false);
     await page.keyboard.press('Escape');
     const c = await at(0, 0), d = await at(100, 130);                     // fewer than 200 shapes, but more than 200 grips
-    await page.mouse.click(c.x, c.y); await page.mouse.click(d.x, d.y);
+    await boxSelect('window', [c, d]);
     const n = Number((await t('sel-count').textContent()).replace(/\D+/g, ''));
     assert.ok(n <= GR.MAX_SELECTED && 3 * n > GR.MAX_SELECTED, 'a part of them: ' + n);
     await gripWhen(3 * n);
@@ -22920,7 +22930,7 @@ try {
       await page.mouse.up(); await waitSel('1 selected');
       assert.equal(await cmpOffX(), offset, 'the selection keeps the offset');
       await page.keyboard.press('Escape');
-      await click(26 + offset, 46); await click(60 + offset, 62); await waitSel('1 selected');
+      await boxSelect('window', [await at(26 + offset, 46), await at(60 + offset, 62)]); await waitSel('1 selected');
       await move(70 + offset, 60); await page.mouse.down(); await move(85 + offset, 60);
       assert.equal(await preview.isVisible(), false, 'inside the box the drag moves the snapshot');
       await page.mouse.up(); assert.ok(await cmpOffX() > offset);
@@ -26495,7 +26505,7 @@ try {
     await page.keyboard.press('Escape'); await typeCmd('co'); assert.match(await prompt(), /Select objects/);
     await page.keyboard.press('Enter'); assert.match(await histLine(), /pick at least one/);
     await click(40, 40); await page.keyboard.press('Enter');
-    await click(20, 30); await click(60, 50); await page.keyboard.press('Enter');
+    await boxSelect('window', [await at(20, 30), await at(60, 50)]); await page.keyboard.press('Enter');
     let doc = await savedDoc();
     assert.deepEqual(xy(doc.entities.at(-1)), [60, 50], 'base and target snap to endpoints');
     await blur(); await page.keyboard.press('Control+z');
