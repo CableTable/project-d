@@ -13,7 +13,7 @@ import { openShortcuts } from './shortcutdlg.js';
 import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
-import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL } from './layout.js';
+import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL, usableArea } from './layout.js';
 import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
@@ -2461,7 +2461,7 @@ function openAutoPlanDialog(onSkip) {
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
   openAutoPlan({ onSkip, title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
-    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
       return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed } : null;

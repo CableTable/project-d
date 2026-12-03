@@ -6,7 +6,9 @@ import { numStepper } from './numstep.js';
 import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
 import { polyBox, MAX_PIECES } from './nest.js';
-import { MAX_LINE, MAX_COUNT } from './layout.js';
+import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
+import { placements } from './apply.js';
+import { planJumbo } from './printsize.js';
 
 const WARN = 1e6;
 const SLOW = 20;          // a many-part Run on more print sizes than this asks first
@@ -298,8 +300,81 @@ export function planCells(kind, plan, bestEqual, perSet = 1) {
 const HEADS = ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', 'Wastage'];
 const manyHeads = (mode) => ['Print size, cm', mode === 'sets' ? 'Sets placed' : 'Parts placed', 'Wastage'];
 
+/** Fit the row's sheet (mm) or its Jumbo view (cm) inside the canvas. Placements and outlines are in mm, y up. */
+function drawPlanPreview(canvas, scene) {
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * dpr), height = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.resetTransform();
+  ctx.clearRect(0, 0, width, height);
+  if (!scene) return;
+  const { w, h, area, placed, outlines, jumbo } = scene;
+  const L = jumbo?.L ?? w, W = jumbo?.W ?? h, pad = 10 * dpr;
+  const scale = Math.min((width - 2 * pad) / L, (height - 2 * pad) / W);
+  if (!(scale > 0 && Number.isFinite(scale))) return;
+  const css = getComputedStyle(canvas), colour = (name) => css.getPropertyValue(name).trim();
+  ctx.setTransform(scale, 0, 0, scale, (width - L * scale) / 2, (height - W * scale) / 2);
+  ctx.lineWidth = dpr / scale;
+  const fill = (ink, ...box) => { ctx.fillStyle = ink; ctx.fillRect(...box); };
+  const edge = (ink, ...box) => { ctx.strokeStyle = ink; ctx.strokeRect(...box); };
+  const sheet = colour('--sheet'), line = colour('--partline'), accent = colour('--accent');
+  const parts = () => {
+    for (const { partId, x, y, rot } of placed) {
+      const { path, ink } = outlines.get(partId);
+      ctx.save();
+      ctx.translate(x, y);
+      if (rot) ctx.rotate(rot * Math.PI / 180);
+      ctx.fillStyle = ctx.strokeStyle = ink || accent;
+      ctx.globalAlpha = .18;
+      ctx.fill(path);
+      ctx.globalAlpha = 1;
+      ctx.stroke(path);
+      ctx.restore();
+    }
+  };
+  if (jumbo) {
+    fill(colour('--sel'), 0, 0, L, W);
+    const cuts = jumbo.cuts || [[0, 0, jumbo.nL * jumbo.step[0], jumbo.nW * jumbo.step[1]]];
+    for (const cut of cuts) fill(sheet, ...cut);
+    const near = (a, b) => Math.abs(a * 10 - b) <= .02;
+    const partSheets = Math.floor(MAX_COUNT / placed.length);
+    const sheetline = colour('--sheetline');
+    for (const [n, [x, y, i]] of jumbo.at.entries()) {
+      const [sw, sh] = (jumbo.shapes?.[i] || jumbo).size;
+      edge(sheetline, x, y, sw, sh);
+      if (n >= partSheets) continue;
+      const straight = near(sw, w) && near(sh, h);
+      if (!straight && !(near(sw, h) && near(sh, w))) continue;
+      ctx.save();
+      if (straight) ctx.transform(.1, 0, 0, -.1, x, y + sh);
+      else ctx.transform(0, .1, .1, 0, x, y);
+      ctx.lineWidth *= 7;
+      parts();
+      ctx.restore();
+    }
+    for (const strip of jumbo.strips || []) edge(accent, ...strip);
+  } else {
+    fill(sheet, 0, 0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+    ctx.fillStyle = colour('--grip');
+    if (area.w > 0 && area.h > 0) ctx.rect(area.x, area.y, area.w, area.h);
+    ctx.fill('evenodd');
+    ctx.transform(1, 0, 0, -1, 0, h);
+    parts();
+    ctx.restore();
+  }
+  edge(line, 0, 0, L, W);
+}
+
 /**
  * cfg: { layName, parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
+ * align: the grid alignment, grippers: the usable area of the current sheet (mm, y down),
  * thisSheet() → { w, h, area, fixed } (mm) of the layout's sheet, or null when the grippers leave no room, title: the title block's outline (sheet mm) or null,
  * saved (the fields the layout holds, and the last runs as .run and .many), onTyped(all of it, to save), onApply(planSettings of the clicked row,
  * the run's part id), onApplyAll(stripLayouts of the row, the run's part id), onApplyMany(the row's placements, manySettings of it) }
@@ -352,7 +427,7 @@ export function openAutoPlan(cfg) {
   // strips are for one part only
   const greyStrips = () => { const off = ticked.size > 1; for (const input of [multi, ...more.querySelectorAll('input')]) input.disabled = off; };
   const lock = (on) => {
-    for (const el of dlg.querySelectorAll('.pd-body input, .apseg button')) el.disabled = on;
+    for (const el of dlg.querySelectorAll('.pd-body input, .apseg:not(.ap-preview-pick) button')) el.disabled = on;
     if (!on) greyStrips();
     for (const box of boxes) box.paint();
   };
@@ -409,12 +484,24 @@ export function openAutoPlan(cfg) {
     partsHead.textContent = partsHeading(cfg.parts, ticked, text);
   };
   search.addEventListener('input', filterParts);
+  let view = 'sheet', pointer = null, previewed, previewScene;
+  const previewRows = new WeakMap(), paths = new Map();
+  const previewButtons = ['sheet', 'jumbo'].map((v) => h('button', {
+    class: 'btn sm', type: 'button', 'data-testid': `ap-preview-${v}`, onclick: () => { view = v; updatePreview(); },
+  }, v === 'sheet' ? 'Sheet' : 'Jumbo'));
+  const previewPick = h('div', { class: 'apseg ap-preview-pick', role: 'group', 'aria-label': 'Preview view', hidden: true }, previewButtons);
+  const caption = h('div', { id: 'ap-preview-caption', class: 'lbl ap-preview-caption', 'data-testid': 'ap-preview-caption' });
+  const canvas = h('canvas', { 'data-testid': 'ap-preview', role: 'img', 'aria-label': 'Layout preview', 'aria-describedby': caption.id });
+  const legend = h('div', { class: 'lbl ap-preview-legend', hidden: true });
+  const redraw = () => drawPlanPreview(canvas, previewScene);
+  const previewResize = new ResizeObserver(redraw);
   const left = h('div', { class: 'pd-left' },
     partsHead,
     list.length ? search : null, list.length ? noMatch : null,
     list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
     h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
-    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep);
+    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep,
+    h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend));
 
   const partText = h('span', { 'data-testid': 'ap-part' });
   const jumbo = [cfg.jumboL > 0 && cfg.jumboW > 0 && `sheet ${n(cfg.jumboL)} × ${n(cfg.jumboW)} cm`, cfg.rollW > 0 && `roll ${n(cfg.rollW)} cm`].filter(Boolean).join(' · ');
@@ -422,6 +509,12 @@ export function openAutoPlan(cfg) {
   const countText = h('span', { 'data-testid': 'ap-count', 'aria-live': 'polite' });
   const warn = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'ap-warn' });
   const body = h('tbody');
+  const pointAt = (e) => { pointer = [e.clientX, e.clientY]; updatePreview(); };
+  body.addEventListener('pointerover', pointAt);
+  body.addEventListener('pointermove', pointAt);
+  body.addEventListener('pointerleave', () => { pointer = null; updatePreview(); });
+  body.addEventListener('focusin', () => updatePreview());
+  body.addEventListener('focusout', (e) => updatePreview(e.relatedTarget));
   const headRow = h('tr');
   const setHeads = (names) => headRow.replaceChildren(...names.map((t) => h('th', { scope: 'col' }, t)));
   const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true }, h('thead', null, headRow), body);
@@ -447,6 +540,56 @@ export function openAutoPlan(cfg) {
     h('div', { class: 'pd-footer' }, bar, status, h('span', { style: 'flex:1' }),
       h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, stopBtn, runBtn));
   const back = h('div', { class: 'pdlg-back' }, dlg);
+
+  function updatePreview(focus = document.activeElement) {
+    const stock = last?.base || cfg;
+    const hasJumbo = !!((last || worker) && (stock.rollW > 0 || (stock.jumboL > 0 && stock.jumboW > 0)) && stock.fixed === undefined);
+    previewPick.hidden = !hasJumbo;
+    const showJumbo = hasJumbo && view === 'jumbo';
+    previewButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === Number(showJumbo))));
+    const hovered = pointer && previewRows.get(document.elementFromPoint(...pointer)?.closest('tr'));
+    const focused = previewRows.get(focus?.closest?.('tr'));
+    const entry = hovered || focused || previewRows.get(body.querySelector(worker ? 'tr[data-kind]' : 'tr.on') || body.querySelector('tr[data-kind]'));
+    if (previewed && previewed.entry === entry && previewed.showJumbo === showJumbo) return;
+    previewed = { entry, showJumbo };
+    previewScene = null;
+    legend.hidden = true;
+    legend.replaceChildren();
+    let text = 'Run to see a layout';
+    if (entry && !entry.off) {
+      const { kind, plan, row, waste } = entry;
+      let set;
+      try { set = row ? manySettings(last, row) : planSettings(plan, 0, last.perSet); } catch { text = 'Too many ups to draw'; }
+      if (set !== undefined) {
+        const { w, h: ht } = row || plan.strips[0];
+        const wMm = set?.sheetW ?? w * 10, hMm = set?.sheetH ?? ht * 10;
+        const grid = !row && stepRepeat({ ...set, partW: part.w, partH: part.h, align: cfg.align });
+        const placed = row ? row.placements : placements(grid, hMm).map((p) => ({ ...p, partId: part.id }));
+        const outlines = new Map(chosen.map((p, i) => {
+          if (!paths.has(p.id)) {
+            const path = new Path2D();
+            p.outline().forEach(([x, y], j) => { if (j) path.lineTo(x, y); else path.moveTo(x, y); });
+            path.closePath();
+            paths.set(p.id, path);
+          }
+          const ink = row ? `hsl(${i * 137.508 % 360} 65% 48%)` : null;
+          return [p.id, { path: paths.get(p.id), ink }];
+        }));
+        const ups = placed.length;
+        const jumbo = showJumbo ? planJumbo({ kind, base: stock, w, h: ht, ups, strip: plan?.strips[0], cut: plan && stripCutOf(kind, plan, stock, last.perSet) }) : null;
+        previewScene = { w: wMm, h: hMm, area: set ? usableArea(set) : cfg.grippers, placed, outlines, jumbo };
+        text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
+          : `${size(w)} × ${size(ht)} cm · ${ups} ups · Wastage ${waste}`;
+        if (row) {
+          legend.hidden = false;
+          legend.replaceChildren(...chosen.map((p) => h('span', { title: p.name },
+            h('i', { style: `background:${outlines.get(p.id).ink}`, 'aria-hidden': 'true' }), p.name)));
+        }
+      }
+    }
+    caption.title = caption.textContent = text;
+    redraw();
+  }
 
   /** The line under the fields: how many combinations, or why Run is off. */
   function count() {
@@ -533,7 +676,7 @@ export function openAutoPlan(cfg) {
   function paint() {
     cancelAnimationFrame(frame);
     frame = 0;
-    if (!last) return;
+    if (!last) { updatePreview(); return; }
     const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100);
     bar.firstChild.style.width = pct + '%';
     bar.setAttribute('aria-valuenow', String(pct));
@@ -553,9 +696,11 @@ export function openAutoPlan(cfg) {
         ? [h('div', null, t), ...plan.strips.map((_, k) => h('div', null, btn(`Strip ${k + 1}`, { title: `Apply strip ${k + 1} to the layout`, 'aria-label': `Apply strip ${k + 1}`, onclick: () => apply(on, plan, k) }))),
           h('div', null, btn('Apply all strips', { title: 'Strip 1 on this layout, each other print size on a layout of its own', onclick: () => applyAll(on, plan) }))]
         : btn(t, off ? { disabled: true } : undefined));
+      const cells = planCells(kind, plan, bestEqual, last.perSet);
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
         : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
-        planCells(kind, plan, bestEqual, last.perSet).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+        cells.map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+      previewRows.set(tr, { kind, plan, off, waste: cells[6][0] });
       if (here) { tr.classList.add('on'); pinned = tr; }
       return tr;
     }));
@@ -567,6 +712,7 @@ export function openAutoPlan(cfg) {
     const others = rows.filter((r) => r !== pinned);
     body.replaceChildren(...(pinned && others.length ? [pinned, h('tr', { class: 'apgap' }, h('td', { colspan: cols }, 'Other plans')), ...others] : rows));
     shown(rows);
+    updatePreview();
   }
 
   function shown(rows) {
@@ -586,6 +732,7 @@ export function openAutoPlan(cfg) {
         h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!worker || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]), here && h('span', { class: 'aponl' }, '✓ on layout')),
         h('td', { title: names }, placed.map((t) => h('div', null, t))),
         h('td', null, waste[0]));
+      previewRows.set(tr, { kind: row.kind, row, off: locked, waste: waste[0] });
       if (here) { tr.classList.add('on'); pinned = tr; }
       return tr;
     });
@@ -674,6 +821,7 @@ export function openAutoPlan(cfg) {
     table.hidden = true;
     none.hidden = false;
     none.textContent = 'Searching…';
+    updatePreview();
     bar.firstChild.style.width = '0%';
     bar.setAttribute('aria-valuenow', '0');
     status.textContent = 'Searching…';
@@ -699,6 +847,7 @@ export function openAutoPlan(cfg) {
     runBtn.disabled = true;
     stopBtn.disabled = false;
     lock(true);
+    updatePreview();
     stopBtn.focus();
     worker.postMessage({ input });
   }
@@ -706,6 +855,7 @@ export function openAutoPlan(cfg) {
   function close() {
     end('Stopped');                                             // closed mid-run: what was found is kept (a no-op when idle)
     cancelAnimationFrame(frame);
+    previewResize.disconnect();
     document.removeEventListener('keydown', onKey, true);
     back.remove();
     prevFocus?.focus?.();
@@ -721,5 +871,6 @@ export function openAutoPlan(cfg) {
   document.addEventListener('keydown', onKey, true);
   document.body.append(back);
   pick();
+  previewResize.observe(canvas);
   dlg.querySelector('.pd-body input:not([data-testid="ap-search"])')?.focus();      // as before the search box: the first tick
 }

@@ -65,6 +65,19 @@ export function sheetPlans({ jumboL, jumboW, needW, needH, perSheet, partArea })
 // shortcut: past these the view draws only the cut area (counts and shading stay right); raise them if a bigger jumbo has to show every sheet
 const DRAW_SHEETS = 400, DRAW_PARTS = 20000;
 
+/** Auto plan preview: use the searched cut, or make one strip for the print size and turn the row used. */
+export function planJumbo({ kind, base, w, h, ups, strip, cut }) {
+  const { jumboL = 0, jumboW = 0, rollW = 0 } = base;
+  const roll = kind === 'roll', W = roll ? rollW : jumboW;
+  const turned = strip ? roll !== !!strip.turned : roll;
+  const [along, across] = turned ? [h, w] : [w, h];
+  const count = (side, step) => Math.min(16, Math.floor((side + TOL / 10) / step));
+  const exact = cut || { kind, side: 'W', jumboL, jumboW, rollW, strips: [{ size: W, w, h, turned, ups,
+    nL: strip?.nL ?? count(jumboL, along), nW: (roll ? strip?.n : strip?.nW) ?? count(W, across) }] };
+  return jumboView({ kind, jumboL, jumboW, rollW, rollLen: roll && !cut ? along : 0,
+    sheetW: w * 10, sheetH: h * 10, perSheet: ups, partArea: 0, cut: exact });
+}
+
 /**
  * The Jumbo view: the current print sheet (sheetW × sheetH mm) cut from the jumbo sheet or roll, in cm, 0,0 at the jumbo's top left, y down;
  * its L (a roll's length) runs along x. Counts are sheetPlans' / rollPlans' with need = the sheet itself. parts: polygons in sheet mm, y up.

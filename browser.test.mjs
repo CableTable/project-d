@@ -13357,6 +13357,108 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 395: Auto plan previews the hovered or focused row, applies on click, and shows the Jumbo cut', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4);
+    addEntities(doc, roundRect(0, 0, 100, 60, 12));
+    await t('picker').setInputFiles({ name: 'ap-preview-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'ap-preview-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4);
+    for (const [k, value] of Object.entries({ jumboL: '123', jumboW: '42', gripTop: '5' })) {
+      await page.locator(`[data-key=${k}]`).fill(value); await page.locator(`[data-key=${k}]`).blur();
+    }
+    const open = t('autoplan'), dlg = t('ap-dialog'), canvas = t('ap-preview'), caption = t('ap-preview-caption');
+    const text = () => caption.textContent({ timeout: 1500 });
+    const rows = t('ap-table').locator('tbody tr[data-kind]'), cell = (row) => rows.nth(row).locator('td').nth(1);
+    const printSize = (row) => cell(row).locator('div').first().textContent();
+    const checkSize = (value) => becomes(async () => (await text()).split(' · ')[0], `${value} cm`, `preview for ${value}`);
+    const pixels = () => canvas.evaluate((el) => el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v));
+    await open.click();
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'run complete');
+    assert.equal(await canvas.count(), 1, 'Run has a preview canvas');
+    await becomes(pixels, true, 'sheet preview draws pixels');
+    const first = await printSize(0), second = await printSize(1);
+    assert.notEqual(first, second);
+    await checkSize(first);
+    await cell(1).hover(); await checkSize(second);
+    assert.equal(await t('ap-table').locator('.aponl').count(), 0, 'hover leaves the layout alone');
+    await caption.hover(); await checkSize(first);
+    await rows.nth(1).getByRole('button').focus(); await checkSize(second);
+    await t('ap-run').focus(); await checkSize(first);
+    await cell(1).click(); await dlg.waitFor({ state: 'detached' });
+    await open.click();
+    await becomes(() => rows.first().locator('.aponl').textContent(), '✓ on layout', 'row 2 was applied');
+    await becomes(() => printSize(0), second, 'row 2 moved to the top');
+    await caption.hover();
+    await checkSize(second);
+    const shot = async (path) => {
+      await dlg.screenshot({ path });
+      assert.ok(readFileSync(path).length > 1000, path);
+    };
+    mkdirSync('shots-395', { recursive: true });
+    await cell(1).hover(); await checkSize(first);
+    await shot('shots-395/395-preview.png');
+    const theme = await page.locator('html').getAttribute('data-theme');
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await t('ap-preview-jumbo').click();
+    await becomes(async () => (await text()).startsWith('Jumbo sheet 123 × 42 cm · '), true, 'Jumbo caption');
+    await becomes(pixels, true, 'Jumbo cut draws pixels');
+    await cell(1).hover();
+    await becomes(text, 'Jumbo sheet 123 × 42 cm · 23 sheets', 'both strips in the first ranked row');
+    await shot('shots-395/395-preview-dark.png');
+    await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
+    await page.keyboard.press('Escape');
+
+    const made = newLayout('Preview this sheet');
+    Object.assign(made.s, { sheetW: 85, sheetH: 45, gripTop: 3, gripLeft: 5 });
+    for (const [i, name] of ['First part', 'Second part', 'Spare part'].entries()) {
+      const raw = newDoc(4); addEntities(raw, roundRect(0, 0, 15 + i * 5, 12, 1));
+      const partId = String(i + 1);
+      made.parts[partId] = makePart(partId, name, raw, 1);
+      made.placed.push({ partId, x: 60, y: i * 14, rot: 0, mirrorX: false, mirrorY: false });
+    }
+    await t('picker').setInputFiles({ name: 'ap-preview-this-sheet.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'ap-preview-this-sheet.dxf');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    const spare = dlg.getByRole('checkbox', { name: 'Spare part' });
+    await spare.uncheck();
+    await becomes(text, 'Run to see a layout', 'no rows');
+    await becomes(pixels, false, 'blank before Run');
+    await t('ap-mode-sets').click();
+    await t('ap-maxSets').fill('2');
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'This sheet run complete');
+    await checkSize('8.5 × 4.5');
+    await becomes(() => t('ap-preview-jumbo').isVisible(), false, 'no Jumbo pick for This sheet');
+    const key = dlg.locator('.ap-preview-legend span');
+    await becomes(() => key.allTextContents(), ['First part', 'Second part'], 'Sets legend');
+    assert.equal(new Set(await key.locator('i').evaluateAll((nodes) => nodes.map((node) => node.style.backgroundColor))).size, 2);
+    await becomes(pixels, true, 'Sets preview draws pixels');
+    await spare.check();
+    await becomes(text, 'Run to see a layout', 'row locked after the ticked parts change');
+    await becomes(pixels, false, 'locked preview is blank');
+    await page.keyboard.press('Escape');
+
+    const small = newLayout('Too many ups'), raw = newDoc(4);
+    addEntities(raw, roundRect(0, 0, 1, 1, 0));
+    small.parts.tiny = makePart('tiny', 'Tiny part', raw, 1);
+    Object.assign(small.s, { gridPart: 'tiny', sheetW: 85, sheetH: 45, fit: false, rows: 1, cols: 1, jumboL: 60, jumboW: 10, gapX: 0, gapY: 0 });
+    await t('picker').setInputFiles({ name: 'ap-preview-many-ups.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(small))) });
+    await waitTab(page, 'ap-preview-many-ups.dxf');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    await t('ap-upsAcross-max').fill('501'); await t('ap-upsAcross-min').fill('501'); await t('ap-upsAlong-max').fill('1');
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'oversize grid run complete');
+    await becomes(text, 'Too many ups to draw', 'grid past the layout limit');
+    await becomes(pixels, false, 'oversize grid is blank');
+    await page.keyboard.press('Escape');
+    console.log('395: Sheet pixels, hover and focus, applied row, whole Jumbo cut, This sheet Sets legend, empty, locked and oversized previews, screenshots');
+  });
+
   await step('TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
