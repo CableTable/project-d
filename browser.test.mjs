@@ -214,7 +214,7 @@ try {
   // 'lasso-window' / 'lasso-crossing' = press-drag through 3+ points; keys are held for the whole gesture. Waits two frames (the file's `frames()` is defined later).
   const boxSelect = async (kind, pts, keys = []) => {
     const lasso = kind.startsWith('lasso-');
-    if (!['window', 'crossing', 'lasso-window', 'lasso-crossing'].includes(kind) || (lasso ? pts.length < 3 : pts.length !== 2)) throw new Error(`boxSelect(${kind}): bad kind or point count ${pts.length}`);
+    if (!['window', 'crossing', 'lasso-window', 'lasso-crossing'].includes(kind) || (lasso ? pts.length < 3 : pts.length !== 2) || (kind === 'window' && !(pts[0].x < pts[1].x)) || (kind === 'crossing' && !(pts[0].x > pts[1].x))) throw new Error(`boxSelect(${kind}): bad kind, point count ${pts.length} or direction (window runs left to right, crossing right to left)`);
     for (const k of keys) await page.keyboard.down(k);
     try {
       if (lasso) { await page.mouse.move(pts[0].x, pts[0].y); await page.mouse.down(); for (const p of pts.slice(1)) await page.mouse.move(p.x, p.y); await page.mouse.up(); }
@@ -7333,7 +7333,7 @@ try {
       assert.equal(await preview.isVisible(), false, 'Esc closes the lasso');
       await boxSelect('window', [await at(325, 80), await at(365, 130)]); await selected(0);
       await click(140, 130); await selected(1);
-      await trace([325, 80], [325, 130], [365, 130]); await page.mouse.up(); await selected(0);
+      await boxSelect('lasso-window', [await at(325, 80), await at(325, 130), await at(365, 130)]); await selected(0);
       await click(200, 205); await click(140, 130); await selected(1);
       assert.equal(await preview.isVisible(), false, 'a click on a part completes the rectangle');
     } finally {
@@ -10036,7 +10036,7 @@ try {
     await waitColour(...redAt, (c) => near(c, RED), 'Undo brings it back');
     await page.keyboard.press('Escape');
     // a window round the turned picture takes it alone; a crossing over one corner of the red one takes that alone
-    const rectangle = async (a, b) => { await click(...a); await click(...b); };
+    const rectangle = async (a, b) => { await boxSelect(a[0] < b[0] ? 'window' : 'crossing', [await at(...a), await at(...b)]); };
     await rectangle([52, 8], [82, 33]); await waitSel('1 selected');
     await page.keyboard.press('Escape'); await waitSel('0 selected');
     await rectangle([46, 5], [40, 16]); await waitSel('1 selected');
@@ -32576,7 +32576,7 @@ try {
     // a loose line plus the leader (it would stay put in a mode): refused the same way, nothing moves
     await page.keyboard.press('Escape'); await typeCmd('line'); await typeCmd('50,260'); await typeCmd('300,260'); await typeCmd(''); await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
     const w0 = await at(20, 140), w1 = await at(330, 280);
-    await page.mouse.click(w0.x, w0.y); await page.mouse.click(w1.x, w1.y); await frames();     // TODO 391a: a click-click window (a drag is a lasso)
+    await boxSelect('window', [w0, w1]);     // TODO 391a: a click-click window (a drag is a lasso)
     await said(/^2 parts selected/);
     await hotGrip(await gripId('b')); await press(' ');
     await said(/^Specify stretch point or/);
@@ -33383,7 +33383,7 @@ try {
     };
     const key = async (k) => { await page.locator('[data-testid=cmd-input]').evaluate((e) => e.blur()); await page.keyboard.press(k); };
     const box = async (x0, y0, x1, y1) => {
-      await click(x0, y0); await click(x1, y1);
+      await boxSelect('window', [await at(x0, y0), await at(x1, y1)]);
     };
     const red = async (x, y) => {
       await page.mouse.move(2, 2); await page.waitForTimeout(100);
@@ -38887,15 +38887,15 @@ try {
     }
     await menuItem('View', 'Theme: light');
     const locked = 'Layer Locked member is locked: unlock it in the Objects tab to pick this';
-    await click(210, 120); await click(150, 90); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
-    await click(215, 125); await click(240, 145); assert.match(await prompt(), /^0 entities inside the box/);
-    await click(90, 170); await click(210, 90); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
+    await boxSelect('crossing', [await at(210, 120), await at(150, 90)]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
+    await boxSelect('window', [await at(215, 125), await at(240, 145)]); assert.match(await prompt(), /^0 entities inside the box/);
+    await boxSelect('window', [await at(90, 170), await at(210, 90)]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
     await t('ptab-objects').click();
     const layer = page.locator('[data-testid=obj-tree] .or.layer[data-layer="Locked member"]');
     await layer.locator('[data-act=lock]').click();
     await layer.locator('[data-act=vis]').click();
     await t('ptab-drawing').click();
-    await click(210, 120); await click(150, 90); await waitSel('0 selected');
+    await boxSelect('crossing', [await at(210, 120), await at(150, 90)]); await waitSel('0 selected');
     await said(/0 entities touching the box/);
     assert.deepEqual(geometry97b(await savedDoc()), geometry97b(raw));
     await closeTabs(/./);
@@ -38930,9 +38930,9 @@ try {
     await key97b('Escape'); await click(150, 100); await waitSel('Group of 2');
     await click(150, 100, { shift: true }); await waitSel('0 selected');
     await click(150, 100, { shift: true }); await waitSel('Group of 2');
-    await key97b('Escape'); await click(90, 115); await click(210, 90); await waitSel('0 selected');
-    await click(210, 115); await click(90, 90); await waitSel('Group of 2');
-    await key97b('Escape'); await click(90, 175); await click(210, 90); await waitSel('Group of 2');
+    await key97b('Escape'); await boxSelect('window', [await at(90, 115), await at(210, 90)]); await waitSel('0 selected');
+    await boxSelect('crossing', [await at(210, 115), await at(90, 90)]); await waitSel('Group of 2');
+    await key97b('Escape'); await boxSelect('window', [await at(90, 175), await at(210, 90)]); await waitSel('Group of 2');
     await page.locator('[data-ribbon-tab=Home]').click();
     const panel = page.locator('.ribbon-body [data-panel=Groups]');
     assert.equal(await panel.getByRole('button', { name: 'Group', exact: true }).isDisabled(), true);
@@ -40185,11 +40185,11 @@ try {
   await step('TODO 97g2: Drawings crossing preselection, ordinary window, Enter second point, displacement default and locked layer skipped', async () => {
     const input = doc97g2(); addLayer(input, 'Locked'); addEntities(input, dxfLine(100, 140, 200, 140, { layer: 'Locked' }));
     await open97c(input, 'stretch97g2-pre.dxf');
-    await click(210, 110); await click(190, 90); await typeCmd('STR'); assert.equal(await prompt(), base97g2);
+    await boxSelect('crossing', [await at(210, 110), await at(190, 90)]); await typeCmd('STR'); assert.equal(await prompt(), base97g2);
     await typeCmd('10,5'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(await savedDoc())[0], [100, 100, 210, 105], 'Enter uses first point as displacement from origin');
     await key97c('Control+z'); await clear97g2();
-    await click(90, 90); await click(210, 310); await typeCmd('stretch'); assert.equal(await prompt(), base97g2); await key97c('Enter');
+    await boxSelect('window', [await at(90, 90), await at(210, 310)]); await typeCmd('stretch'); assert.equal(await prompt(), base97g2); await key97c('Enter');
     assert.equal(await prompt(), 'Specify displacement <10.0000, 5.0000>:'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(await savedDoc())[0], [110, 105, 210, 105], 'ordinary window moves whole with remembered displacement');
     await key97c('Control+z'); await clear97g2();
@@ -40203,9 +40203,7 @@ try {
   await step('TODO 97g2: Drawings crossing lasso preselection stretches only the points inside the lasso (391a)', async () => {
     await open97c(doc97g2(), 'stretch97g2-lasso.dxf'); const before = (await savedDoc()).entities;
     const path = [[215, 90], [215, 240], [190, 240], [190, 95], [185, 95]];       // ends left of its start: crossing; holds the line's right end and two polyline vertices
-    const p0 = await at(...path[0]); await page.mouse.move(p0.x, p0.y); await page.mouse.down();
-    for (const q of path.slice(1)) { const p = await at(...q); await page.mouse.move(p.x, p.y, { steps: 4 }); }
-    await page.mouse.up(); await frames();
+    await boxSelect('lasso-crossing', await Promise.all(path.map((q) => at(...q))));
     await typeCmd('STR'); await said(/^Specify base point or \[Displacement\] <Displacement>:$/); await typeCmd('10,5'); await key97c('Enter');
     const raw = await savedDoc();
     assert.deepEqual(lineEnds97c(raw), [[100, 100, 210, 105], [100, 300, 200, 300]], 'only the end inside the lasso moves');
