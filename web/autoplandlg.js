@@ -17,6 +17,8 @@ const PRINT = [['printL', 'Print size L'], ['printW', 'Print size W']];
 
 const num = (text) => (String(text).trim() === '' ? NaN : Number(text));
 const bad = (message) => { throw new RangeError(message); };
+const validPerSet = (v) => Number.isSafeInteger(v) && v >= 1;
+const stripUps = (s, perSet = 1) => Math.floor(s.cols * s.rows / perSet) * perSet;
 
 /** The fields as typed, each time the dialog opens. at: the layout's { gapX, gapY, grip } (mm). */
 export function autoPlanDefaults({ gapX, gapY, grip }) {
@@ -56,8 +58,9 @@ export function autoPlanRun(saved) {
     && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && [s.size, s.sheets, s.n, s.along, s.nL, s.nW].every((v) => v === undefined || from(v)) && extra(s.extraCols) && extra(s.extraRows);
   const rows = (a, max, keys) => list(a, max, (p) => keys.every((k) => from(p[k])) && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
   if (!saved || !rows(saved.sheet, 10, ['parts', 'waste']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct'])) return null;
-  const { base, sheet, roll, on, partId } = saved;
-  return { base, ...(typeof partId === 'string' && { partId }), sheet, roll, on, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
+  const { base, sheet, roll, on, partId, perSet } = saved;
+  return { base, ...(typeof partId === 'string' && { partId }), ...(validPerSet(perSet) && { perSet }), sheet, roll, on,
+    pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
 }
 
 /**
@@ -68,7 +71,7 @@ export function autoPlanManyRun(saved) {
   const from = (v, min = 0) => Number.isFinite(v) && v >= min;
   const list = (a, max, ok) => Array.isArray(a) && a.length <= max && a.every((x) => !!x && ok(x));
   if (!saved || !list(saved.parts, MAX_PIECES, (p) => typeof p.id === 'string' && from(p.w) && from(p.h))) return null;
-  const { base, parts, mode, names, gap, grip, rows, on } = saved, ids = new Set(parts.map((p) => p.id));
+  const { base, parts, mode, names, gap, grip, rows, on, perSet } = saved, ids = new Set(parts.map((p) => p.id));
   const row = (r) => ['sheet', 'roll', 'this'].includes(r.kind) && from(r.w, 0.1) && from(r.h, 0.1) && [r.total, r.sets, r.waste].every((v) => from(v))
     && Array.isArray(r.counts) && r.counts.length === parts.length && r.counts.every((v) => from(v))
     && list(r.placements, MAX_PIECES, (p) => ids.has(p.partId) && [p.x, p.y, p.rot].every((v) => Number.isFinite(v)));
@@ -76,6 +79,7 @@ export function autoPlanManyRun(saved) {
     || !Array.isArray(names) || names.length !== parts.length || !names.every((t) => typeof t === 'string')
     || !list(rows, 10, row)) return null;
   return { base, parts, mode, names, gap, grip, rows, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped',
+    ...(mode === 'sets' && perSet?.length === parts.length && list(perSet, MAX_PIECES, validPerSet) && { perSet }),
     ...(Number.isInteger(on) && { on }), latest: saved.latest === true };
 }
 
@@ -128,26 +132,26 @@ const sheetKey = (set) => JSON.stringify({ ...set, sheetW: Math.min(set.sheetW, 
 export const stripsDiffer = (plan) => new Set(plan.strips.map((s) => sheetKey(stripSettings(s)))).size > 1;
 
 /** What the layout keeps of a cut plan (s.stripCut, drawn by printsize.js jumboView), or null. kind: 'sheet' | 'roll'; base: the jumbo searched, cm. */
-export function stripCutOf(kind, plan, base) {
+export function stripCutOf(kind, plan, base, perSet = 1) {
   if (!plan.side || plan.strips.length < 2) return null;
   const roll = kind === 'roll';
   return { kind, side: plan.side, jumboL: base?.jumboL || 0, jumboW: base?.jumboW || 0, rollW: base?.rollW || 0,
     strips: plan.strips.map((s) => ({ size: s.size, w: s.w, h: s.h, turned: roll ? !s.turned : !!s.turned,     // turned: down the Jumbo view
-      ups: s.cols * s.rows, nL: roll ? 0 : s.nL, nW: roll ? s.n : s.nW })) };
+      ups: stripUps(s, perSet), nL: roll ? 0 : s.nL, nW: roll ? s.n : s.nW })) };
 }
 
 /** The strips of a cut plan that need a layout each: strip 1, then every other print size. → [{ k, set }] */
-export function stripLayouts(plan) {
+export function stripLayouts(plan, perSet = 1) {
   const seen = new Map();
-  plan.strips.forEach((_, k) => { const set = planSettings(plan, k), key = sheetKey(set); if (!seen.has(key)) seen.set(key, { k, set }); });
+  plan.strips.forEach((_, k) => { const set = planSettings(plan, k, perSet), key = sheetKey(set); if (!seen.has(key)) seen.set(key, { k, set }); });
   return [...seen.values()];
 }
 
 /** The layout settings strip i of a plan sets (layoutdoc.js keys, mm). RangeError when a layout cannot hold it. */
-export function planSettings(plan, i = 0) {
+export function planSettings(plan, i = 0, perSet = 1) {
   const set = stripSettings(plan.strips[i]);
   if (set.cols > MAX_LINE || set.rows > MAX_LINE || set.cols * set.rows > MAX_COUNT) bad(`Too many ups for a layout grid (${MAX_LINE} a line, ${MAX_COUNT} in all), so it was not applied.`);
-  return set;
+  return perSet > 1 ? { ...set, gridPerSet: perSet } : set;
 }
 
 /** An empty box is 0 (no limit); anything below 0 or not a number is a RangeError with `message`. */
@@ -211,24 +215,27 @@ export function manySettings(run, row) {
 }
 
 /** One many-part row as the table's cells, each a list of lines. names: the ticked parts', in the row's counts order. */
-export function manyCells(mode, row, names) {
+export function manyCells(mode, row, names, perSet = []) {
   const each = row.counts.join(' + ');
+  const sets = `${row.sets} set${row.sets === 1 ? '' : 's'}`;
+  const summary = perSet.some((count) => count > 1) ? `${sets} (${row.total} parts)` : `${sets} = ${row.sets} of each`;
   return [
     row.kind === 'this' ? ['This sheet', `${size(row.w)} × ${size(row.h)}`] : [`${size(row.w)} × ${size(row.h)}`, row.kind === 'roll' ? 'Roll' : 'Sheet'],
-    mode === 'sets' ? [`${row.sets} set${row.sets === 1 ? '' : 's'} = ${row.sets} of each`] : [`${row.total} part${row.total === 1 ? '' : 's'}`, each],
+    mode === 'sets' ? [summary] : [`${row.total} part${row.total === 1 ? '' : 's'}`, each],
     [`${size(row.waste)} %`],
     names.map((name, i) => `${name} ${row.counts[i]}`).join(', '),
   ];
 }
 
 /** The typed fields → autoplan.js's input and how many combinations it is. base: part and jumbo. RangeError with the reason. */
-export function autoPlanInput(base, typed) {
+export function autoPlanInput(base, typed, perSet = 1) {
   const input = { ...base, multi: typed.multi };
   for (const [key] of RANGES) input[key] = { min: num(typed[key].min), max: num(typed[key].max), step: num(typed[key].step) };
   Object.assign(input, sizeLimits(typed));
-  // Sets of one part: the grid search, with the ups on one print sheet capped (grill-373 F3)
+  // Sets of one part: the grid search keeps whole sets and caps the pieces per print sheet.
   const most = maxSetsOf(typed);
-  if (most) input.maxUps = most;
+  if (typed.mode === 'sets' && perSet > 1) input.perSet = perSet;
+  if (most) input.maxUps = most * (input.perSet || 1);
   if (typed.multi) {
     const strips = num(typed.strips), stripStep = num(typed.stripStep);
     if (![2, 3, 4].includes(strips)) bad('Strips per side: 2, 3 or 4');
@@ -247,8 +254,8 @@ const n = (v) => String(round2(v));
 const rollSheetsPerMetre = (s) => s.n * 100 / s.along;
 
 // Add the displayed lane rates so the total and gain agree with the breakdown.
-function rollRateShown(plan) {
-  const rate = plan.strips.reduce((sum, s) => sum + round2(rollSheetsPerMetre(s) * s.cols * s.rows), 0);
+function rollRateShown(plan, perSet) {
+  const rate = plan.strips.reduce((sum, s) => sum + round2(rollSheetsPerMetre(s) * stripUps(s, perSet)), 0);
   return Number.isFinite(rate) ? round2(rate) : round2(plan.perMetre);
 }
 
@@ -256,11 +263,11 @@ function rollRateShown(plan) {
  * One plan as the table's cells. One print size cut into strips says it once, with the sheets per jumbo (roll: per metre) of each strip;
  * strips that differ give "60x40 x5 + 50x35 x4" and a line each for the grid. kind: 'sheet' | 'roll'.
  */
-export function planCells(kind, plan, bestEqual) {
+export function planCells(kind, plan, bestEqual, perSet = 1) {
   const roll = kind === 'roll', differ = stripsDiffer(plan), per = roll ? rollSheetsPerMetre : (s) => s.sheets;
   const lines = (f) => (differ ? plan.strips : plan.strips.slice(0, 1)).map(f);
   const gap = (extra) => (extra.length ? ` + ${extra.map((e) => n(e.mm)).join(', ')}` : '');
-  const rate = roll ? rollRateShown(plan) : plan.parts;
+  const rate = roll ? rollRateShown(plan, perSet) : plan.parts;
   const parts = [roll ? `${n(rate)} per m` : `${rate} per jumbo`];
   const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`);
   if (!differ && plan.strips.length > 1) {
@@ -270,14 +277,17 @@ export function planCells(kind, plan, bestEqual) {
   if (roll && unequalLanes(plan)) {
     printSizes.push(`Lanes ${plan.strips.map((s) => n(s.size)).join(' + ')} cm`);
     if (bestEqual?.perMetre > 0 && plan.perMetre > bestEqual.perMetre + 1e-6) {
-      const gain = size((rate / rollRateShown(bestEqual) - 1) * 100);
+      const gain = size((rate / rollRateShown(bestEqual, perSet) - 1) * 100);
       if (+gain > 0 && Number.isFinite(+gain)) parts.push(`+${gain} %`);
     }
   }
   return [
     [kind === 'roll' ? 'Roll' : 'Sheet'],
     printSizes,
-    lines((s) => `${s.cols} × ${s.rows} (${s.cols * s.rows})`),
+    lines((s) => {
+      const ups = stripUps(s, perSet), sets = ups / perSet;
+      return `${s.cols} × ${s.rows} (${ups})` + (perSet > 1 ? ` = ${sets} set${sets === 1 ? '' : 's'}` : '');
+    }),
     lines((s) => `${n(s.gapX)}${gap(s.extraCols)} × ${n(s.gapY)}${gap(s.extraRows)}`),
     lines((s) => n(s.grip)),
     parts,
@@ -299,9 +309,13 @@ export function openAutoPlan(cfg) {
   const typed = autoPlanTyped(autoPlanDefaults(cfg), cfg.saved);
   // kept / keptMany: what the layout holds; last: what the table shows
   let kept = autoPlanRun(cfg.saved?.run), keptMany = autoPlanManyRun(cfg.saved?.many), last = null;
-  // the last run was for several parts: they are ticked again, so its rows show
+  // Tick the parts of the last many-part run, or the part of a one-part Sets run, so its rows and counts show.
   const again = keptMany?.latest ? keptMany.parts.map((p) => p.id).filter((id) => cfg.parts.some((p) => p.id === id)) : [];
-  const ticked = new Set(again.length > 1 ? again : cfg.ticked);
+  const oneAgain = !keptMany?.latest && kept?.perSet && cfg.parts.some((p) => p.id === kept.partId);
+  const ticked = new Set(again.length > 1 ? again : oneAgain ? [kept.partId] : cfg.ticked);
+  const perSetText = new Map();
+  if (keptMany?.latest) keptMany.perSet?.forEach((n, i) => perSetText.set(keptMany.parts[i].id, String(n)));
+  if (oneAgain) perSetText.set(kept.partId, String(kept.perSet));
   const prevFocus = document.activeElement;
   let worker = null, ready = null, asked = false, frame = 0;
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
@@ -311,16 +325,16 @@ export function openAutoPlan(cfg) {
   const save = () => cfg.onTyped({ ...typed, ...(kept && { run: kept }), ...(keptMany && { many: keptMany }) });
 
   const boxes = [];       // greyed again when the fields lock and unlock around a run
-  const field = (testid, label, get, set, rule, chooseStep = true) => {
-    const input = h('input', { class: 'fld nbox', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
-    input.addEventListener('input', () => { set(input.value); count(); save(); });
+  const field = (testid, label, get, set, rule, { chooseStep = true, keepTyped = true, inputmode = 'decimal' } = {}) => {
+    const input = h('input', { class: 'fld nbox', type: 'text', inputmode, autocomplete: 'off', value: get(), 'aria-label': label, 'data-testid': 'ap-' + testid });
+    input.addEventListener('input', () => { set(input.value); count(); if (keepTyped) save(); });
     const box = numStepper(input, label, rule, { chooseStep });
     boxes.push(box);
     return box;
   };
   const rangeRow = ([key, label], parts = ['min', 'max', 'step']) => [h('span', null, label),
     ...parts.map((end) => field(`${key}-${end}`, `${label} ${end}`, () => typed[key][end], (v) => { typed[key][end] = v; },
-      () => autoPlanRule(key, end, typed[key].step), end === 'step' || key.startsWith('print'))),
+      () => autoPlanRule(key, end, typed[key].step), { chooseStep: end === 'step' || key.startsWith('print') })),
     ...(parts.length < 3 ? [h('span')] : [])];
   const upsRows = RANGES.slice(0, 2).flatMap((r) => rangeRow(r)), upsAllRow = rangeRow(['upsAll', 'Ups (all parts)'], ['min', 'max']);
   const heads = [h('span'), h('span', { class: 'lbl' }, 'Min'), h('span', { class: 'lbl' }, 'Max'), h('span', { class: 'lbl' }, 'Step')];
@@ -354,8 +368,7 @@ export function openAutoPlan(cfg) {
     return h('div', { class: 'apseg', role: 'group', 'aria-label': label }, options.map(([, , hint], i) => h('div', null, buttons[i], hint && h('span', { class: 'lbl' }, hint))));
   };
   const maxSets = named('Max sets (empty = as many as fit)', one('maxSets', 'Max sets'));
-  const mode = choice('mode', 'mode', 'Mode', [['fill', 'Fill', 'Search picks how many of each'], ['sets', 'Sets', 'Most whole sets']], () => { maxSets.hidden = typed.mode !== 'sets'; });
-  maxSets.hidden = typed.mode !== 'sets';
+  const mode = choice('mode', 'mode', 'Mode', [['fill', 'Fill', 'Search picks how many of each'], ['sets', 'Sets', 'Most whole sets']], () => showPerSet());
   // for two or more parts; the one-part grid search lays the part as it is
   const turnStep = named('Angle step, degrees', one('turnStep', 'Angle step, degrees'));
   const turns = choice('turns', 'turns', 'Turns', [['free', 'Best fit (any angle)', `Whole degrees, ${BUDGET / 1000} s a size, ${CAP / 60000} min a Run`], ['all', 'Angle step', `${STEP_BUDGET / 1000} s a size, ${CAP / 60000} min a Run`]], () => { turnStep.hidden = typed.turns !== 'all'; });
@@ -363,18 +376,34 @@ export function openAutoPlan(cfg) {
 
   const list = cfg.parts.map((p, i) => {
     const box = h('input', { type: 'checkbox', checked: ticked.has(p.id), 'data-testid': `ap-tick-${i}`, 'aria-label': p.name });
-    box.addEventListener('change', () => { if (box.checked) ticked.add(p.id); else ticked.delete(p.id); pick(); });
-    return h('label', { class: 'nrow', 'data-testid': `ap-row-${i}` }, box, h('span', { class: 'nth' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
+    const stepper = field(`perSet-${i}`, `Count in a set for ${p.name}`, () => perSetText.get(p.id) ?? '1',
+      (v) => perSetText.set(p.id, v), () => ({ step: 1, lo: 1 }), { chooseStep: false, keepTyped: false, inputmode: 'numeric' });
+    const input = stepper.querySelector('input');
+    const countBox = h('div', { class: 'ap-per-set' }, h('span', { 'aria-hidden': 'true' }, 'x'), stepper);
+    box.addEventListener('change', () => {
+      if (box.checked) ticked.add(p.id);
+      else { ticked.delete(p.id); perSetText.delete(p.id); input.value = '1'; }
+      pick();
+    });
+    const label = h('label', { class: 'nrow', 'data-testid': `ap-row-${i}` }, box, h('span', { class: 'nth' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
       h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`));
+    return { row: h('div', { class: 'ap-part-row' }, label), countBox, box };
   });
+  function showPerSet() {
+    maxSets.hidden = typed.mode !== 'sets';
+    for (const { row, countBox, box } of list) {
+      if (!maxSets.hidden && box.checked) row.append(countBox);
+      else countBox.remove();
+    }
+  }
   const partsHead = h('span', { class: 'lbl', 'data-testid': 'ap-parts-head' }, 'Parts');
   const search = h('input', { class: 'fld', type: 'text', placeholder: 'Search by name', 'aria-label': 'Search parts by name', 'data-testid': 'ap-search', autocomplete: 'off' });
   const noMatch = h('span', { class: 'lbl', 'data-testid': 'ap-nomatch', hidden: true });
   // rows that do not match hide, their ticks stay; the heading says how many ticked ones are hidden
   const filterParts = () => {
     const text = search.value;
-    cfg.parts.forEach((p, i) => { list[i].hidden = !partMatches(p.name, text); });
-    const none = !!text.trim() && list.every((row) => row.hidden);
+    cfg.parts.forEach((p, i) => { list[i].row.hidden = !partMatches(p.name, text); });
+    const none = !!text.trim() && list.every(({ row }) => row.hidden);
     noMatch.hidden = !none;
     noMatch.textContent = none ? `No part matches "${text.trim()}"` : '';
     partsHead.textContent = partsHeading(cfg.parts, ticked, text);
@@ -383,7 +412,7 @@ export function openAutoPlan(cfg) {
   const left = h('div', { class: 'pd-left' },
     partsHead,
     list.length ? search : null, list.length ? noMatch : null,
-    list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
+    list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
     h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
     h('span', { class: 'lbl' }, 'Turns'), turns, turnStep);
 
@@ -431,6 +460,11 @@ export function openAutoPlan(cfg) {
     else if (!jumbo && part) warn.textContent = 'Set a jumbo (sheet or roll) to plan.';
     else {
       try {
+        const perSet = typed.mode === 'sets' ? chosen.map((p) => {
+          const v = num(perSetText.get(p.id) ?? '1');
+          if (!validPerSet(v)) bad(`Count in a set for ${p.name}: a whole number from 1`);
+          return v;
+        }) : undefined;
         if (!part && !jumbo) {
           const sheet = thisSheet();
           if (!sheet) bad('The grippers leave no room on the sheet');
@@ -441,10 +475,11 @@ export function openAutoPlan(cfg) {
           ready = { many: true, input: { ...input, fixed: cfg.title ? [cfg.title] : [] }, sizes, base: { ...jumboCm, ...titleBase(cfg.title) } };
           countText.textContent = `${sizes} print size${sizes === 1 ? '' : 's'}`;
         } else {
-          ready = autoPlanInput(base, typed);
+          ready = autoPlanInput(base, typed, perSet?.[0]);
           countText.textContent = `${ready.total.toLocaleString('en-GB')} combinations`;
           warn.textContent = ready.total > WARN ? 'More than 1,000,000 combinations: this can take a long time.' : '';
         }
+        ready.perSet = perSet;
       } catch (err) {
         warn.textContent = err.message;
       }
@@ -455,6 +490,7 @@ export function openAutoPlan(cfg) {
   /** The ticks changed (or the dialog opened): one part searches and shows the layout's last run; several show its other rows. */
   function pick() {
     chosen = cfg.parts.filter((p) => ticked.has(p.id));
+    showPerSet();
     filterParts();
     const many = chosen.length > 1;
     part = chosen.length === 1 ? chosen[0] : null;
@@ -519,7 +555,7 @@ export function openAutoPlan(cfg) {
         : btn(t, off ? { disabled: true } : undefined));
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
         : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
-        planCells(kind, plan, bestEqual).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+        planCells(kind, plan, bestEqual, last.perSet).map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))), !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
       if (here) { tr.classList.add('on'); pinned = tr; }
       return tr;
     }));
@@ -545,7 +581,7 @@ export function openAutoPlan(cfg) {
     const focused = body.contains(document.activeElement) ? document.activeElement.closest('tr')?.dataset.key : null;
     let pinned = null;
     const rows = last.rows.map((row, i) => {
-      const key = keyOf(row), here = last.on === i, [sizeCell, placed, waste, names] = manyCells(last.mode, row, last.names);
+      const key = keyOf(row), here = last.on === i, [sizeCell, placed, waste, names] = manyCells(last.mode, row, last.names, last.perSet);
       const tr = h('tr', { 'data-kind': row.kind, 'data-key': key, ...(locked ? { class: 'apoff' } : { title: 'Apply this plan to the layout', onclick: () => applyMany(i) }) },
         h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!worker || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]), here && h('span', { class: 'aponl' }, '✓ on layout')),
         h('td', { title: names }, placed.map((t) => h('div', null, t))),
@@ -568,12 +604,12 @@ export function openAutoPlan(cfg) {
 
   /** A row (or one strip's button) clicked. Not while the search runs: the rows change under the pointer. */
   function apply(on, plan, k) {
-    applied(on, () => ({ ...planSettings(plan, k), stripCut: stripCutOf(on.kind, plan, kept.base) }), (set) => cfg.onApply(set, kept.partId));
+    applied(on, () => ({ ...planSettings(plan, k, kept.perSet), stripCut: stripCutOf(on.kind, plan, kept.base, kept.perSet) }), (set) => cfg.onApply(set, kept.partId));
   }
 
   /** "Apply all strips": every print size of the row at once. */
   function applyAll(on, plan) {
-    applied(on, () => stripLayouts(plan).map(({ k, set }) => ({ k, set: { ...set, stripCut: stripCutOf(on.kind, plan, kept.base) } })), (list) => cfg.onApplyAll(list, kept.partId));
+    applied(on, () => stripLayouts(plan, kept.perSet).map(({ k, set }) => ({ k, set: { ...set, stripCut: stripCutOf(on.kind, plan, kept.base, kept.perSet) } })), (list) => cfg.onApplyAll(list, kept.partId));
   }
 
   /** The row's settings (or why not), the row marked and saved, the dialog closed, then handed on. */
@@ -602,10 +638,11 @@ export function openAutoPlan(cfg) {
     if (!last) return;                                          // nothing came in: the layout keeps the run before
     const run = { pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped' };
     if (last.rows) {
-      const { base: searched, parts, mode, names, gap, grip, rows } = last;
-      keptMany = { base: searched, parts, mode, names, gap, grip, rows, ...run, latest: true };
+      const { base: searched, parts, mode, names, gap, grip, rows, perSet } = last;
+      keptMany = { base: searched, parts, mode, names, gap, grip, rows, ...(perSet && { perSet }), ...run, latest: true };
     } else {
-      kept = { base, partId: part.id, sheet: last.sheet, roll: last.roll, ...run };
+      const { sheet, roll, perSet } = last;
+      kept = { base, partId: part.id, sheet, roll, ...(perSet && { perSet }), ...run };
       if (keptMany) keptMany = { ...keptMany, latest: false };
     }
     save();
@@ -641,12 +678,13 @@ export function openAutoPlan(cfg) {
     bar.setAttribute('aria-valuenow', '0');
     status.textContent = 'Searching…';
     // many parts: the outlines go with the input; the rows are named in the ticked order, as their counts are. gap, grip, base: kept with the rows
+    const { perSet } = ready;
     const many = ready.many && { mode: ready.input.mode, names: chosen.map((p) => p.name), parts: chosen.map(({ id, w, h: ht }) => ({ id, w, h: ht })),
-      gap: ready.input.gap, grip: ready.input.grip || 0, base: ready.base };
+      gap: ready.input.gap, grip: ready.input.grip || 0, base: ready.base, perSet };
     let input = ready.input;
     if (many) {
       setHeads(manyHeads(many.mode));
-      try { input = { ...input, parts: chosen.map((p) => ({ id: p.id, poly: p.outline() })) }; } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
+      try { input = { ...input, parts: chosen.map((p, i) => ({ id: p.id, poly: p.outline(), perSet: perSet?.[i] })) }; } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     }
     const failed = (message) => end('Auto plan failed: ' + message);
     try {
@@ -654,7 +692,7 @@ export function openAutoPlan(cfg) {
     } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     worker.onmessage = (e) => {
       const m = e.data;
-      if (m.type === 'best') { last = { ...m, ...many }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end(m.capped ? `Stopped at ${CAP / 60000} min` : 'Done'); else failed(m.error);
+      if (m.type === 'best') { last = { ...m, ...(many || { perSet: perSet?.[0] }) }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end(m.capped ? `Stopped at ${CAP / 60000} min` : 'Done'); else failed(m.error);
     };
     worker.onerror = (e) => failed(e.message || 'the worker did not start');
     dlg.dataset.state = 'running';

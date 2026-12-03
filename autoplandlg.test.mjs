@@ -6,7 +6,7 @@ import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { jumboView } from './web/printsize.js';
-import { newLayout, layoutRaw, layoutFromRaw, cleanSettings } from './web/layoutdoc.js';
+import { newLayout, layoutRaw, layoutFromRaw, cleanSettings, gridOf } from './web/layoutdoc.js';
 import { writeDxf } from './web/dxf-write.js';
 import { readDxf } from './web/drawing.js';
 
@@ -198,6 +198,33 @@ test('TODO 373a: print size ranges and Max sets go to the search; blank = no lim
   const run = { base: BASE, partId: 'p1', sheet: [], roll: [], pct: 100, status: 'Done' };
   assert.equal(autoPlanRun(run).partId, 'p1');
   assert.equal('partId' in autoPlanRun({ ...run, partId: 7 }), false);
+});
+
+test('TODO 394: Sets rows show the saved count in a set and one-part ups round down', () => {
+  const row = { kind: 'sheet', w: 20, h: 10, counts: [2, 2, 4, 2, 2], total: 12, sets: 2, waste: 10 };
+  const names = ['A', 'B', 'C', 'D', 'E'];
+  assert.deepEqual(manyCells('sets', row, names, [1, 1, 2, 1, 1]).slice(1), [['2 sets (12 parts)'], ['10.0 %'], 'A 2, B 2, C 4, D 2, E 2']);
+  assert.deepEqual(manyCells('sets', row, names, [1, 1, 1, 1, 1])[1], ['2 sets = 2 of each']);
+  const many = { base: {}, parts: names.map((id) => ({ id, w: 20, h: 20 })), mode: 'sets', names, gap: 0, grip: 0, rows: [] };
+  assert.deepEqual(autoPlanManyRun({ ...many, perSet: [1, 1, 2, 1, 1] }).perSet, [1, 1, 2, 1, 1]);
+  assert.equal(autoPlanManyRun(many).perSet, undefined);
+  assert.equal(autoPlanManyRun({ ...many, perSet: [1, 1, 2.5, 1, 1] }).perSet, undefined);
+
+  const base = { partL: 20, partW: 20, jumboL: 6, jumboW: 6 };
+  const fields = typed({ mode: 'sets', upsAcross: r(3), upsAlong: r(3), gapX: r(0), gapY: r(0), grip: r(0) });
+  const { input } = autoPlanInput(base, { ...fields, maxSets: '4' }, 2);
+  assert.equal(input.maxUps, 8);
+  const plans = autoPlan(input), [plan] = plans.sheet;
+  assert.equal(plan.parts, 8);
+  assert.deepEqual(planCells('sheet', plan, undefined, 2)[2], ['3 × 3 (8) = 4 sets']);
+  assert.equal(autoPlan(autoPlanInput(base, fields, 2).input).sheet[0].parts, 8);
+  assert.deepEqual(autoPlan(autoPlanInput(base, { ...fields, maxSets: '3' }, 2).input).sheet, []);
+  assert.equal(autoPlanRun({ ...plans, perSet: 2 }).perSet, 2);
+
+  const lay = newLayout('Whole sets');
+  lay.parts.a = { w: 20, h: 20 };
+  lay.s = cleanSettings({ ...lay.s, ...planSettings(plan, 0, 2), gridPart: 'a' });
+  assert.deepEqual([lay.s.gridPerSet, gridOf(lay).count], [2, 8]);
 });
 
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {

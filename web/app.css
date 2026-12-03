@@ -1093,6 +1093,10 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .autoplandlg .numstep > .btn { height: 28px; }
 .autoplandlg .numstep > .fld.nbox { height: 28px; font-size: 12px; }
 .autoplandlg .nnm { flex: 1; min-width: 0; }
+.ap-part-row { display: flex; align-items: center; gap: 4px; }
+.ap-part-row > .nrow { flex: 1; min-width: 0; }
+.ap-per-set { display: flex; align-items: center; gap: 2px; }
+.ap-per-set > .numstep { width: 88px; }
 .apseg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .apseg > div { display: flex; flex-direction: column; gap: 3px; text-align: center; }
 .apseg .btn { justify-content: center; }

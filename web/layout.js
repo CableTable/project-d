@@ -92,6 +92,7 @@ export function gridCellNote(L) {
  * extraRows / extraCols: [{ after, mm }] extra room after row `after` (counted from the top, 1 = the first row) or
  * after column `after` (from the left), on top of gapY / gapX. One that lies beyond the last row / column is ignored.
  * occupied: obstacle boxes [x0, y0, x1, y1], sheet mm, y down; both modes skip overlaps (touching edges are OK).
+ * gridPerSet: Auto plan Sets leaves out the trailing cells of an incomplete set.
  * placed: placements with a `box` in the same coordinates; the nearest matching box to sheet top-left anchors the grid.
  * Anchors must be wholly usable, with the same gridPart, angle and mirror; 'best' follows an anchor at 0° or 270°.
  * Matching cells are taken by those parts, excluded from positions; anchored typed grids drop cells outside the usable area.
@@ -152,6 +153,10 @@ export function stepRepeat(o) {
     if (occupied.some((b) => x < b[2] - TOL && x + pw > b[0] + TOL && y < b[3] - TOL && y + ph > b[1] + TOL)) { skipped++; continue; }
     positions.push({ x, y }); cells.push([r, c]);
   }
+  const remainder = positions.length % (o.gridPerSet || 1);
+  positions.length -= remainder;
+  cells.length -= remainder;
+  skipped += remainder;
   const count = positions.length;
   const colGaps = xs.slice(0, -1).map((x, i) => ({ after: i + 1, at: x + pw, size: xs[i + 1] - x - pw }));
   const rowGaps = ys.slice(0, -1).map((y, i) => ({ after: i + 1, at: y + ph, size: ys[i + 1] - y - ph }));

@@ -36,24 +36,32 @@ export function divisions(input) {
 const placedPoly = (parts, pl) => polyAt(parts.find((p) => p.id === pl.partId).poly, pl.rot, pl.x, pl.y);
 
 /**
- * Sets, one try on one usable area: one of each part, then the set again while it all fits (at most maxSets).
+ * Sets, one try on one usable area: each part's count in a set, then the set again while it all fits (at most maxSets).
  * parts: largest first. turn: { rotations, angles (a degree per part) or null }. A try cut() ends keeps the whole sets it has.
  */
 function packSets(parts, area, gap, maxSets, { rotations, angles, fixed }, cut) {
-  const P = parts.length;
-  const most = Math.max(1, Math.min(Math.floor(area.w * area.h / parts.reduce((s, p) => s + polyArea(p.poly), 0)) + 1, Math.floor(MAX_PIECES / P), maxSets || Infinity));
+  const counts = parts.map((p) => p.perSet ?? 1), setSize = counts.reduce((sum, n) => sum + n, 0);
+  const setArea = parts.reduce((sum, p, i) => sum + counts[i] * polyArea(p.poly), 0);
+  const most = Math.max(1, Math.min(Math.floor(area.w * area.h / setArea) + 1, Math.floor(MAX_PIECES / setSize), maxSets || Infinity));
   // the packer numbers the pieces part by part (largest first); order takes them a set at a time
-  const order = Array.from({ length: most * P }, (_, k) => (k % P) * most + Math.floor(k / P));
-  const g = packSteps({ area, gap, rotations, order, fixed, items: parts.map((p) => ({ id: p.id, count: most, poly: p.poly })),
-    ...(angles && { angles: angles.flatMap((deg) => Array(most).fill(deg)) }) });
+  const order = Array(most * setSize);
+  let before = 0;
+  for (const count of counts) {
+    for (let set = 0; set < most; set++) {
+      for (let i = 0; i < count; i++) order[set * setSize + before + i] = before * most + set * count + i;
+    }
+    before += count;
+  }
+  const g = packSteps({ area, gap, rotations, order, fixed, items: parts.map((p, i) => ({ id: p.id, count: counts[i] * most, poly: p.poly })),
+    ...(angles && { angles: angles.flatMap((deg, i) => Array(counts[i] * most).fill(deg)) }) });
   let placements = [], sets = 0;
   for (let r = g.next(); !r.done && !cut(); r = g.next()) {
     placements = r.value.placements;
-    if (r.value.done % P) continue;
+    if (r.value.done % setSize) continue;
     if (placements.length < r.value.done) break;      // this set did not all fit
     sets++;
   }
-  return { placements: placements.slice(0, sets * P), sets };
+  return { placements: placements.slice(0, sets * setSize), sets };
 }
 
 /**
@@ -127,7 +135,7 @@ function plan(input, size, { now, budget, end }) {
 
 /**
  * The top 10 print sizes for two or more parts, best first.
- * input: parts [{ id, poly (mm, lower-left 0,0) }]; jumboL + jumboW and / or rollW (cm); printL, printW
+ * input: parts [{ id, poly (mm, lower-left 0,0), perSet (optional, default 1) }]; jumboL + jumboW and / or rollW (cm); printL, printW
  * (autoplan.js printSizeFits); gap, grip (mm); mode 'fill' | 'sets', maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
@@ -138,6 +146,10 @@ function plan(input, size, { now, budget, end }) {
  */
 export function autoPlanMany(input, { stop, progress, now = Date.now, budget = input.rotations === 'free' ? BUDGET : STEP_BUDGET, cap = CAP } = {}) {
   const { sheet } = input, better = order(input.mode);
+  if (input.mode === 'sets' && input.parts.reduce((sum, p) => sum + (p.perSet ?? 1), 0) > MAX_PIECES) {
+    progress?.(0, 0, []);
+    return [];
+  }
   const sizes = sheet ? [{ kind: 'this', w: sheet.w, h: sheet.h }] : divisions(input), fits = sheet ? () => true : fitsLimits(input);
   const end = now() + cap;
   let rows = [];

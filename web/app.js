@@ -2482,7 +2482,7 @@ function applyAutoPlanMany(d, placements, set, parts) {
   pushLay(d, null, '', 'Auto plan');
   if (set) {
     lay.placed = lay.placed.filter((p) => lay.parts[p.partId]?.obj);
-    lay.s.gridPart = null;
+    clearLiveGrid(lay);
     Object.assign(lay.s, set, { stripCut: null });
   } else bakeLiveGrid(lay);
   const n = addPacked(lay, placements, (id) => parts.find((p) => p.id === id)?.part);
@@ -2496,11 +2496,13 @@ function applyAutoPlan(d, set, part) {
   if (curDoc() !== d) return;
   pushLay(d, null, '', 'Auto plan');
   if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
+  delete d.lay.s.gridPerSet;
   Object.assign(d.lay.s, set);
   if (set.stripCut) d.jumboKind = set.stripCut.kind;     // the Jumbo view shows the jumbo that was cut
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
   touch(); syncFields(); update();
-  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${set.cols} × ${set.rows} ups. Ctrl+Z takes it back`);
+  const ups = set.gridPerSet ? layout.count : `${set.cols} × ${set.rows}`;
+  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${ups} ups. Ctrl+Z takes it back`);
 }
 
 /**
@@ -3094,7 +3096,11 @@ export function openNestDialog(counts = null, autoRun = false) {
 function bakeLiveGrid(lay) {
   const L = lay.s.gridPart && LD.gridOf(lay);
   if (L && L.count) bakeGrid(lay, 'g' + uid(), LD.placedAll(lay, L).filter((p) => p.src === 'grid').map(placementOf), L);
+  clearLiveGrid(lay);
+}
+function clearLiveGrid(lay) {
   lay.s.gridPart = null;
+  delete lay.s.gridPerSet;
 }
 /** Packed placements onto the layout, selected; a part not on it yet is copied from `partOf(id)`. Returns how many. */
 function addPacked(lay, placements, partOf) {
@@ -3141,7 +3147,7 @@ function removeFromLayout(id) {
   const contours = lay.placed.filter((p) => p.ct && cids.has(p.ct));
   lay.placed = lay.placed.filter((p) => p.partId !== id && !contours.includes(p));
   for (const p of contours) if (!lay.placed.some((q) => q.partId === p.partId) && lay.s.gridPart !== p.partId) delete lay.parts[p.partId];
-  if (lay.s.gridPart === id) lay.s.gridPart = null;
+  if (lay.s.gridPart === id) clearLiveGrid(lay);
   delete lay.parts[id];
   touch(); update();
   note(`${name} taken off this layout`);
@@ -3386,7 +3392,7 @@ function gLooseMany(g, sels) {
     gMark(g);
     const grid = placedNow.filter((q) => q.src === 'grid'), base = g.lay.placed.length;
     bakeGrid(g.lay, 'g' + uid(), grid.map(placementOf), layout);       // an applied grid too: a selected copy changes it
-    g.lay.s.gridPart = null; g.loosened = true;
+    clearLiveGrid(g.lay); g.loosened = true;
     return ps.map((p) => (p.src === 'loose' ? p.i : base + p.i));
   }
   return ps.map((p) => p.i);

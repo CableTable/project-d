@@ -13195,6 +13195,99 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 394: Auto plan Sets with a part counted twice: count box in Sets only, row text, placed counts, one Undo, counts back on reopen', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Whole sets'), ids = ['a', 'b', 'c', 'd', 'e'];
+    for (const [i, id] of ids.entries()) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 20 + i * 5, 20, 0));
+      made.parts[id] = makePart(id, `Set part ${i + 1}`, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 20, jumboW: 10 });
+    made.placed = ids.slice(1).map((partId, i) => ({ partId, x: 20 + i * 70, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    const openFile = async (name, text) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), row = t('ap-table').locator('tbody tr[data-kind]').first();
+    const box = (i) => dlg.getByRole('textbox', { name: `Count in a set for Set part ${i}`, exact: true });
+    const tick = (i) => dlg.getByRole('checkbox', { name: `Set part ${i}`, exact: true });
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const save = async () => {
+      const { text } = await downloaded(() => page.keyboard.press('Control+s'));
+      return { text, lay: layoutFromRaw(readDxf(text)) };
+    };
+    const run = async () => { await t('ap-run').click(); await becomes(() => t('ap-status').textContent(), 'Done'); };
+    await openFile('whole-sets.dxf', writeDxf(layoutRaw(made)));
+    const before = (await save()).lay;
+    await open();
+    for (const i of [2, 3, 4, 5]) await tick(i).check();
+    await becomes(() => box(3).isVisible(), false);
+    await t('ap-mode-sets').click();
+    await becomes(() => box(3).inputValue(), '1');
+    const minus = dlg.getByRole('button', { name: 'Decrease Count in a set for Set part 3' });
+    const plus = dlg.getByRole('button', { name: 'Increase Count in a set for Set part 3' });
+    await becomes(() => minus.isDisabled(), true);
+    await plus.click();
+    await becomes(() => tick(3).isChecked(), true);
+    await becomes(() => box(3).inputValue(), '2');
+    await box(3).fill('1.5');
+    await becomes(() => t('ap-run').isDisabled(), true);
+    await box(3).fill('2');
+    await t('ap-mode-fill').click();
+    await becomes(() => box(3).isVisible(), false);
+    await t('ap-mode-sets').click();
+    await becomes(() => box(3).inputValue(), '2');
+    await t('ap-maxSets').fill('2');
+    for (const [key, size] of [['printL', '20'], ['printW', '10']]) {
+      await t(`ap-${key}-min`).fill(size); await t(`ap-${key}-max`).fill(size);
+    }
+    await t('ap-gapX-min').fill('0'); await t('ap-gapY-min').fill('0'); await t('ap-grip-min').fill('0');
+    await run();
+    const placedCell = row.locator('td').nth(1);
+    await becomes(() => placedCell.textContent(), '2 sets (12 parts)');
+    await becomes(async () => /Set part 3 4/.test(await placedCell.getAttribute('title')), true);
+    await row.locator('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const applied = await save();
+    assert.deepEqual(ids.map((id) => applied.lay.placed.filter((p) => p.partId === id).length), [2, 2, 4, 2, 2]);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    const undone = (await save()).lay;
+    assert.deepEqual([undone.s.gridPart, undone.s.sheetW, undone.s.sheetH, undone.placed], [before.s.gridPart, before.s.sheetW, before.s.sheetH, before.placed]);
+
+    await open();
+    await becomes(() => box(3).inputValue(), '2');
+    await tick(3).uncheck();
+    await becomes(() => box(3).isVisible(), false);
+    await tick(3).check();
+    await becomes(() => box(3).inputValue(), '1');
+    await shut();
+    await closeTabs(/./);
+    await openFile('whole-sets-saved.dxf', applied.text);
+    await open();
+    await becomes(() => box(3).inputValue(), '2');
+    await becomes(() => placedCell.textContent(), '2 sets (12 parts)');
+
+    for (const i of [1, 2, 4, 5]) await tick(i).uncheck();
+    await t('ap-printL-min').fill('0'); await t('ap-printW-min').fill('0');
+    await t('ap-maxSets').fill('');
+    for (const key of ['upsAcross', 'upsAlong']) {
+      await t(`ap-${key}-min`).fill('3'); await t(`ap-${key}-max`).fill('3');
+    }
+    await run();
+    const ups = row.locator('td').nth(2);
+    await becomes(() => ups.textContent(), '3 × 3 (8) = 4 sets');
+    await shut();
+    await open();
+    await becomes(() => box(3).inputValue(), '2');
+    await becomes(() => t('ap-list').locator('input:checked').count(), 1);
+    await becomes(() => ups.textContent(), '3 × 3 (8) = 4 sets');
+    await shut();
+    await closeTabs(/./);
+  });
+
   await step('TODO 379: Auto plan parts search hides rows and keeps ticks', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan search');

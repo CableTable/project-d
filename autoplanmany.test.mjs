@@ -60,6 +60,19 @@ test('TODO 373b: Sets are whole sets only, at most Max sets; a size without one 
   assert.deepEqual(run({ parts: big }), []);
 });
 
+test('TODO 394: Sets pack five parts with the third twice and stop at Max sets', () => {
+  const parts = [20, 25, 30, 35, 40].map((w, i) => ({ ...box(String(i), w, 20), ...(i === 2 && { perSet: 2 }) }));
+  const input = { parts, mode: 'sets', rotations: [0] };
+  const [row] = run({ ...input, maxSets: 2 });
+  assert.deepEqual([row.sets, row.total, row.counts], [2, 12, [2, 2, 4, 2, 2]]);
+  const set = ['4', '3', '2', '2', '1', '0'];
+  assert.deepEqual(row.placements.map((p) => p.partId), [...set, ...set]);
+  const sheet = { w: 22, h: 2, area: { x: 0, y: 0, w: 220, h: 20 }, fixed: [] };
+  const [one] = run({ ...input, sheet });
+  assert.deepEqual([one.sets, one.total, one.counts], [1, 6, [1, 1, 2, 1, 1]], 'discard the start of the next set');
+  assert.deepEqual(run({ ...input, parts: [{ ...parts[0], perSet: 1000 }, ...parts.slice(1)] }), []);
+});
+
 test('TODO 373b: more parts come first; progress per size; stop keeps what was found', () => {
   const seen = [], input = { printL: undefined, printW: undefined, parts: [box('a', 40, 40), box('b', 30, 30)] };
   const rows = run(input, { progress: (done, total) => seen.push([done, total]) });
