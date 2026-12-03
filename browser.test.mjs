@@ -13028,7 +13028,8 @@ try {
     const printSizes = () => rows.locator('td:first-child button').allTextContents();
     await becomes(async () => (await printSizes()).length > 1 && (await printSizes()).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
     await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
-    await becomes(async () => { const n = (await cells(2)).map((c) => parseInt(c, 10)); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
+    // a near row may beat the best legal row and sits second (DECISIONS 405), so only legal rows are checked; a slow runner finds near rows
+    await becomes(async () => { const keys = await rows.evaluateAll((r) => r.map((x) => x.dataset.key)), n = (await cells(2)).map((c) => parseInt(c, 10)).filter((_, i) => !keys[i].endsWith(' near')); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
     await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
 
     await rows.nth(1).scrollIntoViewIfNeeded();

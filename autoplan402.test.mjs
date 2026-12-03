@@ -25,6 +25,13 @@ test('TODO 402: merge ranks worker rows, keeps only qualifying near rows and bre
   for (const [mode, lists, expected] of cases) assert.deepEqual(mergeManyRows(lists, mode).map((r) => r.id), expected);
 });
 
+test('TODO 402: worker batches arriving in either order merge to the same ranked rows', () => {
+  const a = [row('a1', 20, 8, 25), row('a near', 15, 9, 20, { near })], b = [row('b1', 25, 7, 5), row('b2', 30, 6, 5)];
+  const ids = (lists) => mergeManyRows(lists, 'fill').map((r) => r.id);
+  assert.deepEqual(ids([a, b]), ['a1', 'a near', 'b1', 'b2']);
+  assert.deepEqual(ids([b, a]), ids([a, b]));
+});
+
 test('TODO 402: shuffles differ across three workers and three rounds', () => {
   const streams = Array.from({ length: 3 }, (_, worker) => manySeeds(worker, 3));
   const orders = new Set();
