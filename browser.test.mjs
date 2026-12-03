@@ -14019,8 +14019,10 @@ try {
     await page.waitForSelector('[data-testid=ctx-menu]');
     assert.deepEqual((await ctxItems()).slice(0, 5), ['DuplicateCtrl+D', 'Mirror XMX', 'Lock', 'Unlock', 'Measure from here']);      // TODO 388b: the layout items are the top group of the shared Edit menu (Group, Ungroup and Delete sit in it below)
     const enabled = await page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => !b.disabled));
-    assert.deepEqual(enabled.slice(0, 5), [true, true, false, true, true], 'Lock is greyed on one locked part; Measure stays available');
-    assert.deepEqual([enabled[15], enabled[16]], [false, false], 'Group / Ungroup are greyed on one locked part');
+    assert.deepEqual(enabled.slice(0, 5), [true, false, false, true, true], 'Lock is greyed on one locked part; Measure stays available');       // TODO 392a: Mirror X greyed too ("Unlock the selection first")
+    await page.locator('[data-testid=ctx-menu]').getByRole('menuitem', { name: 'Group', exact: true }).click();       // TODO 392a: Group / Ungroup sit in the Group submenu
+    assert.deepEqual(await page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => !b.disabled)), [false, false], 'Group / Ungroup are greyed on one locked part');
+    await page.keyboard.press('Escape');
     await shotBoth('locked', async () => { if (!(await t('ctx-menu').count())) await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]'); }, async () => { await page.keyboard.press('Escape'); });
     await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]');
     await page.locator('[data-testid=ctx-menu] .mi', { hasText: 'Unlock' }).click();
@@ -30493,6 +30495,7 @@ try {
     await row('TITLE').locator('td').nth(2).filter({ hasText: /^Bracket$/ }).waitFor();       // the typed value came back from the file
     await row('TITLE').getByTestId('attribute-reset').click(); await dialog.getByRole('button', { name: 'OK', exact: true }).click();
     assert.equal((await saved()).texts.TITLE, '', 'Reset on the reopened block');
+    await page.locator('[data-ribbon-tab=Home]').click();       // 392a keeps the draw order: the reopened tab starts on the line, so the double-click newly selects the block and opens the Part tab
     await titleBtn.click(); await frames();
     await t('placed-name').filter({ hasText: /^Title block$/ }).waitFor({ state: 'attached' });       // a reopened sheet that has one selects it
     // light and dark at 1024 px (a plain block's dialog, no Reset, is checked by TODO 155i3's row texts)
@@ -41796,7 +41799,7 @@ try {
     await open97c(layoutRaw(shapingLayout97k()), 'shaping97k-layout.dxf');
     await page.locator('[data-ribbon-tab=Home]').click();
     const before = await layoutState97k(), labels = await histLabels();
-    await click(100, 130); await click(190, 160, { shift: true });
+    await key97c('Escape'); await click(100, 130); await click(190, 160, { shift: true });       // Esc: the tab opens with its first placement selected, an object since 392a keeps the draw order
     await page.locator('[data-ribbon-tab=Home]').click();
     await shapingGroup97k().getByRole('button', { name: label, exact: true }).click();
     assert.match(await prompt(), new RegExp(`^${label}: 2 outlines → 1 outline, area ${area.replace('.', '\\.')} mm²`));

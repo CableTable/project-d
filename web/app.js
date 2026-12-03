@@ -6934,7 +6934,7 @@ function attachCanvasEvents() {
       if (curLay() && (state.tool === 'select' || state.tool === 'shape' || state.tool === 'step' || state.tool === 'contour' || (layModLive() && state.mod.stage === 'pick'))) {
         const area = e.pointerType === 'mouse' && selectionAreaDoc();
         if (placedDown(e)) { if (state.tool === 'shape' && pdrag?.kind === 'move') pdrag = null; capture(c, e); }       // TODO 139a: the Shape tool picks objects, it does not move them
-        else if (area) startArea(e);
+        else if (area && !layEntityAt(e)) startArea(e);
         else if (!gh) { lrub = { x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, moved: false }; capture(c, e); }
       } else if (layModLive()) { lmod = { x: e.clientX, y: e.clientY, shift: e.shiftKey, moved: false }; lengthenDown(mdoc(curDoc()), lmod); capture(c, e); }
     }
@@ -12307,6 +12307,14 @@ function textDblClick(e) {
   else if (hit >= 0 && ldrPseudo(d, hit)) ldrEdit(d, hit, ldrPseudo(d, hit).model);
 }
 
+/** Is a press on a placed part's own linework, also where its SVG hit path has none (Insert attribute text)? Then no selection area starts, as Drawings' hitEntity check (391a). */
+function layEntityAt(e) {
+  const d = curDoc(), point = toDrawing(d, e.clientX, e.clientY);
+  return !state.hidden.parts && placedNow.some((q) => {
+    const part = d.lay.parts[q.partId];
+    return part?.raw && !partHid(q) && Ed.hitEntity(partIndex(part), ...toPart(part, q, ...point), pickTol(d) / ((part.factor || 1) * (q.sc || 1))) >= 0;
+  });
+}
 /** Pick the top-level entity even on a locked layer, so the editor can explain the refusal. */
 function attributePick(e, command = false) {
   const d = dimTarget();
