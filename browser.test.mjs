@@ -22606,7 +22606,7 @@ try {
     await click(150, 450); await click(250, 560);
     await page.waitForTimeout(200); await frames();
     await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await page.waitForTimeout(200); await frames();
-    await click(800, 600);                                               // nothing selected: every part
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await frames();       // nothing selected: every part (391a: a click on empty starts a rectangle; Esc clears the balloon, then the parts)
     const balloonAt = async () => { const b = await page.locator('[data-testid=balloon] .bal-c').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2, 0, 0]; };       // the centre: an Auto diameter follows the sheet size
     const autoFit = async () => { await layoutTab(); await page.getByRole('button', { name: 'Auto fit', exact: true }).click(); await frames(); };
     const W = Math.ceil(400 + dw - 100 + 25), H = Math.ceil(Math.max(480, 300 + dh) - 300 + 25);
@@ -32932,7 +32932,7 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=grip-hot]').length === 1);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=grip-hot]').length === 0);
-    await click(700, 200); await frames();
+    await click(700, 200); await frames(); await page.keyboard.press('Escape');       // 391a: that click opened a rectangle; Esc cancels it
     assert.equal(await labels(), l0, 'the click after Esc did not move the grip');
     for (const y of [600, 550]) {
       await pick(175, y, 3);
