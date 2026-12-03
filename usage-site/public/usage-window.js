@@ -43,20 +43,41 @@ export function stripChips({ breaks, forhim, ci } = {}, now = Date.now()) {
   return chips;
 }
 
-export function fiveHourForecast(r, now = Date.now()) {
-  return windowForecast(r, 30 * 60e3, now);
+// The newest of the given ms times (NaN / undefined / blank skipped); null when none is readable. "Updated" shows this: the limits rows and the queue move between the hourly refreshes.
+export function newestTime(times) {
+  const ok = times.filter((t) => t !== '' && t != null && Number.isFinite(Number(t))).map(Number);
+  return ok.length ? Math.max(...ok) : null;
+}
+export const sentence = (text) => text.replace(/^./, (c) => c.toUpperCase()); // the Running title starts upper case
+
+// Tickets: "moved to #126" is a ticket that lives elsewhere now, so it is closed like merged.
+export const isClosed = (row) => /^(?:merged|done|checked in exe|shipped|moved to)/i.test(row.status);
+
+// Rook's reply is what follows `CLOSED <date time> IST, his "…":`. A colon anywhere later is not it, and `Was:` / `was OPEN` starts the old question.
+const REPLY = /^CLOSED(?: \(marker[^)]*\))?(?: \d{4}-\d\d-\d\d)?(?: [\dx]+:[\dx]+)?(?: IST)?(?:,? his "[^"]*")?:\s+(\S.*)$/;
+// Other real lines: `CLOSED <date time> IST by his \`69 ok\` (381 stays as built).`, `… his "20B" -> Option B`, `(his "Merge": merged x).`; no text after his words: not a reply.
+const HIS_REPLY = /^CLOSED(?: \([^)]*\))?(?: \d{4}-\d\d-\d\d)?(?: [\dx]+:[\dx]+)?(?: IST)?,? (\()?(?:by )?his (?:"[^"]*"|`[^`]*`)(?: [\d:x]+)?(?:: | -> |; | )(\S.*)$/;
+export function rookReply(text) {
+  const line = text.split(/;?\s(?:Was:|[Ww]as OPEN\b)/)[0];
+  const his = line.match(HIS_REPLY);
+  return line.match(REPLY)?.[1] || (his && (his[1] ? his[2].replace(/\)\.?$/, '') : his[2])) || line;
 }
 
-export function weeklyForecast(r, now = Date.now()) {
-  const knight = /^(rowan|knight)$/i.test(r.agent);
-  return windowForecast(r, (knight ? 3 : 12) * 3600e3, now);
+// shortcut: the page is static hosting and cannot import rook-kit, so this ports the week-average method of rook-kit/usage-limits.mjs `forecast` (one rule, two copies:
+// usage-window.test.mjs reuses the numbers of rook-kit/usage-forecast.test.mjs). The CLI's 24 h hint needs the history rows, which the page does not read: upgrade when it does.
+// at / start / reset in ms; used %. null = "too early": under 12 h of a 7-day window (the same share of a 5 h window) or nothing used.
+export function paceForecast({ at, used, start, reset }) {
+  const length = reset - start, elapsed = at - start;
+  if (!(elapsed > 12 * 36e5 * length / (168 * 36e5) && used > 0)) return null;
+  const atReset = Math.round(used * length / elapsed);
+  return { atReset, hitsAt: atReset >= 100 ? start + elapsed * 100 / used : null };
 }
 
-function windowForecast(r, minElapsed, now) {
-  const start = Date.parse(r.starts), reset = Date.parse(r.resets), sampled = Date.parse(r.as_of);
-  const used = Number(r.used_pct), elapsed = sampled - start;
-  const hasData = Number.isFinite(used) && used > 0 && elapsed >= minElapsed && sampled < reset && reset > now;
-  const at_reset_pct = hasData ? Math.round(used * (reset - start) / elapsed) : null;
-  const hit = hasData ? start + elapsed * (100 / used) : Infinity;
-  return { agent: r.agent, at_reset_pct, hit_at: hit <= reset ? new Date(hit).toISOString() : null };
+export const fiveHourForecast = windowForecast;
+export const weeklyForecast = windowForecast;
+
+function windowForecast(r, now = Date.now()) {
+  const start = Date.parse(r.starts), reset = Date.parse(r.resets), at = Date.parse(r.as_of);
+  const f = at < reset && reset > now ? paceForecast({ at, used: Number(r.used_pct), start, reset }) : null;
+  return { agent: r.agent, at_reset_pct: f?.atReset ?? null, hit_at: f?.hitsAt != null ? new Date(f.hitsAt).toISOString() : null };
 }

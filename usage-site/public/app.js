@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js';
 import { getFirestore, doc, collection, addDoc, onSnapshot, setDoc, serverTimestamp, getDocFromServer } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js';
-import { activeBreaks, fiveHourForecast, isTodayIst, resetLabel, stripChips, weeklyForecast, windowReading } from './usage-window.js';
+import { activeBreaks, fiveHourForecast, isClosed, isTodayIst, newestTime, resetLabel, rookReply, sentence, stripChips, weeklyForecast, windowReading } from './usage-window.js';
 import { firebaseConfig } from './firebase-config.js';
 import { dailyTokens, niceStep } from './token-chart.js';
 
@@ -21,7 +21,7 @@ const compact = (n) => Intl.NumberFormat('en', { notation: 'compact', maximumFra
 const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
 
 let data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] };
-let queueNext = [], queueNextWords = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
+let queueNext = [], queueNextWords = [], queueNextFrom = '', queueUpdated = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
 let workFoldOpen = false; // the Work card's "N earlier today" fold, kept across redraws
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = label(text); return e; };
 const mark = (e, src, field, where) => { e.dataset.source = src; e.dataset.field = field; if (where) e.dataset.where = where; return e; };
@@ -91,9 +91,23 @@ function drawLimits(limits) {
     }).sort((a, b) => a.rank - b.rank || a.hit - b.hit);
     summaries.push({ a, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
 
-    if (!h5 && !week) continue;
-    const detail = el('div', 'ud-limit-detail');
-    detail.append(el('h3', null, a));
+    const detail = el('div', 'ud-limit-detail'), lines = el('div', 'ud-limit-lines');
+    // Colour = the outlook's own rule (`forecasts` above): 5 h hit or a hit time already past red, a future weekly hit amber, otherwise green.
+    const tone = (window) => ['var(--color-bad)', 'var(--color-warn)'][forecasts.find((f) => f.window === window)?.rank] ?? 'var(--color-ok)';
+    const ring = svg('svg', { class: 'ud-ring', viewBox: '0 0 64 64', role: 'img' });
+    const rings = [['week', week, 28], ['5h', h5, 19]].flatMap(([window, row, r]) => {
+      const [used] = row ? windowReading(a, row) : [];
+      return row && Number.isFinite(used) && row.used_pct !== '' && row.used_pct != null ? [{ window, used, r }] : [];
+    });
+    for (const { window, used, r } of rings.length ? rings : [{ r: 28 }]) {
+      const C = 2 * Math.PI * r;
+      svg('circle', { class: 't', cx: 32, cy: 32, r }, ring);
+      if (window) svg('circle', { class: 'v', cx: 32, cy: 32, r, stroke: tone(window), 'stroke-dasharray': C * Math.max(0, Math.min(100, used)) / 100 + ' ' + C }, ring);
+    }
+    ring.setAttribute('aria-label', a + ': ' + (rings.map(({ window, used }) => (window === '5h' ? '5 h ' : 'Week ') + used + '%').join(', ') || 'no data'));
+    detail.append(ring, lines);
+    lines.append(el('h3', null, a));
+    if (!h5 && !week) { lines.append(el('p', 'ud-muted', 'no data')); box.append(detail); continue; }
     for (const [window, row, fc] of windows) {
       if (!row) continue;
       const [used, resets] = windowReading(a, row), where = wh(a, window);
@@ -108,11 +122,12 @@ function drawLimits(limits) {
         const text = fc.hit_at ? hitLabel(window, hit, Date.parse(row.resets), now) : '~' + fc.at_reset_pct + '% at reset';
         reading.append(mark(el('span', 'ud-muted', ' · ' + text), 'forecast', fc.hit_at ? 'hit_at' : 'at_reset_pct', where));
       }
-      detail.append(reading);
+      else if (window === 'week' && resets != null) reading.append(el('span', 'ud-muted', ' · too early')); // under the forecast's minimum data, as the CLI says
+      lines.append(reading);
     }
     const cap = num(week?.cap_pct), off = breaks.find((b) => accountName(b.account) === name);
-    if (week) detail.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
-    if (off) detail.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
+    if (week) lines.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
+    if (off) lines.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
     box.append(detail);
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
@@ -229,7 +244,6 @@ function drawTokenChart() {
 }
 
 let ticketClosed = false;
-const isClosed = (row) => /^(?:merged|done|checked in exe|shipped)/i.test(row.status);
 for (const [id, closed] of [['ticket-open', false], ['ticket-closed', true]]) document.getElementById(id).addEventListener('click', () => { ticketClosed = closed; drawTickets(); });
 document.getElementById('ticket-tag').addEventListener('change', drawTickets);
 function drawTickets() {
@@ -259,9 +273,6 @@ const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(ke
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private browsing can deny storage. */ } };
 const kept = stored('usage-answers', {}), messages = stored('usage-messages', []); // by n: { text, at, gone? }; the last 5 messages to Rook
 const words = (text) => { const e = el('span', 'ud-words'); e.textContent = text; return e; }; // his own words as typed: no el() renaming
-// Rook's reply is what follows `CLOSED <date time> IST, his "…":`. A colon anywhere later is not it, and `Was:` / `was OPEN` starts the old question.
-const REPLY = /^CLOSED(?: \(marker[^)]*\))?(?: \d{4}-\d\d-\d\d)?(?: [\dx]+:[\dx]+)?(?: IST)?(?:,? his "[^"]*")?:\s+(\S.*)$/;
-const rookReply = (text) => { const line = text.split(/;?\s(?:Was:|[Ww]as OPEN\b)/)[0]; return line.match(REPLY)?.[1] || line; };
 const openCount = (forhim) => (Array.isArray(forhim?.open) ? forhim.open.length : Number(forhim?.open) || 0); // an older doc has a count only
 async function sendAnswer(n, text) {
   if (!text || answers.has(n)) return;
@@ -375,7 +386,7 @@ function renderWork() {
   const nextTitle = (id, i) => todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim());
   const first = now.length ? queueParts(now[0]) : null, nextSummary = document.getElementById('next-summary');
   const title = first ? todoTitle(first.base).slice(3) : '';
-  document.getElementById('running-title').textContent = first ? label(cutSha(title || first.text)) : 'Nothing running';
+  document.getElementById('running-title').textContent = first ? sentence(label(cutSha(title || first.text))) : 'Nothing running';
   const jobDetail = first && title ? first.text.replace(/^(\S+) (\w)/, (match, account, letter) =>
     account === first.who ? account + ' · ' + letter.toUpperCase() : match) : '';
   const more = now.length > 1 ? '+' + (now.length - 1) + ' running' : '';
@@ -473,7 +484,8 @@ function showStatus() {
   const heartbeat = currentStatus.agentHeartbeat?.toMillis();
   const errorAt = currentStatus.lastErrorAt?.toMillis();
   lastUpdateLabel.textContent = 'Last update: ' + (last ? IST.format(new Date(last)) + ' IST' : '—');
-  const updated = last ? 'Updated ' + HM.format(last) + ' IST' : 'Awaiting update';
+  const newest = newestTime([last, Date.parse(queueUpdated), ...data.limits.map((r) => Date.parse(r.as_of))]); // the hourly refresh alone would hide the 30 s limit and queue uploads
+  const updated = newest ? 'Updated ' + HM.format(newest) + ' IST' : 'Awaiting update';
   document.getElementById('usage-updated').textContent = updated;
   document.getElementById('work-date').textContent = WORK_DATE.format(Date.now()).replace(/^(\w+) /, '$1, ');
   lastErrorLabel.hidden = !allowed || !currentStatus.lastError;
@@ -521,7 +533,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
     stopListening(); allowed = false; currentStatus = {};
     document.querySelector('#usage dialog[open]')?.close();
     document.getElementById('limits').open = false;
-    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; docs = {};
+    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; queueUpdated = ''; docs = {};
     drawTodo([]); drawTickets(); renderWork(); drawQuestions(); drawRookStuck(); drawRelease();
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
@@ -540,7 +552,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         else if (['breaks', 'forhim', 'ci'].includes(name)) docs[name] = value;
         else data[name] = (value.rows || []).map((r) => (r.agent === 'Pip' ? { ...r, agent: 'Bishop' } : r)); // rows uploaded before the rename
         if (name === 'tickets') drawTickets();
-        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; }
+        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; queueUpdated = value.updated; }
         if (name === 'queue' || name === 'todo') renderWork(); // a TODO upload can fill in titles
         if (name === 'forhim') {
           drawQuestions();

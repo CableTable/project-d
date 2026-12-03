@@ -287,10 +287,11 @@ test('TODO upage-d3: the newest closed line shows open with his words and Rook\'
     assert.deepEqual(await parts(), ['Closed: 16.', 'CLOSED 16:11 IST he ran it'], 'no ": " -> the whole line');
     // for-him.md's own shapes: the old question (`Was:`, `Was OPEN`) and later colons are not the reply.
     for (const [line, reply] of [
-      ['CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed). Was: `303` (Out of Memory): fixed on a stand-in.', 'CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed).'],
-      ['CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80). Was OPEN 2026-11-28, needed by 2026-11-29: R PR', 'CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80).'],
+      ['CLOSED 2026-11-22 22:19 IST, his "19 ok" (303 fixed). Was: `303` (Out of Memory): fixed on a stand-in.', '(303 fixed).'],
+      ['CLOSED 2026-11-28 08:00 IST (his "Merge": merged caf4e80). Was OPEN 2026-11-28, needed by 2026-11-29: R PR', 'merged caf4e80'],
+      ['CLOSED 2026-12-02 12:41 IST by his `69 ok` (381 stays as built).', '(381 stays as built).'],
       ['CLOSED 2026-11-27 his "yes cards"; was OPEN 2026-11-27 16:2x IST, needed by 2026-11-28: TODO `vmerge-c`', 'CLOSED 2026-11-27 his "yes cards"'],
-      ['CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`', 'CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`'],
+      ['CLOSED 2026-11-17 11:20 IST his "20B" -> Option B. board: `mockups/R282b.html`', 'Option B. board: `mockups/R282b.html`'],
       ['CLOSED 2026-11-15 21:53 IST, his "coreldraw is installed": job re-exports. Was: 2026-11-15: old', 'job re-exports.'],
     ]) {
       await emit({ open: [], closed: [{ n: 17, text: line }] });
@@ -894,6 +895,24 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(2).locator('[data-field=resets]').first().textContent(), ' · window not started');
       assert.deepEqual(await page.locator('#agents [data-field=cap_pct]').allTextContents(), ['No cap today', 'Today’s cap 50%', 'No cap today', 'No cap today']);
       assert.ok((await page.locator('#agents [data-field=at_reset_pct]').allTextContents()).includes(' · ~96% at reset'));
+      // TODO 397a: one ring per account (outer week, inner 5 h) coloured by the outlook's rule; one window = that ring only; none = a grey empty ring and "no data".
+      const ringTones = (i) => page.locator('#agents .ud-limit-detail').nth(i).locator('circle.v').evaluateAll((all) => all.map((c) => c.getAttribute('stroke')));
+      assert.equal(await page.locator('#agents .ud-ring').count(), 4);
+      assert.deepEqual([await ringTones(0), await ringTones(1), await ringTones(2)], [['var(--color-warn)', 'var(--color-bad)'], ['var(--color-ok)', 'var(--color-ok)'], ['var(--color-warn)', 'var(--color-ok)']]);
+      assert.equal(await page.locator('#agents .ud-limit-detail').nth(0).locator('circle.v').first().getAttribute('stroke-dasharray'), `${2 * Math.PI * 28 * .94} ${2 * Math.PI * 28}`);
+      await page.evaluate(() => window.__emit('limits', { rows: window.__docs.limits.rows.filter((r) => r.agent === 'Rook' && r.window === 'week') }));
+      assert.deepEqual([await page.locator('#agents .ud-ring').count(), await page.locator('#agents .ud-ring circle.t').count(), await page.locator('#agents .ud-ring circle.v').count()], [4, 4, 1]);
+      assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).textContent(), 'Bishopno data');
+      assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).locator('svg').getAttribute('aria-label'), 'Bishop: no data');
+      await page.evaluate(() => window.__emit('limits', window.__docs.limits));
+      // "Updated" is the newest data time (the limits rows are fresh, the status 3 h old), not the hourly refresh alone.
+      await page.evaluate(() => window.__emit('status', { ...window.__docs.status, lastUpdate: Date.now() - 3 * 3600e3 }));
+      assert.equal(await page.locator('#usage-updated').textContent(), 'Updated ' + await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())) + ' IST');
+      // TODO 397a: every tab paints with the Usage tab's palette.
+      const paint = () => page.evaluate(() => { const s = getComputedStyle(document.body); return ['--color-bg', '--color-panel', '--color-fg', '--color-fg-muted', '--color-border-line', '--accent', '--accent-text', '--color-ok', '--color-warn', '--color-bad'].map((v) => s.getPropertyValue(v)).join('|') + '|' + s.backgroundColor + '|' + s.color; });
+      const usagePaint = await paint();
+      for (const tab of ['todo', 'tickets', 'questions']) { await page.locator(`[data-tab=${tab}]`).click(); assert.equal(await paint(), usagePaint, tab); }
+      await page.locator('[data-tab=usage]').click();
       assert.equal(await page.locator('#work').evaluate((node) => node.classList.contains('ud-card') && !node.querySelector('.ud-card')), true, 'one card, no card per part');
       await openDetail(page, 'full-queue');
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now', 'Next']);
@@ -943,6 +962,8 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       assert.equal((await outlook(page)).at(-1), 'Knight · On pace');
       assert.equal(await page.locator('#token-note').textContent(), 'Input + output + cache creation; cache reads excluded. Today so far: Rook 5.1M, Bishop 2.9M, Knight 5.');
       assert.equal(await page.locator('#token-chart text[text-anchor=end]').last().textContent(), '6M'); // 5.1M -> axis 0, 2M, 4M, 6M
+      await page.evaluate(() => window.__emit('queue', { rows: [{ kind: 'review', id: '1739606abc', out: 'rv-Q71fix.jsonl', state: 'running', extra: '' }] }));
+      assert.equal(await page.locator('#running-title').textContent(), 'Checking Q71 fix', 'a title starts upper case (TODO 397a)');
       await page.evaluate(() => window.__emit('queue', { rows: [] }));
       assert.equal(await page.locator('#done-list').textContent(), 'Done today: nothing yet');
       assert.deepEqual(await page.locator('#work-list p').allTextContents(), ['Now: nothing running', 'Next: nothing planned (no next: line in the queue)']);
