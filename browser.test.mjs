@@ -13130,6 +13130,62 @@ try {
     }
   });
 
+  await step('TODO 402: Auto plan runs two workers, Stop keeps the rows and terminates both workers', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan workers');
+    for (const [id, name, w] of [['a', 'Plan A', 60], ['b', 'Plan B', 40]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, 40, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 20, jumboW: 10 });
+    made.placed = [{ partId: 'b', x: 65, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'plan-workers.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-workers.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    await t('ap-list').locator('.nrow', { hasText: 'Plan B' }).locator('input').check();
+    await t('ap-mode-sets').click();
+    await t('ap-maxSets').fill('1');
+    await t('ap-printL-min').fill('20'); await t('ap-printW-min').fill('10');
+    await t('ap-nolimit').check();
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      const cores = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency');
+      Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 4 });
+      window.apWorkers = { started: 0, stopped: 0 };
+      window.Worker = class extends WorkerClass {
+        constructor(url, options) {
+          super(url, options);
+          window.apWorkers.started++;
+        }
+        terminate() {
+          window.apWorkers.stopped++;
+          super.terminate();
+        }
+      };
+      window.restoreAutoPlanWorkers = () => {
+        window.Worker = WorkerClass;
+        if (cores) Object.defineProperty(navigator, 'hardwareConcurrency', cores);
+        else delete navigator.hardwareConcurrency;
+      };
+    });
+    try {
+      await t('ap-run').click();
+      await rows.first().waitFor();
+      assert.deepEqual(await page.evaluate(() => window.apWorkers), { started: 2, stopped: 0 });
+      const found = await rows.allTextContents();
+      await t('ap-stop').click();
+      await becomes(() => t('ap-status').textContent(), 'Stopped');
+      assert.deepEqual(await rows.allTextContents(), found);
+      assert.deepEqual(await page.evaluate(() => window.apWorkers), { started: 2, stopped: 2 });
+    } finally {
+      await page.evaluate(() => window.restoreAutoPlanWorkers());
+    }
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
   await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan apply');

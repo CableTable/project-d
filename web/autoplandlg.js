@@ -4,7 +4,7 @@
 import { h } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
-import { divisions, searchClearances, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
+import { divisions, mergeManyRows, searchClearances, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
 import { polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
 import { placements } from './apply.js';
@@ -422,7 +422,7 @@ export function openAutoPlan(cfg) {
   if (keptMany?.latest) keptMany.perSet?.forEach((n, i) => perSetText.set(keptMany.parts[i].id, String(n)));
   if (oneAgain) perSetText.set(kept.partId, String(kept.perSet));
   const prevFocus = document.activeElement;
-  let worker = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
+  let pool = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
   let chosen = [], locked = false;                              // the ticked parts; the many-part rows are for something else and not clickable
   let sheetNow;                                                 // read once: the dialog is modal, the sheet does not change under it
@@ -582,13 +582,13 @@ export function openAutoPlan(cfg) {
 
   function updatePreview(focus = document.activeElement) {
     const stock = last?.base || cfg;
-    const hasJumbo = !!((last || worker) && (stock.rollW > 0 || (stock.jumboL > 0 && stock.jumboW > 0)) && stock.fixed === undefined);
+    const hasJumbo = !!((last || pool) && (stock.rollW > 0 || (stock.jumboL > 0 && stock.jumboW > 0)) && stock.fixed === undefined);
     previewPick.hidden = !hasJumbo;
     const showJumbo = hasJumbo && view === 'jumbo';
     previewButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === Number(showJumbo))));
     const hovered = pointer && previewRows.get(document.elementFromPoint(...pointer)?.closest('tr'));
     const focused = previewRows.get(focus?.closest?.('tr'));
-    const entry = hovered || focused || previewRows.get(body.querySelector(worker ? 'tr[data-kind]' : 'tr.on') || body.querySelector('tr[data-kind]'));
+    const entry = hovered || focused || previewRows.get(body.querySelector(pool ? 'tr[data-kind]' : 'tr.on') || body.querySelector('tr[data-kind]'));
     if (previewed && previewed.entry === entry && previewed.showJumbo === showJumbo) return;
     previewed = { entry, showJumbo };
     previewScene = null;
@@ -670,7 +670,7 @@ export function openAutoPlan(cfg) {
         warn.textContent = err.message;
       }
     }
-    runBtn.disabled = !ready || !!worker;
+    runBtn.disabled = !ready || !!pool;
   }
 
   /** The ticks changed (or the dialog opened): one part searches and shows the layout's last run; several show its other rows. */
@@ -732,14 +732,14 @@ export function openAutoPlan(cfg) {
     cancelAnimationFrame(frame);
     frame = 0;
     if (!last) { updatePreview(); return; }
-    const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100), endless = !!worker && last.round != null;
+    const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100), endless = !!pool && last.round != null;
     bar.classList.toggle('indet', endless);                     // No time limit: no end to show, no value
     bar.firstChild.style.width = pct + '%';
     if (endless) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', String(pct));
-    if (worker) showStatus(searching());
+    if (pool) showStatus(searching());
     if (last.rows) { paintMany(); return; }
     // the first cell is a button for the keyboard; its click reaches the row's
-    const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!worker, ...more }, text);
+    const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!pool, ...more }, text);
     // strips that differ: a button each in the first cell, and the row itself applies nothing
     // shortcut: "on layout" is the row applied last, not read back from the layout (Undo or typed values leave the mark)
     let pinned = null;                                          // that row goes first, the rest keep their rank order
@@ -776,7 +776,7 @@ export function openAutoPlan(cfg) {
   function shown(rows) {
     table.hidden = !rows.length;
     none.hidden = !!rows.length;
-    none.textContent = worker ? 'Searching…' : 'No plan found.';
+    none.textContent = pool ? 'Searching…' : 'No plan found.';
   }
 
   /** The many-part rows; the first cell's button is for the keyboard, its click reaches the row's. */
@@ -789,7 +789,7 @@ export function openAutoPlan(cfg) {
       const settings = { ...row, gap: row.gap ?? last.gap, grip: row.grip ?? (row.kind === 'this' ? cfg.grip : last.grip) };
       const [sizeCell, placed, waste, names] = manyCells(last.mode, settings, last.names, last.perSet);
       const tr = h('tr', { 'data-kind': row.kind, 'data-key': key, ...(locked ? { class: 'apoff' } : { title: 'Apply this plan to the layout', onclick: () => applyMany(i) }) },
-        h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!worker || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!pool || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]),
           row.near ? nearMark(row.near.gap, Math.min(...row.near.grips)) : h('div', { class: 'lbl' }, sizeCell[2]),
           here && h('span', { class: 'aponl' }, '✓ on layout')),
         h('td', { title: names }, placed.map((t) => h('div', null, t))),
@@ -803,7 +803,7 @@ export function openAutoPlan(cfg) {
   }
 
   function applyMany(i) {
-    if (worker || locked) return;
+    if (pool || locked) return;
     const row = keptMany.rows[i];
     keptMany = { ...keptMany, on: i, latest: true };
     save();
@@ -823,7 +823,7 @@ export function openAutoPlan(cfg) {
 
   /** The row's settings (or why not), the row marked and saved, the dialog closed, then handed on. */
   function applied(on, read, hand) {
-    if (worker) return;
+    if (pool) return;
     let got;
     try { got = read(); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
     kept = { ...kept, on };
@@ -835,9 +835,10 @@ export function openAutoPlan(cfg) {
 
   /** The search is over: finished, stopped or failed. What was last posted stays in the table. */
   function end(why) {
-    if (!worker) return;
-    worker.terminate();
-    worker = null;
+    if (!pool) return;
+    const active = pool;
+    pool = null;
+    active.forEach((worker) => worker.terminate());
     clearInterval(ticker);
     bar.classList.remove('indet');
     dlg.dataset.state = 'idle';
@@ -860,7 +861,8 @@ export function openAutoPlan(cfg) {
   }
 
   function run() {
-    if (!ready || worker) return;
+    if (!ready || pool) return;
+    const workers = ready.many ? Math.min(8, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
     if (ready.total > WARN && !asked) {
       asked = true;
       runBtn.textContent = 'Run anyway';
@@ -873,7 +875,7 @@ export function openAutoPlan(cfg) {
       const free = ready.input.rotations === 'free';
       const { gaps, grips } = ready.clearances;
       const passes = ready.input.tolerance > 0 && (gaps[0] > 0 || grips[0] > 0) ? 2 : 1;
-      warn.textContent = `${free ? 'Best fit' : 'Angle step'} on ${ready.sizes} print sizes: about ${Math.ceil(passes * ready.sizes * (free ? BUDGET : STEP_BUDGET) / 60000)} min. A Run stops at ${CAP / 60000} min and keeps its rows.`;
+      warn.textContent = `${free ? 'Best fit' : 'Angle step'} on ${ready.sizes} print sizes: about ${Math.ceil(passes * ready.sizes * (free ? BUDGET : STEP_BUDGET) / (60000 * workers))} min. A Run stops at ${CAP / 60000} min and keeps its rows.`;
       warn.scrollIntoView({ block: 'nearest' });
       return;
     }
@@ -901,23 +903,53 @@ export function openAutoPlan(cfg) {
       setHeads(manyHeads(many.mode));
       try { input = { ...input, parts: chosen.map((p, i) => ({ id: p.id, poly: p.outline(), perSet: perSet?.[i] })) }; } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     }
-    const failed = (message) => end('Auto plan failed: ' + message);
-    try {
-      worker = new Worker('autoplan-worker.js', { type: 'module' });
-    } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
-    worker.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === 'best') { last = { ...m, ...(many || { perSet: perSet?.[0] }) }; if (!frame) frame = requestAnimationFrame(paint); } else if (m.type === 'done') end(m.capped ? `Stopped at ${CAP / 60000} min` : m.allTried ? 'Done: all tried' : 'Done'); else failed(m.error);
+    const active = pool = [], posts = Array(workers).fill(null);
+    let finished = 0, capped = false, allTried = true;
+    const failed = (message) => { if (pool === active) end('Auto plan failed: ' + message); };
+    const onMsg = (k, m) => {
+      if (pool !== active) return;
+      if (m.type === 'best') {
+        if (!many) last = { ...m, perSet: perSet?.[0] };
+        else {
+          posts[k] = m;
+          const rows = mergeManyRows(posts.map((p) => p?.rows || []), many.mode);
+          const done = posts.reduce((sum, p) => sum + (p?.done ?? 0), 0);
+          const total = posts.reduce((sum, p) => sum + (p?.total ?? 0), 0);
+          const pending = posts.includes(null);
+          if (!done && !rows.length && (total || pending)) return;
+          const pct = pending ? 0 : undefined;
+          const round = input.noLimit ? Math.min(...posts.map((p) => p?.round ?? 1)) : undefined;
+          let foundAt = last?.foundAt;
+          if (round != null && rows.length) {
+            const top = rows[0], previous = last?.rows[0];
+            // A worker's next post clones the same winning row again.
+            if (top !== previous && JSON.stringify(top) !== JSON.stringify(previous)) foundAt = Date.now();
+          }
+          last = { ...many, rows, done, total, pct, round, foundAt };
+        }
+        if (!frame) frame = requestAnimationFrame(paint);
+      } else if (m.type === 'done') {
+        capped ||= !!m.capped;
+        allTried &&= !!m.allTried;
+        if (++finished === workers) end(capped ? `Stopped at ${CAP / 60000} min` : allTried ? 'Done: all tried' : 'Done');
+      } else failed(m.error);
     };
-    worker.onerror = (e) => failed(e.message || 'the worker did not start');
-    ticker = setInterval(() => { if (worker && last?.round != null) showStatus(searching()); }, 1000);
+    ticker = setInterval(() => { if (pool && last?.round != null) showStatus(searching()); }, 1000);
     dlg.dataset.state = 'running';
     runBtn.disabled = true;
     stopBtn.disabled = false;
     lock(true);
     updatePreview();
     stopBtn.focus();
-    worker.postMessage({ input });
+    try {
+      for (let k = 0; k < workers; k++) {
+        const worker = new Worker('autoplan-worker.js', { type: 'module' });
+        active.push(worker);
+        worker.onmessage = (e) => onMsg(k, e.data);
+        worker.onerror = (e) => failed(e.message || 'the worker did not start');
+        worker.postMessage({ input: many ? { ...input, worker: k, workers } : input });
+      }
+    } catch (err) { failed(err.message); }
   }
 
   function close() {
