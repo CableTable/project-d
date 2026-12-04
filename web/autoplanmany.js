@@ -472,9 +472,13 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
         if (!bestRow || better(row, bestRow) < 0) { bestSize = i; bestRow = row; }
       }
       if (bestRow) {
+        let bestJobs = 0;
         for (const { i, pass } of jobs) {
-          if (i !== bestSize && pass.gens.get(i) !== null) bestSlice += pass.budget;
+          if (pass.gens.get(i) === null) continue;
+          if (i === bestSize) bestJobs++;
+          else bestSlice += pass.budget;
         }
+        if (bestJobs) bestSlice /= bestJobs;
       }
       let alive = false;
       for (const [index, { size, i, pass }] of jobs.entries()) {
