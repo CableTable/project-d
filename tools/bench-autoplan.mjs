@@ -56,6 +56,7 @@ async function run(parts, noLimit, max) {
   const outlines = new Map(parts.map(({ id, poly }) => [id, poly]));
   const fine = new Map(parts.map(({ id, poly, fine }) => [id, fine ?? poly]));
   const hits = new Map(), lists = [], pool = [], start = performance.now();
+  let shortest = Infinity;       // the shortest legal row at the width, for when a target is not reached (TODO 410d R6)
   try {
     let stop;
     const reached = new Promise((resolve) => { stop = resolve; });
@@ -65,6 +66,7 @@ async function run(parts, noLimit, max) {
       thread.on('message', ({ rows, seconds }) => {
         lists[worker] = rows;
         if (!noLimit || seconds > max) return;
+        for (const row of rows) if (row.w === width && row.h < shortest && legal(row, outlines) && legal(row, fine)) shortest = row.h;
         for (const target of targets) {
           if (hits.has(target) && hits.get(target) <= seconds) continue;
           if (!rows.some((row) => row.w === width && row.h <= target && legal(row, outlines) && legal(row, fine))) continue;
@@ -83,6 +85,7 @@ async function run(parts, noLimit, max) {
         const result = seconds === undefined ? `not reached at ${max} s cap` : `${seconds.toFixed(1)} s`;
         console.log(`No time limit, legal ${width} x ${target.toFixed(1)} cm or shorter: ${result}`);
       }
+      console.log(`No time limit, best legal print length: ${shortest} cm`);
     } else {
       const best = mergeManyRows(lists.filter(Boolean), 'sets').find((row) => legal(row, outlines) && legal(row, fine));
       console.log(`5 s Run, best legal print length: ${best ? `${best.h.toFixed(1)} cm (width ${best.w} cm)` : 'no legal row'}`);

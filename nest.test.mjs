@@ -445,4 +445,14 @@ t('TODO 400: scanline masks match the cell-by-cell reference', () => {
   });
 }
 
+t('TODO 410d: a try\'s angle rounds to a whole degree, to a quarter degree only on a fine job (also through the beam)', () => {
+  const rect = [[0, 0], [40, 0], [40, 10], [0, 10]], area = { x: 0, y: 0, w: 200, h: 200 };
+  for (const beam of [false, true]) {
+    const run = (extra) => { const g = packSteps({ area, gap: 1, rotations: 'all', items: [{ id: 'a', count: 2, poly: rect }], angles: [12.3, 12.6], ...(beam ? { drops: 4, beam: 4 } : {}), ...extra }); let r; do r = g.next(); while (!r.done); return r.value.placements.map((p) => p.rot); };
+    assert.deepEqual(run({}), [12, 13], 'a normal job rounds (R5)');
+    assert.deepEqual(run({ fine: true }), [12.25, 12.5], 'a fine job keeps the quarter');
+    assert.deepEqual(run({ fine: true, angles: [-0.25, 359.9] }), [359.75, 0], 'a quarter turn below 0 wraps; 359.9 rounds up to 360 = 0');
+  }
+});
+
 console.log(`nest.test.mjs: ${n} tests passed`);

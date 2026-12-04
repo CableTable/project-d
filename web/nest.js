@@ -9,7 +9,7 @@
 // is not used by other parts). The packer is deterministic: the same job always gives the same result.
 //
 // A try (optional, freeTry(seed, total)): job.angles (a degree per piece, that piece is tried at it alone) and job.order (the pieces' order), both by the piece's
-// place in the largest-first list; without them the run is as before. Also optional (TODO 403): job.drops (mm) and job.beam (B), see beamSteps; compact() after a pack.
+// place in the largest-first list; without them the run is as before. Also optional (TODO 403): job.drops (mm) and job.beam (B), see beamSteps; compact() after a pack. job.fine (TODO 410d): job.angles keep a quarter degree, else they round to a whole one.
 // A job:   { area: { x, y, w, h } (mm, y up: where parts may go), gap (mm), rotations: 'none' | 'flip' | 'all' | 'free' (free: as 'all'; nestrun.js adds the random tries), or a list of degrees,
 //            items: [{ id, count, poly: [[x, y], …] }]  poly: the part's outline in mm, its own lower-left corner is 0,0, y up,
 //            fixed: [poly in sheet mm, …]  (parts already on the sheet: kept clear of, never moved), cell (mm, optional) }
@@ -399,7 +399,7 @@ export function* packSteps(job) {
     for (let i = 0; i < Math.min(MAX_PIECES, Math.max(0, Math.floor(it.count) || 0)); i++) pieces.push({ it, n, i, a });
   });
   pieces.sort((p, q) => largerFirst(p.a, q.a) || p.n - q.n || p.i - q.i);
-  if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = ((Math.round(job.angles[k]) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone
+  if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = (((job.fine ? Math.round(job.angles[k] * 4) / 4 : Math.round(job.angles[k])) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone; job.fine (TODO 410d): to a quarter degree
   if (job.order && job.order.length === pieces.length) pieces = job.order.map((k) => pieces[k]);
   const placements = [], left = {}, cache = lru();           // one cache for the masks (`id|deg`) and the no-fit marks (`\0id|deg`)
   const variants = job.variants || cache;                    // greedy orders can share masks, but have different fixed pieces
