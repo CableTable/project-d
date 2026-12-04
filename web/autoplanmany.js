@@ -1,7 +1,7 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
 import { printSizeFits } from './autoplan.js';
-import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, MAX_PIECES } from './nest.js';
+import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, beamCache as newBeamCache, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
 
 // ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
@@ -269,7 +269,7 @@ function nearSettings(row, input, near) {
 }
 
 /** The best of one print size (a row), or null when one of each part does not go on it. end: when the whole Run is over (now()'s clock). */
-function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice }) {
+function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice, beamCache }) {
   const { gap, grip, rotations, mode, parts } = input, better = order(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
@@ -338,7 +338,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     quick();
     // Rounds: this runs until the slice (ms, set by the caller each round) is over, then settles (compacts the best found) and pauses.
     const cutSlice = () => hard() || ((shareSlice || !!best) && now() >= slice.end);
-    const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard };
+    const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard, beamCache };
     const settle = () => {
       if (!dirty || !best) return;
       dirty = false;
@@ -421,7 +421,7 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   const { gaps, grips } = searchClearances(input);
   const minimum = { ...input, gap: gaps[0], grip: grips[0] }, near = nearInput(minimum);
   const end = now() + cap, hard = () => !!stop?.() || now() >= end;
-  const round = { n: 1 }, slice = { end: 0 }, cutHit = { on: false };
+  const round = { n: 1 }, slice = { end: 0 }, cutHit = { on: false }, beamCache = noLimit ? newBeamCache() : undefined;     // TODO 410c: one for the whole No time limit search, its keys name the size
   const legal = new Map(), close = new Map();
   const passOf = (job, bySize, budget) => {
     // Gap masks are specific to the clearance pair, even if the cell size is the same.
@@ -485,7 +485,7 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
         if (hard()) return rows();
         const { gens, job, variants, budget } = pass, done = index + 1;
         if (gens.get(i) === null) continue;
-        if (!gens.has(i)) gens.set(i, plan(job, size, { ...ctx, budget, variants, found: (r) => { store(pass, i, r); post(done); } }));
+        if (!gens.has(i)) gens.set(i, plan(job, size, { ...ctx, budget, variants, beamCache, found: (r) => { store(pass, i, r); post(done); } }));
         slice.end = now() + (i === bestSize && bestSlice > 0 ? bestSlice : budget);
         const r = gens.get(i).next();
         if (r.done) { gens.set(i, null); store(pass, i, r.value); } else alive = true;

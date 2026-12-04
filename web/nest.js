@@ -71,6 +71,27 @@ export function lru(cap = CACHE_MAX) {
     get size() { return m.size; },
   };
 }
+/**
+ * TODO 410c: the beam's partial sheets after the first k pieces, kept for the next try that starts with the same pieces (see beamSteps). Least recently
+ * used first out, once `limit` bytes (an estimate: the grids, the logs and the outlines the states hold) are over. A state is never changed after it is stored.
+ */
+export function beamCache(limit = 32 << 20) {
+  const m = new Map(), scopes = new Map();
+  let bytes = 0, hits = 0;
+  return {
+    limit,
+    get bytes() { return bytes; },
+    get hits() { return hits; },
+    /** A short id of one size / clearance / cell / beam / part set: keys of two scopes never meet. */
+    scope(s) { return scopes.get(s) ?? scopes.set(s, scopes.size).get(s); },
+    get(k) { const e = m.get(k); if (!e) return undefined; m.delete(k); m.set(k, e); hits++; return e.states; },
+    set(k, states) {
+      const size = 2 * k.length + 64 + states.reduce((s, st) => s + st.bytes, 0);
+      if (size > limit || m.has(k)) return;
+      for (m.set(k, { states, size }), bytes += size; bytes > limit;) { const [old, e] = m.entries().next().value; m.delete(old); bytes -= e.size; }
+    },
+  };
+}
 
 // ---------------------------------------------------------------- outlines
 const EPS = 1e-6;
@@ -473,8 +494,18 @@ export function* packSteps(job) {
       return out;
     };
     const base = { grid, polys: placedPolys.map((q) => q.poly), log: [], n: 0, top: 0, sum: 0 };
-    let states = [base];
-    for (const pc of pieces) {
+    let states = [base], from = 0;
+    // TODO 410c: job.beamCache (nest.js beamCache) hands back the states of an earlier try that began with the same pieces, in the same order, each at the same angle.
+    // The scope is everything else the states depend on, so no other size, clearance, cell or beam meets them. A try cut by timeUp stores nothing for its unfinished piece.
+    const store = job.beamCache, keys = [];
+    if (store) {
+      const ids = [...new Set(items.map((it) => it.id))], parts = ids.map((id) => items.find((it) => it.id === id));
+      const scope = store.scope(JSON.stringify([area, gap, clearGap, C, job.drops, B, rots, job.fixed, parts.map((it) => [it.id, it.poly, it.outline])]));
+      pieces.forEach((pc, k) => keys.push((keys[k - 1] ?? scope + ':') + JSON.stringify([pc.it.id, pc.i, pc.deg ?? null])));
+      for (let k = pieces.length; k > 0 && !from; k--) { const hit = store.get(keys[k - 1]); if (hit) { states = hit; from = k; } }
+    }
+    for (const [k, pc] of pieces.entries()) {
+      if (k < from) continue;
       const next = [];
       for (const st of states) {
         const cs = candidates(pc, st);
@@ -486,11 +517,13 @@ export function* packSteps(job) {
       states = next.slice(0, B).map(({ st, c, n, top, sum }) => {
         const g = new Grid(gw, gh);
         g.bits.set(st.grid.bits);
-        if (!c) return { grid: g, polys: st.polys, log: [...st.log, null], n, top, sum };
+        const bytes = g.bits.byteLength + 16 * (st.log.length + st.polys.length + 2);
+        if (!c) return Object.freeze({ grid: g, polys: st.polys, log: [...st.log, null], n, top, sum, bytes });
         for (let k = 0, r = insideRuns(c.abs, area.x, area.y, C, gh); k < r.length; k += 3) g.set(r[k], r[k + 1], r[k + 2]);
         const X = area.x + c.ox * C, Y = area.y + c.oy * C;
-        return { grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum };
+        return Object.freeze({ grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum, bytes: bytes + 16 * c.abs.length + 64 });
       });
+      store?.set(keys[k], Object.freeze(states));
     }
     for (const [k, pc] of pieces.entries()) {
       const pl = states[0].log[k];
