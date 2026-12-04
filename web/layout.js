@@ -46,7 +46,15 @@ export function extraMap(list) {
 export const TOL = 0.01;
 
 /** Signed box gaps for a grid of the same outline. Find the across pitch first; the along pitch also clears both diagonals. */
+const gapCache = new WeakMap();   // outline array -> Map(key -> gaps); update() asks up to 4 times per edit (TODO 409 fix)
 export function contourGridGaps(outline, w, h, offset, extraCols = [], extraRows = []) {
+  let m = gapCache.get(outline);
+  if (!m) gapCache.set(outline, m = new Map());
+  const key = JSON.stringify([w, h, offset, extraCols, extraRows]);
+  if (!m.has(key)) m.set(key, computeGridGaps(outline, w, h, offset, extraCols, extraRows));
+  return m.get(key).slice();
+}
+function computeGridGaps(outline, w, h, offset, extraCols, extraRows) {
   // Extra gaps can make a different pair of edges meet. Include the shifts from every contiguous group of extra gaps.
   const extras = (list, limit) => {
     const mm = [...extraMap(list)].sort(([a], [b]) => a - b).map(([, v]) => v);
