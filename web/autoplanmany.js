@@ -1,8 +1,9 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
 import { printSizeFits } from './autoplan.js';
-import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, beamCache as newBeamCache, MAX_PIECES } from './nest.js';
+import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, clear, beamCache as newBeamCache, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
+import { rankedSearch, rankedOutlines, RANKED_PIECES } from './autoplanranked.js';
 
 // ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
 export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
@@ -37,6 +38,12 @@ export function divisions(input) {
 }
 
 const placedPoly = (parts, pl) => polyAt(parts.find((p) => p.id === pl.partId).poly, pl.rot, pl.x, pl.y);
+/** TODO 410e: do the placed FULL outlines (not the thinned packing ones) stay inside the area and at least `gap` apart? The one check a ranked row must pass. */
+export function fullOutlinesHold(parts, placements, area, gap) {
+  const polys = placements.map((pl) => placedPoly(parts, pl));
+  return polys.every((poly, i) => { const [x0, y0, x1, y1] = polyBox(poly);
+    return x0 >= area.x - 1e-6 && y0 >= area.y - 1e-6 && x1 <= area.x + area.w + 1e-6 && y1 <= area.y + area.h + 1e-6 && polys.slice(i + 1).every((other) => clear(poly, other, gap)); });
+}
 const item = (part, count) => ({ id: part.id, count, poly: part.packed || part.poly, outline: part.packed && part.poly });
 const shuffle = (list, rnd) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } };
 
@@ -45,8 +52,21 @@ export function shuffleCombo(head, seed, q) {
   return head;
 }
 
-export function* manySeeds(worker = 0, workers = 1) {
-  for (let seed = 1 + worker; ; seed += workers) yield seed;
+export function* manySeeds(worker = 0, workers = 1, offset = 0) {      // offset: the bench's --seed (TODO 410e), added to every worker's seed
+  for (let seed = 1 + worker + offset; ; seed += workers) yield seed;
+}
+
+/**
+ * No time limit (TODO 410e): how many pieces of each part the ranked-start job places, or null when it does not run: only worker 0, only Best fit's free angles,
+ * and only when the count is fixed (Sets with one set, or Ups (all parts) min = max with one of each), as 2 to 4 pieces, on a roll with nothing fixed.
+ */
+export function rankedCounts(input) {
+  const { parts, mode, maxSets, minParts, maxParts, rotations, noLimit, sheet, fixed, rollW } = input;
+  if (!noLimit || rotations !== 'free' || (input.worker ?? 0) !== 0 || sheet || fixed?.length || !(rollW > 0)) return null;
+  const counts = mode === 'sets' ? (maxSets === 1 ? parts.map((p) => p.perSet ?? 1) : null)
+    : minParts > 0 && minParts === maxParts && minParts === parts.length ? parts.map(() => 1) : null;
+  const total = counts?.reduce((s, c) => s + c, 0);
+  return total >= 2 && total <= RANKED_PIECES ? counts : null;
 }
 
 /**
@@ -269,7 +289,7 @@ function nearSettings(row, input, near) {
 }
 
 /** The best of one print size (a row), or null when one of each part does not go on it. end: when the whole Run is over (now()'s clock). */
-function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice, beamCache, fine }) {
+function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice, beamCache, fine, lead }) {
   const { gap, grip, rotations, mode, parts } = input, better = order(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
@@ -334,6 +354,23 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
       for (let seed = 1; !cut(); seed++) attempt(freeTry(seed, parts.length).angles, cut);
     }
   };
+  if (input.noLimit && lead) {
+    // `lead` (TODO 410e): { row (the incumbent), counts, current() (the best legal row of this size now) }. Ranked starts aim at the next print length below it. The search only
+    // proposes placements: a row is kept through the full-outline check below and keep(), like any try's.
+    best = lead.row;
+    const target = () => { const latest = lead.current(); if (latest && beats(latest, best)) best = latest; return (best.h - 0.5) * 10; };
+    const search = rankedSearch(rankedOutlines(parts), lead.counts, { width: size.w * 10, wall: grip, gap, seeds: manySeeds(input.worker, input.workers, input.seed), target, cut: hard });
+    let kept = false;
+    for (let r = search.next(); !r.done; r = search.next(kept)) {
+      kept = false;
+      if (r.value) {
+        const next = row(r.value.map(({ part, x, y, rot }) => ({ partId: parts[part].id, x, y, rot })), mode === 'sets' ? 1 : 0);
+        if (fullOutlinesHold(parts, next.placements, area, gap)) { keep(next); kept = best === next; }
+      } else if (hard()) break;
+      else if (now() >= slice.end) yield;
+    }
+    return best;
+  }
   if (input.noLimit) {
     // `fine` (TODO 410d): a row to refine, not searched afresh. It is the incumbent, so only a row that beats it is kept (through the same exact outline check as any try).
     if (fine) best = fine; else quick();
@@ -388,7 +425,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     if (hard()) return best;
     const { cur } = yield* descend([...start], order);
     // settled: the best angles stay, each try a new order of the parts (the seed keeps growing, so a later round never replays an earlier one)
-    for (const seed of manySeeds(input.worker, input.workers)) {
+    for (const seed of manySeeds(input.worker, input.workers, input.seed)) {
       if (hard()) break;
       yield* look(cur, seed);
     }
@@ -429,6 +466,7 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   const end = now() + cap, hard = () => !!stop?.() || now() >= end;
   const round = { n: 1 }, slice = { end: 0 }, cutHit = { on: false }, beamCache = noLimit ? newBeamCache() : undefined;     // TODO 410c: one for the whole No time limit search, its keys name the size
   const legal = new Map(), close = new Map();
+  let led = false;
   const made = new WeakMap(), fines = [], fined = new Set();     // made: a stored row -> the pass and size that found it; fines: the live fine jobs; fined: the angles already refined (TODO 410d)
   const passOf = (job, bySize, budget) => {
     // Gap masks are specific to the clearance pair, even if the cell size is the same.
@@ -488,6 +526,15 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
           fined.add(key);
           const { pass, i } = made.get(row), { budget, variants } = pass;
           fines.push({ pass, i, gen: plan(pass.job, sizes[i], { ...ctx, budget, variants, fine: row, found: (r) => { store(pass, i, r); post(total); } }) });
+        }
+      }
+      // TODO 410e: worker 0 only, once: the ranked-start job on the roll's full width, from the best legal row there; it keeps its ranked list from round to round
+      if (round.n > 1 && !led) {
+        const at = sizes.findIndex((s) => s.kind === 'roll' && s.w === division(input.rollW, 1)), counts = rankedCounts(input), row = legal.get(at);
+        if (counts && row && made.has(row)) {
+          led = true;
+          const { pass } = made.get(row), { budget, variants } = pass;
+          fines.push({ pass, i: at, gen: plan(pass.job, sizes[at], { ...ctx, budget, variants, lead: { row, counts, current: () => legal.get(at) }, found: (r) => { store(pass, at, r); post(total); } }) });
         }
       }
       if (bestRow) {

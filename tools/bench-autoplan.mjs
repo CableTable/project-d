@@ -1,4 +1,4 @@
-// j-cmp406, headless. Usage: node tools/bench-autoplan.mjs [--max 1200] [--dxf "Layout 2.dxf"]
+// j-cmp406, headless. Usage: node tools/bench-autoplan.mjs [--max 1200] [--dxf "Layout 2.dxf"] [--seed 0]   (--seed: added to every worker's seed, TODO 410e)
 import { readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
@@ -52,7 +52,7 @@ function legal(row, outlines) {
   });
 }
 
-async function run(parts, noLimit, max) {
+async function run(parts, noLimit, max, seed) {
   const outlines = new Map(parts.map(({ id, poly }) => [id, poly]));
   const fine = new Map(parts.map(({ id, poly, fine }) => [id, fine ?? poly]));
   const hits = new Map(), lists = [], pool = [], start = performance.now();
@@ -61,7 +61,7 @@ async function run(parts, noLimit, max) {
     let stop;
     const reached = new Promise((resolve) => { stop = resolve; });
     const done = Promise.all(Array.from({ length: workers }, (_, worker) => new Promise((resolve, reject) => {
-      const thread = new Worker(new URL(import.meta.url), { workerData: { parts, noLimit, max, start, worker } });
+      const thread = new Worker(new URL(import.meta.url), { workerData: { parts, noLimit, max, start, worker, seed } });
       pool.push(thread);
       thread.on('message', ({ rows, seconds }) => {
         lists[worker] = rows;
@@ -96,18 +96,19 @@ async function run(parts, noLimit, max) {
 }
 
 if (isMainThread) {
-  const { values } = parseArgs({ options: { max: { type: 'string', default: '1200' }, dxf: { type: 'string' } } });
-  const max = Number(values.max);
+  const { values } = parseArgs({ options: { max: { type: 'string', default: '1200' }, dxf: { type: 'string' }, seed: { type: 'string', default: '0' } } });
+  const max = Number(values.max), seed = Number(values.seed);
   if (!(max > 0 && Number.isFinite(max))) throw new Error('--max must be a positive number of seconds');
+  if (!Number.isInteger(seed) || seed < 0) throw new Error('--seed must be a whole number from 0');
   const parts = values.dxf ? fromDxf(values.dxf) : roninParts();
   console.log(`j-cmp406: ${workers} workers, Node ${process.version}, ${threads} threads, ${values.dxf ? 'original DXF' : 'repo fixture'}`);
-  await run(parts, false, max);
-  await run(parts, true, max);
+  await run(parts, false, max, seed);
+  await run(parts, true, max, seed);
 } else {
-  const { parts, noLimit, max, start, worker } = workerData;
+  const { parts, noLimit, max, start, worker, seed } = workerData;
   const seconds = () => (performance.now() - start) / 1000;
   autoPlanMany({
-    parts, noLimit, worker, workers, mode: 'sets', maxSets: 1, rotations: 'free', rollW: width, gap, grip,
+    parts, noLimit, worker, workers, seed, mode: 'sets', maxSets: 1, rotations: 'free', rollW: width, gap, grip,
     printL: { min: 0, max: 98 }, printW: { min: 0, max: width }, tolerance: 0.1,
   }, {
     candidates: true, stop: () => noLimit && seconds() >= max,
