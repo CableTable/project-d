@@ -105,7 +105,7 @@ import * as MT from './materials.js';
 import { batchFolder, batchOutDir, newBatch, outPath } from './batch-folder.js';
 import { pngSize } from './png-size.js';
 import { openNest } from './nestdlg.js';
-import { openAutoPlan } from './autoplandlg.js';
+import { openAutoPlan, minimisedPlan } from './autoplandlg.js';
 import { openTrace } from './tracedlg.js';
 import * as TR from './trace.js';
 import * as TO from './textoutline.js';
@@ -1303,7 +1303,7 @@ async function mayClose() {
 /** Wires the window's close (the exe) and a page unload (a browser) to mayClose. */
 function guardClose() {
   const t = window.__TAURI__, w = t && t.window && t.window.getCurrentWindow ? t.window.getCurrentWindow() : null;
-  if (w && w.onCloseRequested) w.onCloseRequested(async (event) => { event.preventDefault(); if (await mayClose()) await w.destroy(); });
+  if (w && w.onCloseRequested) w.onCloseRequested(async (event) => { event.preventDefault(); if (await mayClose()) { minimisedPlan()?.stop(); await w.destroy(); } });   // a minimised Auto plan just stops
   window.addEventListener('beforeunload', (e) => { if (dirtyDocs().length) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => {                      // in the exe a reload would drop every tab with no question
     const reload = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'r');
@@ -1327,6 +1327,8 @@ async function closeTab(d) {
   } else if (d.dirty && !(await confirmAsk(d.name + ' has changes that are not saved. Close it anyway?', 'Close without saving', 'warning', 'Keep it open'))) return;
   const i = state.docs.indexOf(d);
   if (i < 0) return;
+  const planStopped = minimisedPlan()?.owner === d;
+  if (planStopped) minimisedPlan().stop();
   for (const tab of state.docs) if (tab.cmp) {
     cmpRefresh(d);
     tab.cmp.sources.delete(d.tabId);
@@ -1339,6 +1341,7 @@ async function closeTab(d) {
   if (lastClosed) state.docs.push(Object.assign(emptyDoc(), { parked: true }));   // Start screen only: the empty doc stays, its tab is not drawn
   state.doc = Math.min(state.doc > i ? state.doc - 1 : state.doc, state.docs.length - 1);
   showDoc();
+  if (planStopped) note(`Auto plan stopped: ${d.name} was closed`);
 }
 
 async function saveDirtyPages(d) {
@@ -2454,13 +2457,20 @@ function renderSizes() {
 
 /** Auto plan (autoplandlg.js) on the open layout: its parts and the library's to tick, the grid part ticked (none yet: all the layout's). `onSkip`: New layout's. */
 function openAutoPlanDialog(onSkip) {
+  const held = minimisedPlan();
+  if (held) {                                                       // one run at a time: Auto plan on any drawing brings that run back (New layout: by hand, as Skip)
+    if (onSkip) { onSkip(); note(`Auto plan is still running on ${held.owner.name}: its chip at the bottom right opens it`); } else reopenPlan();
+    return;
+  }
   const d = curDoc(), lay = d?.lay;
   if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
   const st = lay.s, list = pickableParts(lay);
   const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
-  openAutoPlan({ onSkip, title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
+  // what the search is about; Apply refuses once it differs from the run's start (edited while the dialog was minimised)
+  const stamp = () => JSON.stringify([pickableParts(d.lay).map(({ part }) => [part.id, part.w, part.h]), d.lay.placed.map((p) => [p.partId, p.x, p.y, p.rot])]);
+  openAutoPlan({ onSkip, owner: d, stamp, onChip: (text) => planChipSet(d, text), title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
@@ -2472,12 +2482,31 @@ function openAutoPlanDialog(onSkip) {
     onApplyMany: (placements, set) => applyAutoPlanMany(d, placements, set, parts) });
 }
 
+/** The running chip: the dialog's text (null = hidden), plus the drawing's name when another one is in front. */
+function planChipSet(d, text) {
+  ui.planChip.hidden = !text;
+  ui.planChip.textContent = text ? (curDoc() === d ? text : `${text} · ${d.name}`) : '';
+}
+/** The chip, or Auto plan opened on another drawing: switch to the drawing that owns the minimised run and show its dialog as it was. */
+function reopenPlan() {
+  const held = minimisedPlan(), i = held ? state.docs.indexOf(held.owner) : -1;
+  if (i < 0) return;
+  if (state.doc !== i) { state.doc = i; showDoc(); }
+  held.show();
+}
+/** An Auto plan Apply on a drawing that is not in front: nothing is applied, the note says where to go. */
+function planElsewhere(d) {
+  if (curDoc() === d) return false;
+  note(`Switch back to ${d.name} to apply`);
+  return true;
+}
+
 /**
  * A many-part Auto plan row clicked: the packed parts become placed parts, one undo step. A print size row (set) takes the parts that were on the
  * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" keeps them, the pack went round them.
  */
 function applyAutoPlanMany(d, placements, set, parts) {
-  if (curDoc() !== d) return;
+  if (planElsewhere(d)) return;
   const lay = d.lay;
   pushLay(d, null, '', 'Auto plan');
   if (set?.sheetW !== undefined) {
@@ -2496,7 +2525,7 @@ function applyAutoPlanMany(d, placements, set, parts) {
 
 /** An Auto plan row clicked: its part becomes the grid part, and its sheet, grippers, gaps, ups and Rotate 0° go on the live grid; one undo step. */
 function applyAutoPlan(d, set, part) {
-  if (curDoc() !== d) return;
+  if (planElsewhere(d)) return;
   pushLay(d, null, '', 'Auto plan');
   if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
   delete d.lay.s.gridPerSet;
@@ -2513,7 +2542,7 @@ function applyAutoPlan(d, set, part) {
  * jumbo and other settings and the same part; one undo step on each tab. This tab stays in front.
  */
 function applyAllStrips(d, [first, ...rest], part) {
-  if (curDoc() !== d) return;
+  if (planElsewhere(d)) return;
   applyAutoPlan(d, first.set, part);
   const made = rest.map(({ k, set }) => {
     const name = `${d.name} - strip ${k + 1}`;
@@ -6014,6 +6043,7 @@ function buildStatus() {
   ui.wireframe = h('button', { class: 'tog' + (state.wireframe ? ' on' : ''), type: 'button', 'data-testid': 'wireframe', 'aria-pressed': String(state.wireframe), 'aria-label': 'Wireframe', title: 'Wireframe: outline-only view; PDF / Print and export keep fills (F9)', onclick: toggleWireframe }, 'Wire');
   ui.workArea = h('button', { class: 'tog work-area', type: 'button', 'data-testid': 'work-area', onclick: () => setWorkArea(WORK_AREAS[(WORK_AREAS.indexOf(state.workArea) + 1) % WORK_AREAS.length]) });
   return h('div', { class: 'status' }, ui.fontNote = h('span', { class: 'font-note', hidden: true, 'data-testid': 'font-note' }), ui.cmdUI.echo, ui.cmdUI.hint, ui.coords, toggles, ui.wireframe, ui.workArea, ui.toolChip, ui.sheetChip, h('span', { class: 'gap' }),
+    ui.planChip = h('button', { class: 'plan-chip', type: 'button', hidden: true, 'data-testid': 'plan-chip', title: 'Auto plan is searching: open its window', onclick: reopenPlan }),
     ui.partCount = h('span', { class: 'lbl part-count', hidden: true, 'data-testid': 'part-count' }),
     ui.entities = h('span', { class: 'lbl', 'data-testid': 'entities' }),
     ui.units = h('span', { class: 'lbl', 'data-testid': 'units' }),

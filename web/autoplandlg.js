@@ -402,15 +402,25 @@ function drawPlanPreview(canvas, scene) {
   edge(line, 0, 0, L, W);
 }
 
+let held = null;        // the minimised No time limit run: { owner, show(), stop() }; one run at a time (TODO 408)
+/** The minimised run, or null: app.js reopens it from the chip, from Auto plan, and stops it with its drawing. */
+export const minimisedPlan = () => held;
+/** m:ss */
+export const planClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+/** The running chip's text; top = the best row so far ({ w, h } cm) or none. */
+export const planChipText = (ms, top) => `Auto plan ${planClock(ms)}${top ? ` · best ${size(top.w)} x ${size(top.h)}` : ''}`;
+/** Minimise: only a run with No time limit, and not in New layout's dialog (its Skip has to run). */
+export const canMinimise = (running, noLimit, skip) => !!running && !!noLimit && !skip;
+
 /**
- * cfg: { layName, parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
+ * cfg: { layName, owner (the drawing; app.js switches to it), onChip(text | null) (the running chip), stamp() (what the parts are now; Apply refuses once it differs from the run's start), parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
  * align: the grid alignment, grippers: the usable area of the current sheet (mm, y down),
  * thisSheet() → { w, h, area, fixed } (mm) of the layout's sheet, or null when the grippers leave no room, title: the title block's outline (sheet mm) or null,
  * saved (the fields the layout holds, and the last runs as .run and .many), onTyped(all of it, to save), onApply(planSettings of the clicked row,
  * the run's part id), onApplyAll(stripLayouts of the row, the run's part id), onApplyMany(the row's placements, manySettings of it) }
  */
 export function openAutoPlan(cfg) {
-  if (document.querySelector('.autoplandlg')) return;
+  if (document.querySelector('.autoplandlg') || held) return;
   const typed = autoPlanTyped(autoPlanDefaults(cfg), cfg.saved);
   // kept / keptMany: what the layout holds; last: what the table shows
   let kept = autoPlanRun(cfg.saved?.run), keptMany = autoPlanManyRun(cfg.saved?.many), last = null;
@@ -423,6 +433,7 @@ export function openAutoPlan(cfg) {
   if (oneAgain) perSetText.set(kept.partId, String(kept.perSet));
   const prevFocus = document.activeElement;
   let pool = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
+  let startedAt = 0, runStamp = null, minimisable = false;     // the run's start, what the parts were then, and whether it may be minimised
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
   let chosen = [], locked = false;                              // the ticked parts; the many-part rows are for something else and not clickable
   let sheetNow;                                                 // read once: the dialog is modal, the sheet does not change under it
@@ -567,6 +578,8 @@ export function openAutoPlan(cfg) {
 
   const bar = h('div', { class: 'pbar', role: 'progressbar', 'aria-label': 'Auto plan progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', style: 'flex:1;max-width:320px' }, h('i', { style: 'width:0%' }));
   const status = h('span', { class: 'mono', 'data-testid': 'ap-status' });
+  const elapsed = h('span', { class: 'mono lbl', 'data-testid': 'ap-elapsed', hidden: true });
+  const minBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-minimise', hidden: true, title: 'Hide this window; the search keeps running. The chip at the bottom right brings it back', onclick: () => minimise() }, 'Minimise');
   const runBtn = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'ap-run', onclick: () => run() }, 'Run');
   const stopBtn = h('button', { class: 'btn danger', type: 'button', 'data-testid': 'ap-stop', disabled: true, onclick: () => end('Stopped') }, 'Stop');
 
@@ -576,8 +589,8 @@ export function openAutoPlan(cfg) {
     h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }),
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, '×')),
     h('div', { class: 'pd-body' }, left, right),
-    h('div', { class: 'pd-footer' }, bar, status, h('span', { style: 'flex:1' }),
-      h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, stopBtn, runBtn));
+    h('div', { class: 'pd-footer' }, bar, status, elapsed, h('span', { style: 'flex:1' }),
+      h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, minBtn, stopBtn, runBtn));
   const back = h('div', { class: 'pdlg-back' }, dlg);
 
   function updatePreview(focus = document.activeElement) {
@@ -802,8 +815,16 @@ export function openAutoPlan(cfg) {
     rows.find((tr) => tr.dataset.key === focused)?.querySelector('button').focus();
   }
 
+  /** The layout's parts changed since the run started (edited while the dialog was minimised): its rows no longer fit. */
+  function partsMoved() {
+    if (runStamp === null || cfg.stamp?.() === runStamp) return false;
+    warn.textContent = 'Parts changed since the run started; run again';
+    warn.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+
   function applyMany(i) {
-    if (pool || locked) return;
+    if (pool || locked || partsMoved()) return;
     const row = keptMany.rows[i];
     keptMany = { ...keptMany, on: i, latest: true };
     save();
@@ -823,7 +844,7 @@ export function openAutoPlan(cfg) {
 
   /** The row's settings (or why not), the row marked and saved, the dialog closed, then handed on. */
   function applied(on, read, hand) {
-    if (pool) return;
+    if (pool || partsMoved()) return;
     let got;
     try { got = read(); } catch (err) { warn.textContent = err.message; warn.scrollIntoView({ block: 'nearest' }); return; }
     kept = { ...kept, on };
@@ -838,8 +859,10 @@ export function openAutoPlan(cfg) {
     if (!pool) return;
     const active = pool;
     pool = null;
+    if (held?.show === show) show();                            // it ended while minimised (the search failed): the window says why
     active.forEach((worker) => worker.terminate());
     clearInterval(ticker);
+    minBtn.hidden = elapsed.hidden = true;
     bar.classList.remove('indet');
     dlg.dataset.state = 'idle';
     stopBtn.disabled = true;
@@ -934,7 +957,19 @@ export function openAutoPlan(cfg) {
         if (++finished === workers) end(capped ? `Stopped at ${CAP / 60000} min` : allTried ? 'Done: all tried' : 'Done');
       } else failed(m.error);
     };
-    ticker = setInterval(() => { if (pool && last?.round != null) showStatus(searching()); }, 1000);
+    startedAt = Date.now();
+    runStamp = cfg.stamp?.() ?? null;
+    minimisable = canMinimise(true, ready.input.noLimit, cfg.onSkip);
+    minBtn.hidden = !minimisable;
+    elapsed.hidden = !minimisable;
+    const tick = () => {
+      if (!pool) return;
+      if (last?.round != null) showStatus(searching());
+      elapsed.textContent = `Running ${planClock(Date.now() - startedAt)}`;
+      if (held?.show === show) cfg.onChip?.(planChipText(Date.now() - startedAt, last?.rows?.[0]));
+    };
+    ticker = setInterval(tick, 1000);
+    tick();
     dlg.dataset.state = 'running';
     runBtn.disabled = true;
     stopBtn.disabled = false;
@@ -952,7 +987,30 @@ export function openAutoPlan(cfg) {
     } catch (err) { failed(err.message); }
   }
 
+  /** Hide the window and take its backdrop and Esc out of the page; the workers go on, nothing is stopped or skipped. */
+  function minimise() {
+    if (!pool || !minimisable || held) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    document.removeEventListener('keydown', onKey, true);
+    back.remove();
+    held = { owner: cfg.owner, show, stop: () => close() };
+    cfg.onChip?.(planChipText(Date.now() - startedAt, last?.rows?.[0]));
+    prevFocus?.focus?.();
+  }
+  /** Back as it was (the chip, or Auto plan opened again). */
+  function show() {
+    if (held?.show !== show) return;
+    held = null;
+    cfg.onChip?.(null);
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(back);
+    if (last) paint();
+    if (pool) stopBtn.focus();
+  }
+
   function close() {
+    if (held?.show === show) { held = null; cfg.onChip?.(null); }
     end('Stopped');                                             // closed mid-run: what was found is kept (a no-op when idle)
     cancelAnimationFrame(frame);
     previewResize.disconnect();
@@ -965,7 +1023,9 @@ export function openAutoPlan(cfg) {
   const onKey = (e) => {
     if (e.key !== 'Escape' || dlg.querySelector('.numstep-menu:popover-open')) return;
     e.preventDefault(); e.stopPropagation();
-    if (document.activeElement === search && search.value) { search.value = ''; filterParts(); } else dismiss();   // Esc in a filled search box only clears it
+    if (document.activeElement === search && search.value) { search.value = ''; filterParts(); }   // Esc in a filled search box only clears it
+    else if (pool && minimisable) minimise();                   // No time limit: Esc keeps the run (Stop stops it)
+    else dismiss();
   };
 
   document.addEventListener('keydown', onKey, true);
