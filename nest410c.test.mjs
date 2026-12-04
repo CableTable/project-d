@@ -65,6 +65,15 @@ test('TODO 410c: sizes, gaps, cells and beams never meet: one cache across them 
   assert.ok(cache.hits > 0);
 });
 
+test('TODO 410c: two parts with the same id but different polys never share a cache entry', () => {
+  const cache = beamCache(), base = tries(sets[1], 1, 3)[0];
+  const other = { ...base, items: base.items.map((it, i) => (i ? it : { ...it, ...box(it.id, 70, 25) })) };
+  assert.notDeepEqual(run(base), run(other));
+  assert.deepEqual(run({ ...base, beamCache: cache }), run(base));
+  assert.deepEqual(run({ ...other, beamCache: cache }), run(other));
+  assert.equal(cache.hits, 0);
+});
+
 test('TODO 410c: a try cut by the clock returns nothing, stores no unfinished piece and the next try is as without the cache', () => {
   const cache = beamCache(), [job] = tries(sets[1], 1, 5), items = job.items.map((it) => ({ ...it, count: 3 }));
   const full = { ...job, items, angles: undefined, order: undefined };

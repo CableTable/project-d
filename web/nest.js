@@ -83,12 +83,12 @@ export function beamCache(limit = 32 << 20) {
     get bytes() { return bytes; },
     get hits() { return hits; },
     /** A short id of one size / clearance / cell / beam / part set: keys of two scopes never meet. */
-    scope(s) { return scopes.get(s) ?? scopes.set(s, scopes.size).get(s); },
+    scope(s) { if (!scopes.has(s)) { scopes.set(s, scopes.size); bytes += 2 * s.length; } return scopes.get(s); },
     get(k) { const e = m.get(k); if (!e) return undefined; m.delete(k); m.set(k, e); hits++; return e.states; },
     set(k, states) {
       const size = 2 * k.length + 64 + states.reduce((s, st) => s + st.bytes, 0);
       if (size > limit || m.has(k)) return;
-      for (m.set(k, { states, size }), bytes += size; bytes > limit;) { const [old, e] = m.entries().next().value; m.delete(old); bytes -= e.size; }
+      for (m.set(k, { states, size }), bytes += size; bytes > limit && m.size;) { const [old, e] = m.entries().next().value; m.delete(old); bytes -= e.size; }
     },
   };
 }
@@ -521,7 +521,7 @@ export function* packSteps(job) {
         if (!c) return Object.freeze({ grid: g, polys: st.polys, log: [...st.log, null], n, top, sum, bytes });
         for (let k = 0, r = insideRuns(c.abs, area.x, area.y, C, gh); k < r.length; k += 3) g.set(r[k], r[k + 1], r[k + 2]);
         const X = area.x + c.ox * C, Y = area.y + c.oy * C;
-        return Object.freeze({ grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum, bytes: bytes + 16 * c.abs.length + 64 });
+        return Object.freeze({ grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum, bytes: bytes + 64 * c.abs.length + 64 });
       });
       store?.set(keys[k], Object.freeze(states));
     }
