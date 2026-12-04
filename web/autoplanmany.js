@@ -466,13 +466,23 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   if (noLimit) {
     // A slice per size and clearance pair in each round; each search goes on where it paused.
     for (round.n = 1; ; round.n++) {
+      // Use the previous round's best legal size so every job in this round uses the same leader.
+      let bestSize, bestRow, bestSlice = 0;
+      for (const [i, row] of legal) {
+        if (!bestRow || better(row, bestRow) < 0) { bestSize = i; bestRow = row; }
+      }
+      if (bestRow) {
+        for (const { i, pass } of jobs) {
+          if (i !== bestSize && pass.gens.get(i) !== null) bestSlice += pass.budget;
+        }
+      }
       let alive = false;
       for (const [index, { size, i, pass }] of jobs.entries()) {
         if (hard()) return rows();
         const { gens, job, variants, budget } = pass, done = index + 1;
         if (gens.get(i) === null) continue;
         if (!gens.has(i)) gens.set(i, plan(job, size, { ...ctx, budget, variants, found: (r) => { store(pass, i, r); post(done); } }));
-        slice.end = now() + budget;
+        slice.end = now() + (i === bestSize && bestSlice > 0 ? bestSlice : budget);
         const r = gens.get(i).next();
         if (r.done) { gens.set(i, null); store(pass, i, r.value); } else alive = true;
         post(done);

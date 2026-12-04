@@ -81,6 +81,25 @@ test('TODO 410a: 405, 406 and Ronin legal rows and placements match the base', (
   }
 });
 
+test('TODO 410b: the 405 and 406 fixtures keep a legal first row as short as the base after three rounds', (t) => {
+  for (const { name, input, budget, tick, expected } of fixtures.slice(0, 2)) {
+    let time = 0, stop = false;
+    const [row] = autoPlanMany({ ...input, noLimit: true, mode: 'sets', maxSets: 1 }, {
+      budget, now: () => (time += tick), stop: () => stop,
+      progress: (done, total, rows, { round }) => { if (round > 3) stop = true; },
+    });
+    const baseLength = expected[0][1];
+    assert.ok(row && !row.near && row.sets === 1 && row.h <= baseLength, name);
+    const outlines = row.placements.map(({ partId, rot, x, y }) => polyAt(input.parts.find((p) => p.id === partId).poly, rot, x, y));
+    for (const [i, outline] of outlines.entries()) {
+      const [x0, y0, x1, y1] = polyBox(outline);
+      assert.ok(Math.min(x0, y0, row.w * 10 - x1, row.h * 10 - y1) >= input.grip - EPS, name);
+      assert.ok(outlines.slice(i + 1).every((other) => clear(outline, other, input.gap)), name);
+    }
+    t.diagnostic(`${name}: legal print length ${row.h} cm (base ${baseLength} cm)`);
+  }
+});
+
 test('TODO 410a: exact distance and clearance match the unfiltered scan on 400 seeded pairs and gap boundaries', () => {
   const random = mulberry32(410);
   const poly = () => {
