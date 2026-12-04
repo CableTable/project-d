@@ -1,8 +1,8 @@
 // node --test autoplanmany.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanMany, divisions, CAP } from './web/autoplanmany.js';
-import { clear, edgeDistance, polyAt, thinOutline } from './web/nest.js';
+import { autoPlanMany, divisions, descentStarts, CAP } from './web/autoplanmany.js';
+import { clear, edgeDistance, largerFirst, packSteps, polyArea, polyAt, polyBox, thinOutline } from './web/nest.js';
 
 const box = (id, w, h) => ({ id, poly: [[0, 0], [w, 0], [w, h], [0, h]] });
 // a 20 × 10 cm jumbo, only the whole of it (print size L at least 20 cm)
@@ -201,4 +201,47 @@ test('TODO 396: a curved outline is thinned and packed parts keep the full 5 mm 
   const [a, b] = row.placements.map((p) => polyAt(poly, p.rot, p.x, p.y));
   assert.ok(edgeDistance(a, b) >= 5);
   assert.ok([a, b].every((p) => clear(p, fixed[0], 5)));
+});
+
+test('TODO 406: No time limit starts from the 5 s Run: its first round is never worse than the 5 s Run best', () => {
+  const parts = [box('a', 80, 30), box('b', 60, 20), box('c', 40, 40)];
+  const input = { parts, mode: 'sets', maxSets: 1, rotations: 'free', rollW: 20, gap: 2, grip: 3, printL: { min: 0, max: 30 }, printW: { min: 0, max: 20 } };
+  // a clock that moves a tick a read: No time limit reads it more often, so the 5 s Run gets the bigger tick (never more work than the first round)
+  let t = 0;
+  const [five] = autoPlanMany(input, { now: () => (t += 2), budget: 200 });
+  t = 0;
+  let first = null, stopNow = false;
+  autoPlanMany({ ...input, noLimit: true }, { now: () => (t += 1), budget: 200, stop: () => stopNow, progress: (done, total, rows, info) => {
+    if (info.round > 1) stopNow = true; else first = rows[0];
+  } });
+  assert.ok(five && first, 'both Runs have a best row');
+  assert.ok(first.sets > five.sets || (first.sets === five.sets && first.waste <= five.waste + 1e-9), `5 s ${five.h} cm ${five.waste}%, round 1 ${first.h} cm ${first.waste}%`);
+});
+
+test('TODO 406: with several workers No time limit gives each a different start: the angles as drawn or least box, and the part order', () => {
+  const bar = (id, deg) => ({ id, poly: polyAt([[0, 0], [90, 0], [90, 10], [0, 10]], deg, 0, 0) });
+  const parts = [bar('a', 30), bar('b', 60), bar('c', 100), bar('d', 20)], degs = Array.from({ length: 180 }, (_, i) => i);
+  const key = (w, ps = parts) => { const { start, order } = descentStarts(ps, degs, w); return JSON.stringify([start, order]); };
+  assert.equal(new Set([0, 1, 2, 3].map((w) => key(w))).size, 4);
+  // drawn angles already least-box (level bars): the two starts are equal, the workers still differ
+  assert.equal(new Set([0, 1].map((w) => key(w, [bar('a', 0), bar('b', 0)]))).size, 2);
+  const area = (p, d) => { const [x0, y0, x1, y1] = polyBox(polyAt(p.poly, d)); return (x1 - x0) * (y1 - y0); };
+  assert.deepEqual(descentStarts(parts, degs, 0).start, [0, 0, 0, 0], 'worker 0 starts from the drawn angles');
+  const { start } = descentStarts(parts, degs, 1);
+  assert.ok(start.every((d, i) => area(parts[i], d) < 901 && area(parts[i], 0) > 1000), 'the other start lays each bar level (box 900): ' + start);
+  // each worker really runs: worker 1 of 2 returns rows from its own start
+  const input = { parts: parts.slice(0, 2), mode: 'sets', maxSets: 1, rotations: 'free', rollW: 20, gap: 2, grip: 3, printL: { min: 0, max: 30 }, printW: { min: 0, max: 20 }, noLimit: true };
+  let t = 0, stopNow = false, rows = [];
+  autoPlanMany({ ...input, worker: 1, workers: 2 }, { now: () => (t += 1), budget: 100, stop: () => stopNow, progress: (d, n, r, info) => { rows = r; if (info.round > 2) stopNow = true; } });
+  assert.ok(rows.length);
+});
+
+test('TODO 406: parts of equal area (a part and its mirror image differ by rounding noise) are packed in the order given', () => {
+  const rect = (h) => [[0, 0], [100, 0], [100, h], [0, h]];
+  const [first, second] = [rect(10), rect(10 + 1e-12)];      // the second is larger by 1e-10 mm²
+  assert.ok(polyArea(second) > polyArea(first));
+  assert.equal(largerFirst(polyArea(first), polyArea(second)), 0);
+  const placed = packSteps({ area: { x: 0, y: 0, w: 300, h: 300 }, gap: 0, rotations: [0], items: [{ id: 'rh', count: 1, poly: first }, { id: 'lh', count: 1, poly: second }] }).next().value.placements;
+  assert.equal(placed[0].partId, 'rh');
+  assert.ok(largerFirst(polyArea(rect(10)), polyArea(rect(20))) > 0, 'a smaller part still comes later');
 });

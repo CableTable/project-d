@@ -81,6 +81,8 @@ export function polyArea(p) {
   for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; }
   return Math.abs(s) / 2;
 }
+/** Sort order for two areas, largest first; areas within rounding noise (a part and its mirror image differ by ~1e-12 mm²) tie, so the given order stands (TODO 406). */
+export const largerFirst = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(a, b) ? 0 : b - a;
 /** [x0, y0, x1, y1] of a polygon. */
 export function polyBox(p) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -359,7 +361,7 @@ export function* packSteps(job) {
     const a = it.poly && it.poly.length >= 3 ? polyArea(it.outline || it.poly) : 0;
     for (let i = 0; i < Math.min(MAX_PIECES, Math.max(0, Math.floor(it.count) || 0)); i++) pieces.push({ it, n, i, a });
   });
-  pieces.sort((p, q) => q.a - p.a || p.n - q.n || p.i - q.i);
+  pieces.sort((p, q) => largerFirst(p.a, q.a) || p.n - q.n || p.i - q.i);
   if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = ((Math.round(job.angles[k]) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone
   if (job.order && job.order.length === pieces.length) pieces = job.order.map((k) => pieces[k]);
   const placements = [], left = {}, cache = lru();           // one cache for the masks (`id|deg`) and the no-fit marks (`\0id|deg`)
