@@ -5,7 +5,8 @@
 // and y is up. layout.js works from the top-left with y down, so every y here is sheetH - y.
 import { spaceOf, startHidden, itemVisible } from './doc.js';
 import { polylines } from './compare.js';
-import { hull as convexHull } from './nestshape.js';
+import { hull as convexHull, outlineOf } from './nestshape.js';
+import { polyAt } from './nest.js';
 import { baseName } from './savepath.js';
 import { markGeometry, stepRepeat, usableArea, TOL } from './layout.js';
 import { titlePartOf } from './titleblock.js';
@@ -91,19 +92,40 @@ export const gridPlacements = (L, sheetH, partId) => placements(L, sheetH).map((
 // ---- applied grids (TODO 283): the copies Apply makes keep a grid id (placement.gid); lay.grids[gid] holds that grid's settings and
 // its slots ({ x, y, rot, r, c }: where each copy was laid, row r from the top, column c from the left), so "Update grid" can lay them again.
 /** The step-and-repeat settings the panel shows and edits for an applied grid. */
-export const GRID_KEYS = ['gridPart', 'fit', 'rows', 'cols', 'gapX', 'gapY', 'rotate', 'align', 'extraRows', 'extraCols', 'gridPerSet'];
+export const GRID_KEYS = ['gridPart', 'fit', 'rows', 'cols', 'gapX', 'gapY', 'rotate', 'align', 'extraRows', 'extraCols', 'gridPerSet', 'gridOffset'];
+
+/** Fixed outside contours in sheet mm, y up. The title block keeps its rectangular footprint. */
+export function gridFixed(lay, placed = lay.placed) {
+  const title = titlePartOf(lay), outlines = new Map(), polys = [];
+  for (const pl of placed) {
+    const part = lay.parts[pl.partId];
+    if (!part || part.obj) continue;
+    if (!outlines.has(part)) outlines.set(part, outlineOf(part).poly);
+    const k = pl.sc || 1, sx = pl.mirrorX ? -k : k, sy = pl.mirrorY ? -k : k;
+    const outline = outlines.get(part).map(([x, y]) => [x * sx, y * sy]);
+    polys.push(polyAt(outline, pl.rot || 0, pl.x, pl.y));
+  }
+  const pl = title && lay.placed.find((p) => p.partId === title.id);
+  if (pl) {
+    const [x0, y0, x1, y1] = placedBox(title, pl);
+    polys.push([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+  }
+  return polys;
+}
 
 /** The grid a grid record G makes on the layout's sheet (a stepRepeat result; count 0 when its part is gone). Parts on the sheet do not anchor it: only G.at, the top-left saved at Apply by an anchored grid. placed: [{ box }] obstacles for stepRepeat. */
-export function gridLayout(lay, G, placed) {
+export function gridLayout(lay, G, placed, fixed = placed || []) {
   const p = lay.parts[G.gridPart];
-  return stepRepeat({ ...gridArea(lay), ...G, partW: p ? p.w : 0, partH: p ? p.h : 0, placed });
+  return stepRepeat({ ...gridArea(lay), ...G, gridOffset: G.gridOffset, partW: p ? p.w : 0, partH: p ? p.h : 0, placed,
+    ...(p && G.gridOffset && { outline: outlineOf(p).poly, fixed: gridFixed(lay, fixed) }) });
 }
 
 const same = (a, b) => Math.abs(a - b) < 1e-6;
 const turn = (r) => ((r || 0) % 360 + 360) % 360;
 /** What decides where an applied grid's copies sit: its settings (GRID_KEYS) and the sheet's usable area. Equal to G.sig = nothing to lay again. */
 export const gridSig = (lay, G) => {
-  const keys = GRID_KEYS.filter((k) => k !== 'gridPerSet' || G.gridPerSet > 1);    // preserve signatures of grids saved before Sets counts
+  // Keep the same signature for grids saved before Sets counts or Contour offset.
+  const keys = GRID_KEYS.filter((k) => (k !== 'gridPerSet' || G.gridPerSet > 1) && (k !== 'gridOffset' || G.gridOffset > 0));
   return JSON.stringify([...keys.map((k) => G[k]), usableArea(lay.s), gridArea(lay).occupied]);
 };
 
@@ -172,12 +194,13 @@ export function relayGrid(lay, gid) {
   const at = slotAt(G), alive = new Map();                       // slot index → the copy on it (the first one there)
   for (const p of lay.placed) if (p.gid === gid && plain(p)) { const k = at.get(posKey(p)); if (k != null && !alive.has(k)) alive.set(k, p); }
   const mine = new Set(alive.values()), H = lay.s.sheetH, pw = L.partW, ph = L.partH;
-  const others = lay.placed.filter((p) => !mine.has(p) && lay.parts[p.partId] && !lay.parts[p.partId].obj).map((p) => {
+  const otherParts = lay.placed.filter((p) => !mine.has(p) && lay.parts[p.partId] && !lay.parts[p.partId].obj);
+  const others = otherParts.map((p) => {
     const [x0, y0, x1, y1] = placedBox(lay.parts[p.partId], p);
     return [x0, H - y1, x1, H - y0];
   });                                                            // sheet mm, y down, as stepRepeat's
-  if (G.at) L = gridLayout(lay, G, others.map((box) => ({ box })));   // laid around parts at Apply: they block cells again, a copy pushed onto one goes; boxes alone never re-anchor it
-  const blocked = (x, y) => others.some((b) => x < b[2] - TOL && x + pw > b[0] + TOL && y < b[3] - TOL && y + ph > b[1] + TOL);
+  if (G.at || G.gridOffset) L = gridLayout(lay, G, others.map((box) => ({ box })), otherParts);   // boxes alone never re-anchor it
+  const blocked = (x, y) => !G.gridOffset && others.some((b) => x < b[2] - TOL && x + pw > b[0] + TOL && y < b[3] - TOL && y + ph > b[1] + TOL);
   const old = new Map(G.slots.map((s, k) => [s.r + ',' + s.c, k])), spots = gridPlacements(L, H, G.gridPart), slots = [], fresh = [];
   spots.forEach((sp, i) => {
     const [r, c] = L.cells[i], k = old.get(r + ',' + c), p = k != null && alive.get(k), slot = { x: sp.x, y: sp.y, rot: sp.rot, r, c };

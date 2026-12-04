@@ -76,7 +76,7 @@ import * as PR from './props.js';
 import { openQuickSelect } from './qselectdlg.js';
 import * as FI from './fill.js';
 import { extendEntity, extendRegion, previewEdit, curveShape, isBoundary, extendable } from './extend.js';
-import { placedMat, placedBox, placement1, GRID_KEYS, gridLayout, bakeGrid, slotOf, relayGrid } from './apply.js';
+import { placedMat, placedBox, placement1, GRID_KEYS, gridLayout, gridFixed, bakeGrid, slotOf, relayGrid } from './apply.js';
 import { layoutSnap, placedSnap, layoutCandidates, layoutReference, layoutTangentObject, partIndex, toPart, gripperLines, partEdgeSnap, edgePoint } from './layoutsnap.js';
 import { nearestObject } from './tangent.js';
 import * as LD from './layoutdoc.js';
@@ -2423,8 +2423,8 @@ function renderSizes() {
   if (!on && !s.roundedPrintSize) return;
   const boxes = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p)); // no live grid: the box round the copies on the sheet
   const side = (i) => Math.max(...boxes.map((b) => b[i + 2])) - Math.min(...boxes.map((b) => b[i]));
-  const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
-  const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gridOffset ? L.gapX : s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
+  const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gridOffset ? L.gapY : s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
   const edited = s.roundedPrintSize;
   if (edited && (Math.abs(edited.needW - needW) > TOL || Math.abs(edited.needH - needH) > TOL)) s.roundedPrintSize = null;
   if (!on) return;
@@ -2472,6 +2472,7 @@ function openAutoPlanDialog(onSkip) {
   const stamp = () => JSON.stringify([pickableParts(d.lay).map(({ part }) => [part.id, part.w, part.h]), d.lay.placed.map((p) => [p.partId, p.x, p.y, p.rot])]);
   openAutoPlan({ onSkip, owner: d, stamp, onChip: (text) => planChipSet(d, text), title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
+    gridFixed: () => gridFixed(lay),
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
       return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed, grippers: [st.gripTop, st.gripRight, st.gripBottom, st.gripLeft] } : null;
@@ -2529,6 +2530,7 @@ function applyAutoPlan(d, set, part) {
   pushLay(d, null, '', 'Auto plan');
   if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
   delete d.lay.s.gridPerSet;
+  delete d.lay.s.gridOffset;
   Object.assign(d.lay.s, set);
   if (set.stripCut) d.jumboKind = set.stripCut.kind;     // the Jumbo view shows the jumbo that was cut
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
@@ -3072,6 +3074,7 @@ function titleBlockCommand() {
 const takesGrid = (lay) => !lay.s.gridPart && !lay.placed.some((p) => !lay.parts[p.partId]?.obj);
 /** After a step-and-repeat setting changed (its undo step already pushed): a selected copy's applied grid is laid again at once. */
 function settingChanged(key) {
+  if (key === 'gapX' || key === 'gapY') delete (gridEdit() || curLay().s).gridOffset;
   if (GRID_KEYS.includes(key) && gridEdit()) { const lay = curLay(), cur = lay.placed[placedNow[state.sel].i]; relayShown(lay, cur.gid, cur); }
   else { touch(); update(); }
 }
@@ -3133,6 +3136,7 @@ function bakeLiveGrid(lay) {
 function clearLiveGrid(lay) {
   lay.s.gridPart = null;
   delete lay.s.gridPerSet;
+  delete lay.s.gridOffset;
 }
 /** Packed placements onto the layout, selected; a part not on it yet is copied from `partOf(id)`. Returns how many. */
 function addPacked(lay, placements, partOf) {
@@ -3162,6 +3166,7 @@ function nextSheet(d, res, left) {
   applyNest(d, res);
   const t = freshLayout(baseName(d.name) + ' next sheet');
   t.lay.s = { ...lay.s, gridPart: null, guides: (lay.s.guides || []).map((g) => ({ ...g })), extraRows: lay.s.extraRows.map((e) => ({ ...e })), extraCols: lay.s.extraCols.map((e) => ({ ...e })) };
+  delete t.lay.s.gridOffset;
   for (const id of Object.keys(left)) if (left[id] > 0 && lay.parts[id]) t.lay.parts[id] = { ...lay.parts[id] };
   state.panel = 'main';
   addTab(t, false);
@@ -3214,6 +3219,7 @@ function layRestore(d, st, dirty = true) {
   if (sized) { d.lay.s.sheetW = st.sw; d.lay.s.sheetH = st.sh; syncFields(); }
   if ('bl' in st) d.balloons = st.bl;
   if ('tb' in st) d.titleBlock = st.tb;
+  delete d.lay.s.gridOffset;
   d.lay.placed = st.placed; d.lay.parts = st.parts; if (st.layers) d.lay.layers = st.layers; if (st.grids) d.lay.grids = st.grids; Object.assign(d.lay.s, structuredClone(st.s));       // every setting (grippers, gaps, rows, marks, grid part, guides) comes back with the parts
   if (st.renamed) {       // a layer rename (or its Undo / Redo): the current layer, Layers + Add names and hidden objects follow
     const [a, b] = st.renamed;
@@ -7676,12 +7682,12 @@ function gapShapes(L) {
     const sel = state.gapSel && (state.gapSel.gid || null) === gid ? state.gapSel : null;
     for (const g of L.rowGaps) {
       const y = g.at + g.size / 2, on = sel && sel.axis === 'r' && sel.after === g.after;
-      if (on) out.push(s('rect', { class: 'gap-sel', x: L.x0, y: g.at, width: L.gridW, height: g.size }));
+      if (on) out.push(s('rect', { class: 'gap-sel', x: L.x0, y: Math.min(g.at, g.at + g.size), width: L.gridW, height: Math.abs(g.size) }));
       out.push(s('path', { class: 'gap-hit', 'data-gap': 'r' + g.after, 'data-applied': gid, 'data-ask': ask, d: `M${L.x0} ${y}h${L.gridW}` }));
     }
     for (const g of L.colGaps) {
       const x = g.at + g.size / 2, on = sel && sel.axis === 'c' && sel.after === g.after;
-      if (on) out.push(s('rect', { class: 'gap-sel', x: g.at, y: L.y0, width: g.size, height: L.gridH }));
+      if (on) out.push(s('rect', { class: 'gap-sel', x: Math.min(g.at, g.at + g.size), y: L.y0, width: Math.abs(g.size), height: L.gridH }));
       out.push(s('path', { class: 'gap-hit', 'data-gap': 'c' + g.after, 'data-applied': gid, 'data-ask': ask, d: `M${x} ${L.y0}v${L.gridH}` }));
     }
   };

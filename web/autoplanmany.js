@@ -214,7 +214,8 @@ function stepped({ min, max, step }, floor = min) {
 
 /** The distinct scalar gaps and grippers to try. On This sheet there is one fixed set of grippers. */
 export function searchClearances(input) {
-  const { gapX = single(input.gap ?? 0), gapY = gapX, grippers = single(input.grip ?? 0), sheet } = input;
+  const { offset, grippers = single(input.grip ?? 0), sheet } = input;
+  const { gapX = single(input.gap ?? 0), gapY = gapX } = offset === undefined ? input : { gapX: single(offset) };
   const minGap = Math.max(gapX.min, gapY.min), grip = sheet ? single(Math.max(0, ...(sheet.grippers || []))) : grippers;
   const axes = [stepped(gapX, minGap), stepped(gapY, minGap)].filter(({ count }) => count !== 0);
   const gr = stepped(grip);
@@ -231,14 +232,15 @@ export function searchClearances(input) {
 
 // Grippers in sheet coordinates: top, right, bottom, left. This sheet carries its own four grippers and the title strip separately.
 function nearInput(input) {
-  const { tolerance, gap, grip = 0, sheet } = input;
+  const { tolerance, gap, grip = 0, sheet, offset } = input;
   if (!(tolerance > 0)) return null;
   const lower = (v) => Math.max(0, r6(v - tolerance));
-  if (!sheet) return gap > 0 || grip > 0 ? { ...input, gap: lower(gap), grip: lower(grip) } : null;
+  const canLowerGap = offset === undefined && gap > 0, nearGap = canLowerGap ? lower(gap) : gap;
+  if (!sheet) return canLowerGap || grip > 0 ? { ...input, gap: nearGap, grip: lower(grip) } : null;
   const { area, grippers = [0, 0, 0, 0] } = sheet;
-  if (!(gap > 0 || grippers.some((v) => v > 0))) return null;
+  if (!(canLowerGap || grippers.some((v) => v > 0))) return null;
   const [top, right, bottom, left] = grippers.map((v) => v - lower(v));
-  return { ...input, gap: lower(gap), sheet: { ...sheet, grippers: grippers.map(lower),
+  return { ...input, gap: nearGap, sheet: { ...sheet, grippers: grippers.map(lower),
     area: { x: area.x - left, y: area.y - bottom, w: area.w + left + right, h: area.h + bottom + top } } };
 }
 
@@ -393,7 +395,8 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
 /**
  * The top 10 print sizes for two or more parts, best first.
  * input: parts [{ id, poly (mm, lower-left 0,0), perSet (optional, default 1) }]; jumboL + jumboW and / or rollW (cm); printL, printW
- * (autoplan.js printSizeFits); gapX, gapY, grippers ({ min, max, step } in mm), or scalar gap, grip; mode 'fill' | 'sets',
+ * (autoplan.js printSizeFits); gapX, gapY, grippers ({ min, max, step } in mm), or scalar gap, grip; offset (mm) replaces both gap ranges;
+ * mode 'fill' | 'sets',
  * maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).

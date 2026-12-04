@@ -2,6 +2,7 @@
 // Part, gaps, grippers and extra gaps in mm; jumbo, roll, print sheet and stripStep (split's cut points) in cm; areas in cm².
 // printsize.js is the only size maths.
 import { needCm, sheetPlans, rollPlans, roundUpHalf } from './printsize.js';
+import { contourGridGaps } from './layout.js';
 
 const RANGES = { upsAcross: 'Ups across', upsAlong: 'Ups along', gapX: 'Gap X', gapY: 'Gap Y', grip: 'Grippers', extraX: 'Extra gap X', extraY: 'Extra gap Y' };
 const TOP = 10;
@@ -68,7 +69,8 @@ function setup(input) {
   const { partL, partW, jumboL, jumboW, rollW, multi = false, strips = 2, stripStep = 5 } = input;
   if (!(partL > 0 && partW > 0 && Number.isFinite(partL + partW))) bad('The part needs a length and a width');
   const ranges = Object.entries(RANGES).map(([key, name]) => {
-    const r = input[key] || (key.startsWith('extra') ? { min: 0, max: 0, step: 1 } : null);
+    const r = (input.offset !== undefined && (key === 'gapX' || key === 'gapY') ? { min: input.offset, max: input.offset, step: 1 } : input[key])
+      || (key.startsWith('extra') ? { min: 0, max: 0, step: 1 } : null);
     if (!r || ![r.min, r.max, r.step].every(Number.isFinite)) bad(`${name}: give min, max and step`);
     if (!(r.step > 0)) bad(`${name}: step must be more than 0`);
     if (r.min > r.max) bad(`${name}: min is more than max`);
@@ -108,13 +110,14 @@ function setup(input) {
 }
 
 function nearGridInput(input) {
-  const { tolerance, gapX, gapY, grip } = input;
+  const { tolerance, offset, gapX, gapY, grip } = input;
   if (!(tolerance > 0)) return null;
-  const gap = Math.max(gapX.min, gapY.min);
+  if (offset !== undefined && !(grip.min > 0)) return null;
+  const gap = offset ?? Math.max(gapX.min, gapY.min);
   if (!(gap > 0 || grip.min > 0)) return null;
   const lower = (v) => Math.max(0, round(v - tolerance));
   const minOnly = (v) => ({ min: lower(v), max: lower(v), step: 1 });
-  return { ...input, gapX: minOnly(gap), gapY: minOnly(gap), grip: minOnly(grip.min) };
+  return { ...input, ...(offset === undefined && { gapX: minOnly(gap), gapY: minOnly(gap) }), grip: minOnly(grip.min) };
 }
 
 /** The range combinations and cut choices at the requested settings. */
@@ -179,7 +182,7 @@ export function printSizeFits(w, h, L, W) {
 /**
  * The top 10 plans for the jumbo sheet and for the roll: { sheet, roll }.
  * input: partL, partW (mm); upsAcross, upsAlong, gapX, gapY, grip (all four sides), extraX, extraY (optional) each { min, max, step };
- * jumboL + jumboW and / or rollW (cm); partArea (cm², optional);
+ * jumboL + jumboW and / or rollW (cm); partArea (cm², optional). Contour spacing takes offset (mm) and outline instead of the gap ranges.
  * printL, printW (optional, printSizeFits), perSet (default 1), and maxUps (optional, ups on one print sheet) do not change countCombos.
  * Every print size is also tried cut both ways (bothWays), kept only with more sheets than the plain cut. multi: strips may also hold
  * different print sizes, strips (per side, default 2), stripStep (cm between the places a side may be cut, default 5, above 0).
@@ -193,6 +196,8 @@ export function printSizeFits(w, h, L, W) {
 function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, progress }) {
   const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, printL, printW, maxUps = Infinity, perSet = 1 } = input;
   const fits = (p) => printSizeFits(p.w, p.h, printL, printW);
+  const { offset, outline } = input;
+  const pitches = new Map();
 
   const lists = { sheet: new Map(), roll: new Map() };
   const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list
@@ -215,9 +220,15 @@ function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, 
     // the one extra gap per axis goes after the middle column / row
     const extra = (ups, mm) => (mm > 0 && ups > 1 ? [{ after: Math.floor(ups / 2), mm }] : []);
     const extraCols = extra(cols, c.extraX), extraRows = extra(rows, c.extraY);
-    const set = { cols, rows, gapX, gapY, grip, extraCols, extraRows };
+    const set = { cols, rows, gapX, gapY, grip, extraCols, extraRows, ...(offset !== undefined && { offset }) };
+    let gx = gapX, gy = gapY;
+    if (offset !== undefined && outline?.length >= 3) {
+      const key = JSON.stringify([extraCols, extraRows]);
+      if (!pitches.has(key)) pitches.set(key, contourGridGaps(outline, partL, partW, offset, extraCols, extraRows));
+      [gx, gy] = pitches.get(key);
+    }
     const ups = cols * rows - (cols * rows % perSet);
-    const o = { needW: needCm(cols, partL, gapX, [grip, grip], extraCols), needH: needCm(rows, partW, gapY, [grip, grip], extraRows), perSheet: ups, partArea };
+    const o = { needW: needCm(cols, partL, gx, [grip, grip], extraCols), needH: needCm(rows, partW, gy, [grip, grip], extraRows), perSheet: ups, partArea };
     for (let j = 0; j < pieces.length; j++, done++) {
       if (done % 1000 === 0) {
         if (stop?.()) { stopped = true; break search; }

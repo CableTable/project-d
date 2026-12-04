@@ -13946,6 +13946,66 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 409: Auto plan Contour offset runs a legal grid and saves the spacing choice', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Contour spacing'), doc = newDoc(4);
+    const outline = [[0, 0], [10, 0], [50, 40], [40, 40]];
+    addEntities(doc, [dxfPoly(outline, { closed: true })]);
+    made.parts.a = makePart('a', 'Slanted part', doc, 1);
+    Object.assign(made.s, { gridPart: 'a', jumboL: 30, jumboW: 30 });
+    const openFile = async (name, source) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(source, 'latin1') });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), offset = t('ap-offset'), x = t('ap-gapX-min'), y = t('ap-gapY-min');
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const close = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const save = () => downloaded(() => page.keyboard.press('Control+s'));
+    const parsed = (file) => layoutFromRaw(readDxf(file.text));
+    await openFile('ap-contour.dxf', writeDxf(layoutRaw(made)));
+    await open();
+    await becomes(() => t('ap-spacing-gap').getAttribute('aria-pressed'), 'true');
+    await t('ap-spacing-contour').click();
+    await becomes(() => offset.inputValue(), '5');
+    assert.ok(await x.isDisabled() && await y.isDisabled());
+    await offset.fill('0.49');
+    assert.ok(await t('ap-run').isDisabled());
+    await offset.fill('5');
+    await close();
+    await open();
+    await becomes(() => t('ap-spacing-contour').getAttribute('aria-pressed'), 'true');
+    await becomes(() => offset.inputValue(), '5');
+    for (const key of ['upsAcross', 'upsAlong']) {
+      await t(`ap-${key}-min`).fill('3');
+      await t(`ap-${key}-max`).fill('3');
+    }
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'));
+    const row = t('ap-table').locator('tbody tr[data-kind]').first();
+    await row.getByText('Contour offset 5', { exact: true }).waitFor();
+    await becomes(() => row.locator('.apnear').count(), 0);
+    await row.getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const file = await save(), lay = parsed(file), grid = gridOf(lay);
+    assert.deepEqual([lay.autoPlan.spacing, lay.autoPlan.offset, lay.s.gridOffset], ['contour', '5', 5]);
+    assert.deepEqual([grid.cols, grid.rows, grid.count, grid.fits], [3, 3, 9, true]);
+    assert.ok(grid.gapX < 0, 'applied contour grid can overlap part boxes');
+    await page.keyboard.press('Control+z');
+    assert.equal(parsed(await save()).s.gridOffset, undefined);
+
+    await closeTabs(/./);
+    await openFile('ap-contour-reopened.dxf', file.text);
+    await open();
+    await becomes(() => t('ap-spacing-contour').getAttribute('aria-pressed'), 'true');
+    assert.ok(await x.isDisabled() && await y.isDisabled());
+    await becomes(() => offset.inputValue(), '5');
+    await offset.fill('6');
+    await row.getByText('Contour offset 5', { exact: true }).waitFor();
+    await close();
+    await closeTabs(/./);
+  });
+
   await step('TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too', async () => {
     await closeTabs(/./);
     const small = newDoc(4);
