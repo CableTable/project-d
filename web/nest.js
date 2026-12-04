@@ -143,20 +143,36 @@ function crosses(a, b, c, d) {
 }
 const boxGap = (a, b) => Math.max(0, a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3]);
 
-/** The least distance between two outlines' edges (0 when they cross); outlines that lie one inside the other are NOT told apart here. */
-export function edgeDistance(A, B) {
-  let best = Infinity;
+function edgeBox(a, b) {
+  // segDist's rounded projection at t = 1 can extend past b.
+  const x = a[0] + (b[0] - a[0]), y = a[1] + (b[1] - a[1]);
+  return [Math.min(a[0], b[0], x), Math.min(a[1], b[1], y), Math.max(a[0], b[0], x), Math.max(a[1], b[1], y)];
+}
+
+// With a clearance cutoff, only a distance strictly below it matters.
+function scanEdges(A, B, cutoff = 0) {
+  let best = cutoff || Infinity;
+  const boxes = B.map((b, j) => edgeBox(b, B[(j + 1) % B.length]));
   for (let i = 0; i < A.length; i++) {
-    const a0 = A[i], a1 = A[(i + 1) % A.length];
+    const a0 = A[i], a1 = A[(i + 1) % A.length], box = edgeBox(a0, a1);
     for (let j = 0; j < B.length; j++) {
       const b0 = B[j], b1 = B[(j + 1) % B.length];
-      if (crosses(a0, a1, b0, b1)) return 0;
+      // clear() checks crossings and containment together in overlaps().
+      if (!cutoff && crosses(a0, a1, b0, b1)) return 0;
+      if (boxGap(box, boxes[j]) >= best) continue;
       const d = Math.min(segDist(a0[0], a0[1], b0, b1), segDist(a1[0], a1[1], b0, b1), segDist(b0[0], b0[1], a0, a1), segDist(b1[0], b1[1], a0, a1));
+      if (d === 0 || d < cutoff) return d;
       if (d < best) best = d;
     }
   }
   return best;
 }
+
+/** The least distance between two outlines' edges (0 when they cross); outlines that lie one inside the other are NOT told apart here. */
+export function edgeDistance(A, B) {
+  return scanEdges(A, B);
+}
+
 /** Do the two outlines share any area (cross, or one lies inside the other)? Touching along an edge is not overlap. */
 export function overlaps(A, B) {
   for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (crosses(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true;
@@ -173,9 +189,9 @@ export function overlaps(A, B) {
 }
 /** Are two outlines clear of each other: at least `gap` apart (gap 0: no shared area, touching is fine)? */
 export function clear(A, B, gap) {
-  const g = boxGap(polyBox(A), polyBox(B));
-  if (g > 0 && g >= gap - EPS) return true;
-  if (gap > 0) return edgeDistance(A, B) >= gap - EPS && !overlaps(A, B);
+  const g = boxGap(polyBox(A), polyBox(B)), cutoff = gap - EPS;
+  if (g > 0 && g >= cutoff) return true;
+  if (cutoff > 0 && scanEdges(A, B, cutoff) < cutoff) return false;
   return !overlaps(A, B);
 }
 
