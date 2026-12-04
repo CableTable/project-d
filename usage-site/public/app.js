@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js';
 import { getFirestore, doc, collection, addDoc, onSnapshot, setDoc, serverTimestamp, getDocFromServer } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js';
-import { activeBreaks, fiveHourForecast, isTodayIst, resetLabel, stripChips, weeklyForecast, windowReading } from './usage-window.js';
+import { activeBreaks, fiveHourForecast, isClosed, isTodayIst, newestTime, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-window.js';
 import { firebaseConfig } from './firebase-config.js';
 import { dailyTokens, niceStep } from './token-chart.js';
 
@@ -21,7 +21,7 @@ const compact = (n) => Intl.NumberFormat('en', { notation: 'compact', maximumFra
 const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
 
 let data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] };
-let queueNext = [], queueNextWords = [], queueNextFrom = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
+let queueNext = [], queueNextWords = [], queueNextFrom = '', queueUpdated = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
 let workFoldOpen = false; // the Work card's "N earlier today" fold, kept across redraws
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = label(text); return e; };
 const mark = (e, src, field, where) => { e.dataset.source = src; e.dataset.field = field; if (where) e.dataset.where = where; return e; };
@@ -89,11 +89,25 @@ function drawLimits(limits) {
       const hit = estimate ?? Math.min(now, Date.parse(row.as_of) || now);
       return [{ window, hit, reset, estimate, rank: window === '5h' || hit <= now ? 0 : 1 }];
     }).sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-    summaries.push({ a, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
 
-    if (!h5 && !week) continue;
-    const detail = el('div', 'ud-limit-detail');
-    detail.append(el('h3', null, a));
+    const detail = el('div', 'ud-limit-detail'), lines = el('div', 'ud-limit-lines');
+    // Colour = the outlook's own rule (`forecasts` above): 5 h hit or a hit time already past red, a future weekly hit amber, otherwise green.
+    const tone = (window) => ['var(--color-bad)', 'var(--color-warn)'][forecasts.find((f) => f.window === window)?.rank] ?? 'var(--color-ok)';
+    const ring = svg('svg', { class: 'ud-ring', viewBox: '0 0 64 64', role: 'img' });
+    const rings = [['week', week, 28], ['5h', h5, 19]].flatMap(([window, row, r]) => {
+      const [used] = row ? windowReading(a, row) : [];
+      return row && Number.isFinite(used) && row.used_pct !== '' && row.used_pct != null ? [{ window, used, r }] : [];
+    });
+    for (const { window, used, r } of rings.length ? rings : [{ r: 28 }]) {
+      const C = 2 * Math.PI * r;
+      svg('circle', { class: 't', cx: 32, cy: 32, r }, ring);
+      if (window) svg('circle', { class: 'v', cx: 32, cy: 32, r, stroke: tone(window), 'stroke-dasharray': C * Math.max(0, Math.min(100, used)) / 100 + ' ' + C }, ring);
+    }
+    ring.setAttribute('aria-label', a + ': ' + (rings.map(({ window, used }) => (window === '5h' ? '5 h ' : 'Week ') + used + '%').join(', ') || 'no data'));
+    summaries.push({ a, ring, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] }); // the outlook row shows a copy of the ring
+    detail.append(ring, lines);
+    lines.append(el('h3', null, a));
+    if (!h5 && !week) { lines.append(el('p', 'ud-muted', 'no data')); box.append(detail); continue; }
     for (const [window, row, fc] of windows) {
       if (!row) continue;
       const [used, resets] = windowReading(a, row), where = wh(a, window);
@@ -108,24 +122,158 @@ function drawLimits(limits) {
         const text = fc.hit_at ? hitLabel(window, hit, Date.parse(row.resets), now) : '~' + fc.at_reset_pct + '% at reset';
         reading.append(mark(el('span', 'ud-muted', ' · ' + text), 'forecast', fc.hit_at ? 'hit_at' : 'at_reset_pct', where));
       }
-      detail.append(reading);
+      else if (window === 'week' && resets != null) reading.append(el('span', 'ud-muted', ' · too early')); // under the forecast's minimum data, as the CLI says
+      lines.append(reading);
     }
     const cap = num(week?.cap_pct), off = breaks.find((b) => accountName(b.account) === name);
-    if (week) detail.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
-    if (off) detail.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
+    if (week) lines.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
+    if (off) lines.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
     box.append(detail);
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-  outlook.replaceChildren(...summaries.map(({ a, rank, hit, reset, estimate, window }) => {
+  outlook.replaceChildren(...summaries.map(({ a, ring, rank, hit, reset, estimate, window }) => {
     const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot', rank === 0 ? '▲' : '●');
     row.dataset.account = a;
     dot.setAttribute('aria-hidden', 'true');
     const line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
     if (estimate != null) outcome.title = noComma(IST.format(estimate));
     line.append(el('strong', null, a), ' · ', outcome);
-    row.append(dot, line);
+    row.append(ring.cloneNode(true), dot, line);
     return row;
   }));
+  drawBreaks(now);
+}
+
+const BREAK_HOUR = 3600e3, BREAK_DAY = 24 * BREAK_HOUR, IST_OFFSET = 5.5 * BREAK_HOUR;
+const istMidnight = (t) => Math.floor((t + IST_OFFSET) / BREAK_DAY) * BREAK_DAY - IST_OFFSET;
+const breaksBox = document.getElementById('breaks-chart'), breaksDetail = document.getElementById('breaks-detail');
+const breaksNav = document.getElementById('breaks-nav'), breaksDate = document.getElementById('breaks-date');
+const breaksWeek = document.getElementById('breaks-week'), breaksPrevious = document.getElementById('breaks-previous'), breaksNext = document.getElementById('breaks-next');
+let breakDay = null;
+
+function showBreakDetail(text) {
+  breaksDetail.textContent = text;
+  breaksDetail.hidden = !text;
+}
+
+function showBreakDay(day) {
+  const previousDay = breakDay;
+  breakDay = day;
+  showBreakDetail('');
+  drawBreaks(Date.now());
+  if (day == null) breaksBox.querySelector(`[data-break-day="${previousDay}"]`)?.focus();
+  else if (previousDay == null) breaksWeek.focus();
+}
+
+breaksWeek.addEventListener('click', () => showBreakDay(null));
+breaksPrevious.addEventListener('click', () => showBreakDay(breakDay - BREAK_DAY));
+breaksNext.addEventListener('click', () => showBreakDay(breakDay + BREAK_DAY));
+document.addEventListener('click', (event) => {
+  if (!breaksDetail.hidden && !event.target.closest('.break-bar')) showBreakDetail('');
+});
+
+function drawBreaks(now) {
+  const week = upcomingBreaks(docs.breaks, now), today = istMidnight(now);
+  const weekEnd = Math.min(now + 7 * BREAK_DAY, Math.max(now + BREAK_DAY, ...week.map((b) => b.to)));
+  const lastDay = istMidnight(weekEnd - 1);
+  const dayView = breakDay != null;
+  if (dayView) breakDay = Math.max(today, Math.min(breakDay, lastDay));
+  const start = dayView ? breakDay : now, end = dayView ? breakDay + BREAK_DAY : weekEnd;
+  const list = dayView ? upcomingBreaks(docs.breaks, start, end) : week;
+  const date = dayView ? noComma(WORK_DATE.format(start)) : '';
+  breaksNav.hidden = !dayView;
+  if (breaksDate.textContent !== date) breaksDate.textContent = date;
+  breaksPrevious.disabled = breakDay === today;
+  breaksNext.disabled = breakDay === lastDay;
+  document.getElementById('breaks-caption').textContent = dayView ? 'In IST' : 'Active and upcoming, in IST';
+
+  const focusedDay = document.activeElement.dataset.breakDay;
+  breaksBox.replaceChildren();
+  if (!dayView && !list.length) {
+    breaksBox.append(el('p', 'ud-muted', 'No breaks planned'));
+    showBreakDetail('');
+    return;
+  }
+
+  const accounts = dayView ? list.map((b) => b.account) : [
+    ...ACCOUNTS.filter((a) => a !== 'Knight' || list.some((b) => accountName(b.account) === 'knight')),
+    ...new Set(list.map((b) => b.account).filter((n) => !ACCOUNTS.some((a) => accountName(a) === accountName(n)))),
+  ];
+  const W = Math.max(dayView ? 310 : 260, breaksBox.clientWidth), left = 52, right = W - (dayView ? 18 : 8), top = 26, rowH = dayView ? 38 : 28;
+  const H = top + Math.max(1, accounts.length) * rowH + 4;
+  const x = (t) => left + (Math.min(Math.max(t, start), end) - start) / (end - start) * (right - left);
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': dayView ? `${date}, breaks in IST` : 'Breaks per account, from now, in IST' }, breaksBox);
+
+  if (!dayView) {
+    const days = el('div', 'break-days');
+    breaksBox.prepend(days);
+    let nextCenter = 16;
+    for (let day = today; day <= lastDay; day += BREAK_DAY) {
+      const columnStart = x(day), columnEnd = x(day + BREAK_DAY);
+      // A partial first or last column still needs room for its weekday button.
+      const maxCenter = W - 16 - 32 * (lastDay - day) / BREAK_DAY;
+      const center = Math.min(maxCenter, Math.max(nextCenter, (columnStart + columnEnd) / 2));
+      nextCenter = center + 32;
+      const button = el('button', null, WEEKDAY.format(day));
+      button.type = 'button';
+      button.dataset.breakDay = day;
+      button.style.left = `${100 * center / W}%`;
+      button.setAttribute('aria-label', noComma(WORK_DATE.format(day)));
+      button.addEventListener('click', () => showBreakDay(day));
+      days.append(button);
+      if (button.dataset.breakDay === focusedDay) button.focus({ preventScroll: true });
+      const column = svg('rect', { class: 'break-day-column', x: columnStart, y: 0, width: columnEnd - columnStart, height: H - 4, fill: 'transparent', 'aria-hidden': 'true' }, chart);
+      column.addEventListener('click', () => showBreakDay(day));
+    }
+  }
+
+  accounts.forEach((name, i) => { svg('text', { x: 0, y: top + i * rowH + 18 }, chart, name.length > 7 ? name.slice(0, 6) + '…' : name); });
+  const step = dayView ? BREAK_HOUR : (end - start <= 36 * BREAK_HOUR ? 3 : 12) * BREAK_HOUR;
+  const dayTime = (t) => t === end ? '24:00' : HM.format(t);
+  for (let t = Math.ceil((start + IST_OFFSET) / step) * step - IST_OFFSET; dayView ? t <= end : t < end; t += step) {
+    const hour = (t - istMidnight(t)) / BREAK_HOUR, tx = x(t);
+    svg('line', { class: 'break-hour', x1: tx, x2: tx, y1: !dayView && !hour ? 0 : top - 4, y2: H - 4, stroke: 'var(--cds-chart-grid)' }, chart);
+    if (dayView && (t - start) % (3 * BREAK_HOUR) === 0) {
+      svg('text', { class: 'break-hour-label', x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, dayTime(t));
+    } else if (!dayView && hour) {
+      svg('text', { x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, String(hour).padStart(2, '0'));
+    }
+  }
+  if (!dayView || breakDay === today) {
+    const nx = x(now), nearEnd = nx > right - 28;
+    svg('line', { class: 'break-now', x1: nx, x2: nx, y1: 0, y2: H - 4 }, chart);
+    svg('text', { class: 'break-now', x: nx + (nearEnd ? -3 : 3), y: 9, 'text-anchor': nearEnd ? 'end' : 'start' }, chart, 'now');
+  }
+
+  let detailVisible = false;
+  list.forEach((b, i) => {
+    // Each break gets its own lane in the day view so short labels can stay readable.
+    const row = dayView ? i : accounts.findIndex((n) => accountName(n) === accountName(b.account));
+    const x0 = Math.min(x(b.from), right - 3), width = Math.max(3, x(b.to) - x0), y = top + row * rowH + 4;
+    const color = AGENT_COLOR[ACCOUNTS.find((a) => accountName(a) === accountName(b.account))] || 'var(--color-fg-muted)';
+    const text = noComma(WEEKDAY_HM.format(b.from)) + ' - ' + noComma(WEEKDAY_HM.format(b.to));
+    const title = text + ' IST' + (b.why ? ' · ' + b.why : ''), detail = b.account + ' · ' + title;
+    const bar = svg('g', { class: 'break-bar', 'data-account': b.account, role: 'button', tabindex: 0, 'aria-label': detail }, chart);
+    svg('rect', { x: x0, y, width, height: 20, rx: 4, fill: color }, bar);
+    svg('title', {}, bar, title);
+    const toggle = () => showBreakDetail(breaksDetail.textContent === detail ? '' : detail);
+    bar.addEventListener('click', toggle);
+    bar.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      toggle();
+    });
+    detailVisible ||= breaksDetail.textContent === detail;
+    if (dayView) {
+      const range = dayTime(Math.max(b.from, start)) + '-' + dayTime(Math.min(b.to, end));
+      const short = width < 74;
+      svg('text', { class: short ? 'break-text break-short' : 'break-text', x: short ? Math.min(x0, right - 62) : x0 + width / 2, y: y + (short ? 32 : 14), 'text-anchor': short ? 'start' : 'middle' }, bar, range);
+    } else if (width > 110) {
+      svg('text', { class: 'break-text', x: x0 + 6, y: y + 14 }, bar, text);
+    }
+  });
+  if (!detailVisible) showBreakDetail('');
+  if (dayView && !list.length) breaksBox.append(el('p', 'ud-muted', 'No breaks this day'));
 }
 
 function drawDispatch() {
@@ -229,7 +377,6 @@ function drawTokenChart() {
 }
 
 let ticketClosed = false;
-const isClosed = (row) => /^(?:merged|done|checked in exe|shipped)/i.test(row.status);
 for (const [id, closed] of [['ticket-open', false], ['ticket-closed', true]]) document.getElementById(id).addEventListener('click', () => { ticketClosed = closed; drawTickets(); });
 document.getElementById('ticket-tag').addEventListener('change', drawTickets);
 function drawTickets() {
@@ -259,9 +406,6 @@ const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(ke
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private browsing can deny storage. */ } };
 const kept = stored('usage-answers', {}), messages = stored('usage-messages', []); // by n: { text, at, gone? }; the last 5 messages to Rook
 const words = (text) => { const e = el('span', 'ud-words'); e.textContent = text; return e; }; // his own words as typed: no el() renaming
-// Rook's reply is what follows `CLOSED <date time> IST, his "…":`. A colon anywhere later is not it, and `Was:` / `was OPEN` starts the old question.
-const REPLY = /^CLOSED(?: \(marker[^)]*\))?(?: \d{4}-\d\d-\d\d)?(?: [\dx]+:[\dx]+)?(?: IST)?(?:,? his "[^"]*")?:\s+(\S.*)$/;
-const rookReply = (text) => { const line = text.split(/;?\s(?:Was:|[Ww]as OPEN\b)/)[0]; return line.match(REPLY)?.[1] || line; };
 const openCount = (forhim) => (Array.isArray(forhim?.open) ? forhim.open.length : Number(forhim?.open) || 0); // an older doc has a count only
 async function sendAnswer(n, text) {
   if (!text || answers.has(n)) return;
@@ -375,7 +519,7 @@ function renderWork() {
   const nextTitle = (id, i) => todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim());
   const first = now.length ? queueParts(now[0]) : null, nextSummary = document.getElementById('next-summary');
   const title = first ? todoTitle(first.base).slice(3) : '';
-  document.getElementById('running-title').textContent = first ? label(cutSha(title || first.text)) : 'Nothing running';
+  document.getElementById('running-title').textContent = first ? sentence(label(cutSha(title || first.text))) : 'Nothing running';
   const jobDetail = first && title ? first.text.replace(/^(\S+) (\w)/, (match, account, letter) =>
     account === first.who ? account + ' · ' + letter.toUpperCase() : match) : '';
   const more = now.length > 1 ? '+' + (now.length - 1) + ' running' : '';
@@ -410,7 +554,7 @@ const cutSha = (text) => text.replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{8,}\b/gi, (hex)
 function queueParts({ kind, id, out, state }) {
   const first = id.split(' ')[0], branch = first.match(/^(king|knight)\//);
   const acct = id.match(/\(([A-Za-z]\w*)[,)]/)?.[1] || id.match(/--as (\w+)/)?.[1] || (branch ? branch[1] : kind === 'knight' ? 'knight' : '');
-  const who = acct && acct[0].toUpperCase() + acct.slice(1);
+  const who = kind === 'review' ? 'Bishop' : acct && acct[0].toUpperCase() + acct.slice(1); // a review row is always Bishop
   const from = kind === 'review' ? out.match(/(?:^|\/)(?:rv|review)-(.+?)\.\w+$/)?.[1] || first.slice(0, 7) : first.replace(/^(king|knight)\//, '');
   const name = from.replace(/^(.+?)fix\d*$/, '$1 fix'), base = name.replace(/ fix$/, '');
   const done = state === 'ended', verbs = { build: ['building', 'built'], knight: ['building', 'built'], review: ['checking', 'checked'] }[kind];
@@ -444,6 +588,7 @@ function draw() {
   drawByAgent([...groups.values()].sort((a, b) => b.session - a.session || b.new_tokens - a.new_tokens));
 }
 new ResizeObserver(drawTokenChart).observe(document.getElementById('token-chart'));
+new ResizeObserver(() => drawBreaks(Date.now())).observe(document.getElementById('breaks-chart')); // the chart is drawn at the card's width
 
 const message = document.getElementById('message');
 const signin = document.getElementById('signin'), signout = document.getElementById('signout');
@@ -472,8 +617,9 @@ function showStatus() {
   const last = currentStatus.lastUpdate?.toMillis();
   const heartbeat = currentStatus.agentHeartbeat?.toMillis();
   const errorAt = currentStatus.lastErrorAt?.toMillis();
-  lastUpdateLabel.textContent = 'Last update: ' + (last ? IST.format(new Date(last)) + ' IST' : '—');
-  const updated = last ? 'Updated ' + HM.format(last) + ' IST' : 'Awaiting update';
+  const newest = newestTime([last, Date.parse(queueUpdated), ...data.limits.map((r) => Date.parse(r.as_of))]); // the hourly refresh alone would hide the 30 s limit and queue uploads
+  const updated = newest ? 'Updated ' + HM.format(newest) + ' IST' : 'Awaiting update';
+  lastUpdateLabel.textContent = newest ? updated : 'Last update: —'; // Tickets and Questions show the same time as Usage
   document.getElementById('usage-updated').textContent = updated;
   document.getElementById('work-date').textContent = WORK_DATE.format(Date.now()).replace(/^(\w+) /, '$1, ');
   lastErrorLabel.hidden = !allowed || !currentStatus.lastError;
@@ -521,7 +667,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
     stopListening(); allowed = false; currentStatus = {};
     document.querySelector('#usage dialog[open]')?.close();
     document.getElementById('limits').open = false;
-    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; docs = {};
+    data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; queueUpdated = ''; docs = {};
     drawTodo([]); drawTickets(); renderWork(); drawQuestions(); drawRookStuck(); drawRelease();
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
@@ -540,7 +686,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         else if (['breaks', 'forhim', 'ci'].includes(name)) docs[name] = value;
         else data[name] = (value.rows || []).map((r) => (r.agent === 'Pip' ? { ...r, agent: 'Bishop' } : r)); // rows uploaded before the rename
         if (name === 'tickets') drawTickets();
-        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; }
+        if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; queueUpdated = value.updated; }
         if (name === 'queue' || name === 'todo') renderWork(); // a TODO upload can fill in titles
         if (name === 'forhim') {
           drawQuestions();

@@ -6,6 +6,7 @@ import * as AR from './web/array.js';
 import { makePart } from './web/layoutdoc.js';
 import { newDoc, addEntities, line, rect, circle, arc } from './web/dxf-write.js';
 import { sheetAlignmentLines, snapBoxToAlignment } from './web/align.js';
+import { polygonRegion } from './web/selection-area.js';
 
 const near = (a, b, t = 1e-6) => assert.ok(Math.abs(a - b) <= t, a + ' != ' + b);
 const nearPt = (a, b, t = 1e-5) => { near(a[0], b[0], t); near(a[1], b[1], t); };
@@ -42,6 +43,16 @@ test('corners, centre and the box of a turned part', () => {
   near(b[0], 140); near(b[1], 150); near(b[2], 200); near(b[3], 250);
   assert.equal(P.handlePoints(part, p).length, 8);
   nearPt(P.handlePoints(part, p)[4], [200, 200]);              // bottom mid-side (the side the corner starts), turned
+});
+
+test('TODO 391b: lasso hits the rotated outline and tests the whole edge of a window', () => {
+  const hit = (p, polygon, crossing) => P.boxHit(part, p, null, crossing, polygonRegion(polygon, crossing));
+  const turned = pl(0, 0, 45);
+  assert.equal(hit(turned, [[-41, 1], [-26, 1], [-26, 16], [-41, 16]], true), false, 'a corner of the axis-aligned bounds is outside the part');
+  assert.equal(hit(turned, [[0, 35], [5, 35], [5, 40], [0, 40]], true), true, 'the part encloses the entire crossing lasso');
+  const notch = [[-5, -5], [105, -5], [105, 65], [60, 65], [60, 50], [40, 50], [40, 65], [-5, 65]];
+  assert.equal(hit(pl(0, 0), notch, false), false, 'all corners are inside, but one edge passes outside');
+  assert.equal(hit(pl(0, 0), notch, true), true);
 });
 
 test('rotate about a pivot: the pivot stays put, the angle adds, a full turn comes back', () => {

@@ -29,6 +29,18 @@ test('Stretch placements: insertion-only, picked, locked, zero, and placement me
   assert.deepEqual(stretchPlacements(items, [], 0, 0, new Set([0])), []);
 });
 
+test('Stretch with a crossing lasso: only points inside the polygon move, not those inside its bounds (391a)', () => {
+  const tri = { polygon: [[-2, -5], [15, -5], [15, 5]] };       // bounds hold (0, 0); the polygon holds only (10, 0)
+  const l = line(0, 0, 10, 0), r = stretchEntities({ entities: [l], blocks: {} }, [tri], 2, 3);
+  assert.deepEqual(ends(r.next.get(0)), [[0, 0], [12, 3]]); assert.equal(r.stretched, 1);
+  assert.equal(stretchEntities({ entities: [l], blocks: {} }, [box(-2, -5, 15, 5)], 2, 3).moved, 1);
+  const raw = newDoc(4); addEntities(raw, entity('SOLID', [[10, 0], [20, 0], [11, 10], [21, 0], [12, 10], [22, 10], [13, 0], [23, 10]]));
+  assert.equal(stretchEntities(raw, [{ polygon: [[-20, 5], [5, -20], [30, 5], [5, 30]] }], 2, 3).moved, 1, 'extents inside the lasso move whole');
+  assert.equal(stretchEntities(raw, [{ polygon: [[-1, -1], [11, -1], [11, 11]] }], 2, 3).next.size, 0, 'a lasso cutting the extents leaves it');
+  const items = [{ i: 0, orig: { x: 0, y: 0 } }, { i: 1, orig: { x: 10, y: 0 } }];
+  assert.deepEqual(stretchPlacements(items, [tri], 1, 0, new Set()).map(([x]) => x.i), [1]);
+});
+
 test('Stretch uses a supplied extents index and limits changes to selected entities', () => {
   const raw = newDoc(4); addEntities(raw, entity('SOLID', [[10, 0], [20, 0], [11, 10], [21, 0], [12, 10], [22, 10], [13, 0], [23, 10]]), line(0, 0, 10, 0));
   const ix = makeIndex(raw, flatten(raw));

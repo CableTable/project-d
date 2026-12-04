@@ -9,7 +9,7 @@
 // is not used by other parts). The packer is deterministic: the same job always gives the same result.
 //
 // A try (optional, freeTry(seed, total)): job.angles (a degree per piece, that piece is tried at it alone) and job.order (the pieces' order), both by the piece's
-// place in the largest-first list; without them the run is as before.
+// place in the largest-first list; without them the run is as before. Also optional (TODO 403): job.drops (mm) and job.beam (B), see beamSteps; compact() after a pack.
 // A job:   { area: { x, y, w, h } (mm, y up: where parts may go), gap (mm), rotations: 'none' | 'flip' | 'all' | 'free' (free: as 'all'; nestrun.js adds the random tries), or a list of degrees,
 //            items: [{ id, count, poly: [[x, y], …] }]  poly: the part's outline in mm, its own lower-left corner is 0,0, y up,
 //            fixed: [poly in sheet mm, …]  (parts already on the sheet: kept clear of, never moved), cell (mm, optional) }
@@ -112,6 +112,27 @@ function segDist(px, py, a, b) {
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
 }
+/** Douglas–Peucker on a closed outline. Kept vertices stay in the part's original coordinates. */
+export function thinOutline(poly, tolerance) {
+  if (poly.length <= 3) return poly;
+  const points = [...poly, poly[0]], middle = poly.length >> 1;
+  const keep = new Uint8Array(poly.length), spans = [[0, middle], [middle, poly.length]];
+  keep[0] = keep[middle] = 1;
+  while (spans.length) {
+    const [lo, hi] = spans.pop();
+    let far = tolerance, split = 0;
+    for (let i = lo + 1; i < hi; i++) {
+      const d = segDist(points[i][0], points[i][1], points[lo], points[hi]);
+      if (d > far) { far = d; split = i; }
+    }
+    if (split) {
+      keep[split] = 1;
+      spans.push([lo, split], [split, hi]);
+    }
+  }
+  const thinned = poly.filter((_, i) => keep[i]);
+  return thinned.length >= 3 && thinned.length < poly.length && polyArea(thinned) > 0 ? thinned : poly;
+}
 const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 /** Do two segments cross properly (their insides meet at one point)? Touching and lying along each other is not crossing. */
 function crosses(a, b, c, d) {
@@ -210,25 +231,93 @@ function insideRuns(poly, ax, ay, C, gh) {
   return out;
 }
 
-/** The mask of an outline (its lower-left corner at 0,0 after turning): the cells whose centre is inside it or within `gap` (+ a little) of it. */
-function buildMask(poly, gap, C) {
-  const R = gap > 0 ? gap + 0.45 * C : 0, pad = Math.ceil(R / C), [, , bx1, by1] = polyBox(poly);
-  const nx = Math.ceil(bx1 / C) + 2 * pad + 1, ny = Math.ceil(by1 / C) + 2 * pad + 1, runs = [];
-  const segs = poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
-  for (let mj = 0; mj < ny; mj++) {
-    const row = mj - pad, y = (row + 0.5) * C;
-    const near = R > 0 ? segs.filter(([a, b]) => Math.min(a[1], b[1]) - R <= y && Math.max(a[1], b[1]) + R >= y) : [];
-    let c0 = -1;
-    for (let mi = 0; mi <= nx; mi++) {
-      const col = mi - pad, x = (col + 0.5) * C;
-      let hit = false;
-      if (mi < nx) {
-        hit = inside(poly, x, y);
-        if (!hit && R > 0) for (const [a, b] of near) if (segDist(x, y, a, b) <= R) { hit = true; break; }
+/** The x interval where a row meets the segment widened by radius R. */
+function capsule(a, b, y, R) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [x, py] of [a, b]) {
+    const reach2 = R * R - (y - py) ** 2;
+    if (reach2 < 0) continue;
+    const reach = Math.sqrt(reach2);
+    lo = Math.min(lo, x - reach);
+    hi = Math.max(hi, x + reach);
+  }
+
+  const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy;
+  if (len2 > 0) {
+    let left = -Infinity, right = Infinity;
+    const clip = (slope, offset, min, max) => {
+      if (slope === 0) {
+        if (offset < min || offset > max) { left = Infinity; right = -Infinity; }
+        return;
       }
-      if (hit && c0 < 0) c0 = col;
-      else if (!hit && c0 >= 0) { runs.push(row, c0, col - 1); c0 = -1; }
+      const x0 = (min - offset) / slope, x1 = (max - offset) / slope;
+      left = Math.max(left, Math.min(x0, x1));
+      right = Math.min(right, Math.max(x0, x1));
+    };
+    // Keep the projection on the segment and the perpendicular distance within R.
+    const rise = y - a[1], reach = R * Math.sqrt(len2);
+    clip(dx / len2, rise * dy / len2, 0, 1);
+    clip(dy, -rise * dx, -reach, reach);
+    if (left <= right) {
+      lo = Math.min(lo, a[0] + left);
+      hi = Math.max(hi, a[0] + right);
     }
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/** First cell whose centre is at or to the right of a crossing, using the same rounding as the old mask. */
+function crossingCol(x, C) {
+  const col = Math.ceil(x / C - 0.5);
+  if ((col + 0.5) * C < x) return col + 1;
+  if ((col - 0.5) * C >= x) return col - 1;
+  return col;
+}
+
+/** The mask of an outline (its lower-left corner at 0,0 after turning): the cells whose centre is inside it or within `gap` (+ a little) of it. */
+export function buildMask(poly, gap, C) {
+  const R = gap > 0 ? gap + 0.45 * C : 0, pad = Math.ceil(R / C), [, , bx1, by1] = polyBox(poly);
+  const lastCol = Math.ceil(bx1 / C) + pad, lastRow = Math.ceil(by1 / C) + pad, runs = [];
+  const edges = poly.map((a, i) => [a, poly[(i + 1) % poly.length]]);
+  const roundoff = 8 * Number.EPSILON * (Math.max(bx1, by1) + R);
+  for (let row = -pad; row <= lastRow; row++) {
+    const y = (row + 0.5) * C, xs = [], spans = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y)) xs.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    }
+    xs.sort((a, b) => a - b);
+    // The old inside test includes a centre on the left crossing and excludes one on the right.
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const first = crossingCol(xs[i], C), last = crossingCol(xs[i + 1], C) - 1;
+      if (first <= last) spans.push([first, last]);
+    }
+    if (R > 0) {
+      for (const [a, b] of edges) {
+        if (Math.min(a[1], b[1]) - R > y || Math.max(a[1], b[1]) + R < y) continue;
+        // Widen the candidate interval slightly so rounding at a tangency cannot drop a cell.
+        const span = capsule(a, b, y, R + roundoff);
+        if (!span) continue;
+        let first = Math.ceil((span[0] - roundoff) / C - 0.5), last = Math.floor((span[1] + roundoff) / C - 0.5);
+        // Check the end cells with the same distance and radius as the old mask.
+        while (first <= last && segDist((first + 0.5) * C, y, a, b) > R) first++;
+        while (first <= last && segDist((last + 0.5) * C, y, a, b) > R) last--;
+        if (first <= last) spans.push([first, last]);
+      }
+    }
+
+    spans.sort((a, b) => a[0] - b[0]);
+    let start = 0, end = -Infinity;
+    for (const [first, hi] of spans) {
+      const last = Math.min(lastCol, hi);
+      if (first > last) continue;
+      if (first > end + 1) {
+        if (start <= end) runs.push(row, start, end);
+        start = first;
+      }
+      end = Math.max(end, last);
+    }
+    if (start <= end) runs.push(row, start, end);
   }
   if (!runs.length) for (const [x, y] of poly) runs.push(Math.floor(y / C), Math.floor(x / C), Math.floor(x / C));   // narrower than a cell: its vertices' cells
   return Int32Array.from(runs);
@@ -247,9 +336,12 @@ export function cellFor(area) {
  * { done, total, placements } (the placements so far; the same array each time); it returns the result:
  * { placements, placed, total, left: { id: n }, usedArea, areaTotal, usedPct, cell } — usedPct: the area of everything on the usable area
  * (the nested parts and `fixed`) over the usable area, %.
+ * Best fit can supply an item's full `outline` for its bounds and a wider `clearGap` for the thinned packing polygons.
+ * `lowestTop` compares turns by top edge, and `cut` can end a try before the next piece is placed.
  */
 export function* packSteps(job) {
   const { area, items } = job, gap = Math.max(0, +job.gap || 0), rots = Array.isArray(job.rotations) ? job.rotations : ROTATIONS[job.rotations] || ROTATIONS.all;
+  const { clearGap = gap, lowestTop, cut: timeUp } = job;
   const C = job.cell > 0 ? job.cell : cellFor(area);
   const gw = Math.max(0, Math.floor(area.w / C + 1e-9)), gh = Math.max(0, Math.floor(area.h / C + 1e-9)), grid = new Grid(gw, gh);
   const areaTotal = area.w * area.h;
@@ -264,50 +356,57 @@ export function* packSteps(job) {
   // the pieces, largest first (a stable order: by area, then by the order the parts were given, then by piece number)
   let pieces = [];
   items.forEach((it, n) => {
-    const a = it.poly && it.poly.length >= 3 ? polyArea(it.poly) : 0;
+    const a = it.poly && it.poly.length >= 3 ? polyArea(it.outline || it.poly) : 0;
     for (let i = 0; i < Math.min(MAX_PIECES, Math.max(0, Math.floor(it.count) || 0)); i++) pieces.push({ it, n, i, a });
   });
   pieces.sort((p, q) => q.a - p.a || p.n - q.n || p.i - q.i);
   if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = ((Math.round(job.angles[k]) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone
   if (job.order && job.order.length === pieces.length) pieces = job.order.map((k) => pieces[k]);
   const placements = [], left = {}, cache = lru();           // one cache for the masks (`id|deg`) and the no-fit marks (`\0id|deg`)
+  const variants = job.variants || cache;                    // greedy orders can share masks, but have different fixed pieces
   const total = pieces.length;
   const variant = (it, deg) => {                          // the outline turned and moved to 0,0, with its mask and the shift that undid
     const key = it.id + '|' + deg;
-    let v = cache.get(key);
+    let v = variants.get(key);
     if (v) return v;
-    const t = polyAt(it.poly, deg), [mx, my, Mx, My] = polyBox(t), pts = t.map(([x, y]) => [x - mx, y - my]);
+    const t = polyAt(it.poly, deg), [mx, my, Mx, My] = polyBox(it.outline ? polyAt(it.outline, deg) : t);
+    const pts = t.map(([x, y]) => [x - mx, y - my]);
     v = { deg, pts, mx, my, w: Mx - mx, h: My - my, mask: null };
-    cache.set(key, v);
+    variants.set(key, v);
     return v;
   };
+  if (job.drops > 0 || job.beam > 0) return yield* beamSteps();
   let done = 0;
   for (const pc of pieces) {
     const it = pc.it;
     let best = null;
     if (pc.a > 0) {
       for (const deg of pc.deg != null ? [pc.deg] : rots) {
+        if (timeUp?.()) return;
         const nk = '\0' + it.id + '|' + deg;
         if (cache.get(nk)) continue;
         const v = variant(it, deg);
         if (v.w > area.w + EPS || v.h > area.h + EPS) { cache.set(nk, true); continue; }
-        if (!v.mask) v.mask = buildMask(v.pts, gap, C);
-        const maxX = Math.floor((area.w - v.w) / C + 1e-9), maxY = Math.floor((area.h - v.h) / C + 1e-9), runs = v.mask;
+        const bestY = best ? (lowestTop ? best.oy + (best.v.h - v.h) / C : best.oy) : Infinity;
+        if (bestY < -EPS) continue;
+        if ((!lowestTop || placedPolys.length) && !v.mask) v.mask = buildMask(v.pts, gap, C);
+        const maxX = Math.floor((area.w - v.w) / C + 1e-9), maxY = Math.floor((area.h - v.h) / C + 1e-9), runs = v.mask || [];
         let found = null, cut = false;
         scan: for (let oy = 0; oy <= maxY; oy++) {
-          if (best && oy > best.oy) { cut = true; break; }
+          if (timeUp?.()) return;
+          if (oy > bestY + EPS) { cut = true; break; }
           for (let ox = 0; ox <= maxX; ox++) {
-            if (best && oy === best.oy && ox >= best.ox) { cut = true; break scan; }
+            if (best && Math.abs(oy - bestY) <= EPS && ox >= best.ox) { cut = true; break scan; }
             let ok = true;
             for (let k = 0; k < runs.length; k += 3) if (grid.any(oy + runs[k], ox + runs[k + 1], ox + runs[k + 2])) { ok = false; break; }
             if (!ok) continue;
             const X = area.x + ox * C, Y = area.y + oy * C, abs = v.pts.map(([x, y]) => [x + X, y + Y]), box = polyBox(abs);
-            if (!placedPolys.every((q) => clear(abs, q.poly, gap))) continue;
+            if (!placedPolys.every((q) => clear(abs, q.poly, clearGap))) continue;
             found = { ox, oy, abs, box };
             break scan;
           }
         }
-        if (found) { if (!best || found.oy < best.oy || (found.oy === best.oy && found.ox < best.ox)) best = { ...found, v }; }
+        if (found) best = { ...found, v };
         else if (!cut) cache.set(nk, true);
       }
     }
@@ -322,6 +421,104 @@ export function* packSteps(job) {
     yield { done, total, placements };
   }
   return { placements, placed: placements.length, total, left, usedArea, areaTotal, usedPct: areaTotal > 0 ? (usedArea / areaTotal) * 100 : 0, cell: C };
+
+  /**
+   * job.drops (mm) and/or job.beam (B): a piece's candidates at each turn are the lowest free spot of every drops-th column (dropped from above into
+   * contact; without drops: the bottom-left spot alone), each checked on the real outline like the scan above. A beam keeps the B best partial
+   * sheets (most pieces, then lowest top) after each piece; at the end the winning sheet's placements are yielded piece by piece.
+   */
+  function* beamSteps() {
+    const drop = job.drops > 0, step = drop ? Math.max(1, Math.round(job.drops / C)) : 1, B = Math.max(1, Math.floor(job.beam) || 1);
+    const free = (st, runs, ox, oy) => { for (let k = 0; k < runs.length; k += 3) if (st.grid.any(oy + runs[k], ox + runs[k + 1], ox + runs[k + 2])) return false; return true; };
+    const candidates = (pc, st) => {
+      const out = [];
+      if (pc.a > 0) for (const deg of pc.deg != null ? [pc.deg] : rots) {
+        const v = variant(pc.it, deg);
+        if (v.w > area.w + EPS || v.h > area.h + EPS) continue;
+        if (st.polys.length && !v.mask) v.mask = buildMask(v.pts, gap, C);
+        const maxX = Math.floor((area.w - v.w) / C + 1e-9), maxY = Math.floor((area.h - v.h) / C + 1e-9), runs = v.mask || [], mine = [], cols = [];
+        for (let x = 0; x < maxX; x += step) cols.push(x);
+        cols.push(maxX);
+        for (const ox of cols) {
+          if (timeUp?.()) return null;
+          for (let oy = 0, last = drop || !mine.length ? maxY : mine[0].oy - 1; oy <= last; oy++) {     // no drops: only a lower spot than the one found beats it
+            if (!free(st, runs, ox, oy)) continue;
+            const abs = v.pts.map(([x, y]) => [x + area.x + ox * C, y + area.y + oy * C]);
+            if (!st.polys.every((q) => clear(abs, q, clearGap))) continue;
+            const c = { ox, oy, abs, box: polyBox(abs), v };
+            if (drop) mine.push(c); else mine[0] = c;
+            break;
+          }
+        }
+        out.push(...mine);
+      }
+      return out;
+    };
+    const base = { grid, polys: placedPolys.map((q) => q.poly), log: [], n: 0, top: 0, sum: 0 };
+    let states = [base];
+    for (const pc of pieces) {
+      const next = [];
+      for (const st of states) {
+        const cs = candidates(pc, st);
+        if (!cs) return;
+        if (!cs.length) next.push({ st, c: null, n: st.n, top: st.top, sum: st.sum });
+        for (const c of cs) next.push({ st, c, n: st.n + 1, top: Math.max(st.top, c.box[3]), sum: st.sum + c.box[3] });
+      }
+      next.sort((a, b) => b.n - a.n || a.top - b.top || a.sum - b.sum);
+      states = next.slice(0, B).map(({ st, c, n, top, sum }) => {
+        const g = new Grid(gw, gh);
+        g.bits.set(st.grid.bits);
+        if (!c) return { grid: g, polys: st.polys, log: [...st.log, null], n, top, sum };
+        for (let k = 0, r = insideRuns(c.abs, area.x, area.y, C, gh); k < r.length; k += 3) g.set(r[k], r[k + 1], r[k + 2]);
+        const X = area.x + c.ox * C, Y = area.y + c.oy * C;
+        return { grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum };
+      });
+    }
+    for (const [k, pc] of pieces.entries()) {
+      const pl = states[0].log[k];
+      if (pl) { placements.push(pl); usedArea += pc.a; } else left[pc.it.id] = (left[pc.it.id] || 0) + 1;
+      yield { done: k + 1, total, placements };
+    }
+    return { placements, placed: placements.length, total, left, usedArea, areaTotal, usedPct: areaTotal > 0 ? (usedArea / areaTotal) * 100 : 0, cell: C };
+  }
+}
+
+/**
+ * Compaction of a finished layout: each piece slides down, then sideways when that lets it drop further, in 0.01 mm steps while it stays
+ * clear (job.clearGap ?? job.gap) of every other piece and of `fixed`, and inside job.area (the usable area, margins already off). Stops when
+ * no move holds (at most `maxMoves` steps a slide, 8 rounds). job.items gives each part's poly (and outline). Returns new placements.
+ */
+export function compact(placements, job, maxMoves = 500) {
+  const gap = Math.max(0, +job.gap || 0), clearGap = job.clearGap ?? gap, { area } = job, S = 0.01;
+  const part = new Map(job.items.map((it) => [it.id, it])), fixed = (job.fixed || []).filter((f) => f && f.length >= 3);
+  const P = placements.map((p) => ({ ...p })), at = (p, x, y) => polyAt(part.get(p.partId).poly, p.rot, x, y), polys = P.map((p) => at(p, p.x, p.y));
+  const fit = (i, x, y) => {                             // the piece's outline at x, y when that holds, else null
+    const p = P[i], it = part.get(p.partId), a = at(p, x, y), [x0, y0, x1, y1] = polyBox(it.outline ? polyAt(it.outline, p.rot, x, y) : a);
+    if (x0 < area.x - EPS || y0 < area.y - EPS || x1 > area.x + area.w + EPS || y1 > area.y + area.h + EPS) return null;
+    return fixed.every((f) => clear(a, f, clearGap)) && polys.every((q, j) => j === i || clear(a, q, clearGap)) ? a : null;
+  };
+  const slide = (i, dx, dy) => {
+    let n = 0;
+    for (; n < maxMoves; n++) {
+      const x = P[i].x + dx * S, y = P[i].y + dy * S, a = fit(i, x, y);
+      if (!a) break;
+      P[i].x = x; P[i].y = y; polys[i] = a;
+    }
+    return n;
+  };
+  for (let round = 0, moved = true; moved && round < 8; round++) {
+    moved = false;
+    for (const i of [...P.keys()].sort((a, b) => P[a].y - P[b].y)) {
+      if (slide(i, 0, -1)) moved = true;
+      for (const dx of [-1, 1]) {
+        const { x, y } = P[i];
+        slide(i, dx, 0);
+        if (slide(i, 0, -1)) moved = true;
+        else { P[i].x = x; P[i].y = y; polys[i] = at(P[i], x, y); }
+      }
+    }
+  }
+  return P;
 }
 
 /** The whole job at once: packSteps run to the end. */

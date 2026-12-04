@@ -13,6 +13,15 @@ const MANY = { ...EXCEL, upsAcross: r(1, 3), upsAlong: r(1, 12), gapY: r(5, 8, 3
 const sizeOf = (s) => [s.w, s.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');
 const keyOf = (plan) => [...new Set(plan.strips.map(sizeOf))].sort().join(' ');
 
+test('TODO 405: one-part Auto plan can find a grid by reducing the larger gap minimum', () => {
+  const input = { partL: 95.035, partW: 50, jumboL: 19.5, jumboW: 5, printL: { min: 10 },
+    upsAcross: r(1, 2), upsAlong: r(1), gapX: r(5, 6), gapY: r(4), grip: r(0) };
+  assert.deepEqual(autoPlan({ ...input, tolerance: 0.05 }).sheet, []);
+  const [near] = autoPlan({ ...input, tolerance: 0.07 }).sheet;
+  assert.ok(near?.near);
+  assert.deepEqual([near.parts, near.strips[0].gapX, near.strips[0].gapY], [2, 4.93, 4.93]);
+});
+
 test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42, no wastage', () => {
   const { sheet, roll } = autoPlan(EXCEL);
   assert.equal(sheet.length, 1);

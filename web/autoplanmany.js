@@ -1,12 +1,15 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
 import { printSizeFits } from './autoplan.js';
-import { packSteps, freeTry, polyAt, polyBox, polyArea, MAX_PIECES } from './nest.js';
+import { packSteps, compact, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
 
 // ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
 export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
 const TOP = 10, MAX_TRIES = 300;
+const DROPS = 4, BEAM = 8, REFINE = [5, 2, 1];      // No time limit (TODO 398): the 403 packer's drop spacing (mm) and beam width; the angle steps round the best
+// shortcut: the packer takes whole degrees (nest.js packSteps), so the 0.5° step of the brief is left out
+const THIN = 0.05, GREEDY_TURNS = Array.from({ length: 24 }, (_, i) => i * 15);
 const division = (side, n) => Math.floor(side / n * 100 + 1e-6) / 100;   // cm, cut down to 0.01 as printsize.js fitDivision
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 
@@ -34,26 +37,48 @@ export function divisions(input) {
 }
 
 const placedPoly = (parts, pl) => polyAt(parts.find((p) => p.id === pl.partId).poly, pl.rot, pl.x, pl.y);
+const item = (part, count) => ({ id: part.id, count, poly: part.packed || part.poly, outline: part.packed && part.poly });
+const shuffle = (list, rnd) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } };
+
+export function shuffleCombo(head, seed, q) {
+  shuffle(head, mulberry32(seed * 65537 + q));
+  return head;
+}
+
+export function* manySeeds(worker = 0, workers = 1) {
+  for (let seed = 1 + worker; ; seed += workers) yield seed;
+}
 
 /**
- * Sets, one try on one usable area: one of each part, then the set again while it all fits (at most maxSets).
+ * Sets, one try on one usable area: each part's count in a set, then the set again while it all fits (at most maxSets).
  * parts: largest first. turn: { rotations, angles (a degree per part) or null }. A try cut() ends keeps the whole sets it has.
  */
-function packSets(parts, area, gap, maxSets, { rotations, angles, fixed }, cut) {
-  const P = parts.length;
-  const most = Math.max(1, Math.min(Math.floor(area.w * area.h / parts.reduce((s, p) => s + polyArea(p.poly), 0)) + 1, Math.floor(MAX_PIECES / P), maxSets || Infinity));
-  // the packer numbers the pieces part by part (largest first); order takes them a set at a time
-  const order = Array.from({ length: most * P }, (_, k) => (k % P) * most + Math.floor(k / P));
-  const g = packSteps({ area, gap, rotations, order, fixed, items: parts.map((p) => ({ id: p.id, count: most, poly: p.poly })),
-    ...(angles && { angles: angles.flatMap((deg) => Array(most).fill(deg)) }) });
+function packSets(parts, area, gap, maxSets, { rotations, angles, fixed, clearGap, seed, pack }, cut) {
+  const counts = parts.map((p) => p.perSet ?? 1), setSize = counts.reduce((sum, n) => sum + n, 0);
+  const setArea = parts.reduce((sum, p, i) => sum + counts[i] * polyArea(p.poly), 0);
+  const most = Math.max(1, Math.min(Math.floor(area.w * area.h / setArea) + 1, Math.floor(MAX_PIECES / setSize), maxSets || Infinity));
+  // the packer numbers the pieces part by part (largest first); order takes them a set at a time (a seed: each set's pieces in a new order)
+  const order = Array(most * setSize), rnd = seed && mulberry32(seed);
+  for (let set = 0; set < most; set++) {
+    const ids = [];
+    let before = 0;
+    for (const count of counts) {
+      for (let i = 0; i < count; i++) ids.push(before * most + set * count + i);
+      before += count;
+    }
+    if (rnd) shuffle(ids, rnd);
+    ids.forEach((id, j) => { order[set * setSize + j] = id; });
+  }
+  const g = packSteps({ area, gap, clearGap, rotations, order, fixed, items: parts.map((p, i) => item(p, counts[i] * most)), ...pack,
+    ...(angles && { angles: angles.flatMap((deg, i) => Array(counts[i] * most).fill(deg)) }) });
   let placements = [], sets = 0;
   for (let r = g.next(); !r.done && !cut(); r = g.next()) {
     placements = r.value.placements;
-    if (r.value.done % P) continue;
+    if (r.value.done % setSize) continue;
     if (placements.length < r.value.done) break;      // this set did not all fit
     sets++;
   }
-  return { placements: placements.slice(0, sets * P), sets };
+  return { placements: placements.slice(0, sets * setSize), sets };
 }
 
 /**
@@ -61,19 +86,22 @@ function packSets(parts, area, gap, maxSets, { rotations, angles, fixed }, cut) 
  * many of the smallest as go with it. found(placements) for each combination that holds; most(): the best total so far.
  * shortcut: MAX_TRIES combinations and the size's ms budget, fewest big parts first (where the most parts are); raise them if a better mix is missed.
  */
-function packCombos(parts, area, gap, { rotations, angles, fixed }, cut, found, most) {
+function packCombos(parts, area, gap, { rotations, angles, fixed, clearGap, seed, pack, tries = MAX_TRIES, cutHit }, cut, found, most) {
   const last = parts.length - 1, areas = parts.map((p) => polyArea(p.poly)), room = area.w * area.h;
   const queue = [{ k: Array(last).fill(1), from: 0 }];
-  for (let q = 0; q < queue.length && q < MAX_TRIES && !cut(); q++) {
+  for (let q = 0; q < queue.length && q < tries && !cut(); q++) {
     const { k, from } = queue[q];
     const big = k.reduce((s, c) => s + c, 0), small = Math.min(MAX_PIECES - big, Math.floor((room - k.reduce((s, c, i) => s + c * areas[i], 0)) / areas[last]));
     if (small < 1 || big + small < most()) continue;      // more big parts only lower this bound
     const counts = [...k, small];
-    const g = packSteps({ area, gap, rotations, fixed, items: parts.map((p, i) => ({ id: p.id, count: counts[i], poly: p.poly })),
+    // a seed: the big pieces (the first `big`) in a new order, the small ones after them
+    const order = seed && Array.from({ length: big + small }, (_, i) => i);
+    if (seed) order.splice(0, big, ...shuffleCombo(order.slice(0, big), seed, q));
+    const g = packSteps({ area, gap, clearGap, rotations, fixed, items: parts.map((p, i) => item(p, counts[i])), ...pack, ...(seed && { order }),
       ...(angles && { angles: angles.flatMap((deg, i) => Array(counts[i]).fill(deg)) }) });
     let placements = [];
     for (let r = g.next(); !r.done; r = g.next()) {
-      if (cut()) return;
+      if ((pack?.cut || cut)()) return;
       placements = r.value.placements;
       if (r.value.done <= big && placements.length < r.value.done) break;      // the big ones alone do not fit
     }
@@ -81,13 +109,152 @@ function packCombos(parts, area, gap, { rotations, angles, fixed }, cut, found, 
     found(placements);
     for (let j = from; j < last; j++) queue.push({ k: k.map((c, i) => c + (i === j)), from: j });
   }
+  if (cutHit && queue.length > tries) cutHit.on = true;
+}
+
+/** One order: place each piece at the turn with the lowest top, keeping earlier pieces fixed. */
+function packGreedy(parts, indices, maxSets, job, cut) {
+  const setsMode = maxSets != null;
+  const counts = parts.map((p) => setsMode ? p.perSet ?? 1 : 1);
+  const batch = counts.reduce((sum, n) => sum + n, 0);
+  const copies = setsMode ? Math.min(maxSets, Math.floor(MAX_PIECES / batch)) : 1;
+  if (!copies || batch > MAX_PIECES) return { placements: [], sets: 0 };
+  const extra = setsMode ? 0 : MAX_PIECES - batch;
+  const starts = [];
+  let total = 0;
+  // packSteps numbers the pieces largest first. Read them in shuffled batches, then fill with the smallest.
+  const items = parts.map((p, i) => {
+    starts.push(total);
+    const count = counts[i] * copies + (i === parts.length - 1 ? extra : 0);
+    total += count;
+    return item(p, count);
+  });
+  const order = [];
+  for (let set = 0; set < copies; set++) {
+    for (const i of indices) {
+      for (let n = 0; n < counts[i]; n++) order.push(starts[i] + set * counts[i] + n);
+    }
+  }
+  for (let i = total - extra; i < total; i++) order.push(i);
+  let placements = [], placed = 0;
+  for (const step of packSteps({ ...job, items, order, rotations: GREEDY_TURNS, lowestTop: true, cut })) {
+    if (cut() || step.placements.length < step.done) break;
+    placements = step.placements;
+    placed = step.done;
+  }
+  const sets = setsMode ? Math.floor(placed / batch) : 0;
+  return { placements: placements.slice(0, setsMode ? sets * batch : placed >= batch ? placed : 0), sets };
 }
 
 // Fill: most parts, least wastage. Sets: most sets, least wastage. Below 0: a first.
-const order = (mode) => (a, b) => (mode === 'sets' ? b.sets - a.sets : b.total - a.total) || a.waste - b.waste;
+const order = (mode) => (a, b) => (mode === 'sets' ? b.sets - a.sets : b.total - a.total) || r6(a.waste) - r6(b.waste);
+
+const clearancesOrder = (score) => (a, b) => score(a, b) || b.grip - a.grip || b.gap - a.gap;
+
+function ranked(rows, better) {
+  const seen = new Set();
+  return [...rows].sort(better).filter((row) => {
+    // A roll job's final length can differ across passes and workers.
+    const key = row.kind === 'roll' ? `roll ${row.w}` : `${row.kind} ${row.w} ${row.h}`;
+    return !seen.has(key) && seen.add(key);
+  }).slice(0, TOP);
+}
+
+const qualifyingNear = (misses, first, score) => misses.filter((row) => !first || score(row, first) < 0);
+
+function tableRows(normal, near) {
+  return [...normal.slice(0, 1), ...near, ...normal.slice(1)].slice(0, TOP);
+}
+
+/** Each worker's top legal and near candidates, with the lists in worker order. */
+export function mergeManyRows(rowLists, mode) {
+  const rows = rowLists.flat(), score = order(mode);
+  const normal = ranked(rows.filter((r) => !r.near), clearancesOrder(score));
+  const near = qualifyingNear(ranked(rows.filter((r) => r.near), score), normal[0], score);
+  return tableRows(normal, near);
+}
+
+/** Give each size all its legal clearance pairs before moving on. Tolerance runs once per size after that. */
+export function manyJobs(sizes, passes, nearPass, { noLimit, worker = 0, workers = 1 } = {}) {
+  const jobs = sizes.flatMap((size, i) => passes.map((pass) => ({ size, i, pass })));
+  if (nearPass) sizes.forEach((size, i) => jobs.push({ size, i, pass: nearPass }));
+  return noLimit || workers === 1 ? jobs : jobs.filter((_, i) => i % workers === worker);
+}
+
+const MAX_CLEARANCES = 64;
+const single = (min) => ({ min, max: min, step: 1 });
+const unique = (values) => [...new Set(values)].sort((a, b) => a - b);
+
+// Values below floor can't increase max(Gap X, Gap Y). Count before allocating any values.
+function stepped({ min, max, step }, floor = min) {
+  const first = Math.max(0, Math.ceil((floor - min) / step - 1e-9));
+  const last = Math.floor((max - min) / step + 1e-9);
+  const count = max <= floor && first > 0 ? 0 : !Number.isFinite(last) ? Infinity : Math.max(0, last - first + 1);
+  const at = (i) => i === 0 ? min : Math.min(max, Number((min + i * step).toPrecision(15)));
+  return { count, max: Number.isSafeInteger(last) ? at(last) : max,
+    values: () => Array.from({ length: count }, (_, i) => at(first + i)),
+    middle: (value) => {
+      const i = Math.ceil((value - min) / step - 0.5);
+      return Number.isSafeInteger(i) ? at(Math.max(first, Math.min(last, i))) : value;
+    } };
+}
+
+/** The distinct scalar gaps and grippers to try. On This sheet there is one fixed set of grippers. */
+export function searchClearances(input) {
+  const { gapX = single(input.gap ?? 0), gapY = gapX, grippers = single(input.grip ?? 0), sheet } = input;
+  const minGap = Math.max(gapX.min, gapY.min), grip = sheet ? single(Math.max(0, ...(sheet.grippers || []))) : grippers;
+  const axes = [stepped(gapX, minGap), stepped(gapY, minGap)].filter(({ count }) => count !== 0);
+  const gr = stepped(grip);
+  if (axes.every(({ count }) => count <= MAX_CLEARANCES) && gr.count <= MAX_CLEARANCES) {
+    const gaps = unique([minGap, ...axes.flatMap((axis) => axis.values()).filter((v) => v >= minGap)]), grips = gr.values();
+    if (gaps.length * grips.length <= MAX_CLEARANCES) return { gaps, grips, sampled: false };
+  }
+  const maxGap = Math.max(minGap, ...axes.map((axis) => axis.max));
+  // With overlapping X and Y steps, take the available gap closest to the middle of the effective range.
+  const mid = minGap + (maxGap - minGap) / 2;
+  const midGap = unique([minGap, ...axes.map((axis) => Math.max(minGap, axis.middle(mid)))]).reduce((a, b) => Math.abs(b - mid) < Math.abs(a - mid) ? b : a);
+  return { gaps: unique([minGap, midGap, maxGap]), grips: unique([grip.min, gr.middle(grip.min + (gr.max - grip.min) / 2), gr.max]), sampled: true };
+}
+
+// Grippers in sheet coordinates: top, right, bottom, left. This sheet carries its own four grippers and the title strip separately.
+function nearInput(input) {
+  const { tolerance, gap, grip = 0, sheet } = input;
+  if (!(tolerance > 0)) return null;
+  const lower = (v) => Math.max(0, r6(v - tolerance));
+  if (!sheet) return gap > 0 || grip > 0 ? { ...input, gap: lower(gap), grip: lower(grip) } : null;
+  const { area, grippers = [0, 0, 0, 0] } = sheet;
+  if (!(gap > 0 || grippers.some((v) => v > 0))) return null;
+  const [top, right, bottom, left] = grippers.map((v) => v - lower(v));
+  return { ...input, gap: lower(gap), sheet: { ...sheet, grippers: grippers.map(lower),
+    area: { x: area.x - left, y: area.y - bottom, w: area.w + left + right, h: area.h + bottom + top } } };
+}
+
+/** The reduced settings a near row requires, measured on its full outlines. Keep the requested values wherever they fit. */
+function nearSettings(row, input, near) {
+  const grippers = input.sheet?.grippers || Array(4).fill(input.grip || 0);
+  const floors = near.sheet?.grippers || Array(4).fill(near.grip || 0);
+  const fixed = (input.sheet?.fixed || input.fixed || []).map((poly) => ({ poly, box: polyBox(poly) }));
+  const margins = [...grippers];
+  const used = (wanted, floor, actual) => Math.max(floor, Math.min(wanted, r6(actual)));
+  const title = input.sheet ? input.sheet.area.y - grippers[2] : 0;
+  let gap = input.gap;
+  for (const pl of row.placements) {
+    const poly = placedPoly(input.parts, pl), box = polyBox(poly), [x0, y0, x1, y1] = box;
+    const room = [row.h * 10 - y1, row.w * 10 - x1, y0 - title, x0];
+    room.forEach((v, i) => { margins[i] = Math.min(margins[i], v); });
+    for (const { poly: other, box: [a, b, c, d] } of fixed) {
+      if (gap <= near.gap) break;
+      if (Math.max(a - x1, x0 - c, b - y1, y0 - d) < gap) gap = Math.min(gap, edgeDistance(poly, other));
+    }
+    fixed.push({ poly, box });
+  }
+  const grips = grippers.map((v, i) => used(v, floors[i], margins[i]));
+  if (!input.sheet) grips.fill(Math.min(...grips));
+  return { gap: used(input.gap, near.gap, gap), grips };
+}
 
 /** The best of one print size (a row), or null when one of each part does not go on it. end: when the whole Run is over (now()'s clock). */
-function plan(input, size, { now, budget, end }) {
+function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice }) {
   const { gap, grip, rotations, mode, parts } = input, better = order(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
@@ -104,21 +271,87 @@ function plan(input, size, { now, budget, end }) {
       h = Math.min(size.h, roundUpHalf((top + grip) / 10));
     }
     const used = parts.reduce((s, p, i) => s + counts[i] * polyArea(p.poly), 0);
-    return { kind: size.kind, w: size.w, h, counts, total: placements.length, sets, waste: Math.max(0, 100 - used / (size.w * h * 100) * 100),
+    return { kind: size.kind, w: size.w, h, gap, grip, counts, total: placements.length, sets, waste: Math.max(0, 100 - used / (size.w * h * 100) * 100),
       placements: placements.map(({ partId, x, y, rot }) => ({ partId, x: r6(x), y: r6(y), rot })) };
   };
   let best = null;
-  const keep = (next) => { if (next.total && (!best || better(next, best) < 0)) best = next; };
-  const attempt = (angles, cut) => {
-    const turn = { rotations: free ? 'all' : rotations, angles, fixed: input.sheet ? input.sheet.fixed : input.fixed };
-    if (mode !== 'sets') { packCombos(largest, area, gap, turn, cut, (placements) => keep(row(placements)), () => best?.total || 0); return; }
-    const r = packSets(largest, area, gap, input.maxSets, turn, cut);
-    keep(row(r.placements, r.sets));
+  const fixed = input.sheet ? input.sheet.fixed : input.fixed;
+  // Two thinned edges can each move by THIN. Leave room for clear()'s epsilon and the rounded placement.
+  const clearGap = parts.some((p) => p.packed) ? Math.max(0, +gap || 0) + 2 * THIN + 0.000003 : undefined;
+  let dirty = false;
+  const keep = (next) => { if (next.total && (!best || better(next, best) < 0)) { best = next; dirty = true; found?.(best); } };
+  // `more` (No time limit): { seed, pack, tries }. Returns the best row of this try alone, null when it has none.
+  const attempt = (angles, cut, more) => {
+    const turn = { rotations: free ? 'all' : rotations, angles, fixed, clearGap, cutHit, ...more };
+    let local = null;
+    const got = (next) => { if (!next.total) return; if (!local || better(next, local) < 0) local = next; keep(next); };
+    if (mode !== 'sets') packCombos(largest, area, gap, turn, cut, (placements) => got(row(placements)), () => (more ? local : best)?.total || 0);
+    else { const r = packSets(largest, area, gap, input.maxSets, turn, more?.pack.cut || cut); got(row(r.placements, r.sets)); }     // a beam pack is one step: only a stop cuts it
+    return local;
   };
+  if (input.noLimit) {
+    // Rounds: this runs until the slice (ms, set by the caller each round) is over, then settles (compacts the best found) and pauses.
+    const cutSlice = () => hard() || ((shareSlice || !!best) && now() >= slice.end);
+    const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard };
+    const settle = () => {
+      if (!dirty || !best) return;
+      dirty = false;
+      const moved = row(compact(best.placements, { area, gap, clearGap, fixed, items: parts.map((p) => item(p, 0)) }), best.sets);
+      if (better(moved, best) <= 0) { best = moved; found?.(best); }
+    };
+    const seen = new Set();
+    const look = function* (angles, seed) {
+      seen.add(angles.join());
+      const r = attempt(angles, cutSlice, { seed, pack, tries: MAX_TRIES * round.n });
+      if (now() >= slice.end) { settle(); yield; }
+      return r;
+    };
+    // each part's angle in turn: the sweep (Best fit: every 15°, Angle step: its own angles), then Best fit's smaller steps round the best; passes until none helps
+    const sweep = free ? GREEDY_TURNS : degs, cur = largest.map(() => sweep[0]);
+    let curRow = yield* look(cur);
+    const test = function* (p, a) {
+      const next = cur.map((v, i) => (i === p ? a : v));
+      if (seen.has(next.join()) || hard()) return false;
+      const r = yield* look(next);
+      if (!r || (curRow && better(r, curRow) >= 0)) return false;
+      cur[p] = a;
+      curRow = r;
+      return true;
+    };
+    for (let moved = true; moved && !hard();) {
+      moved = false;
+      for (let p = 0; p < cur.length; p++) {
+        for (const a of sweep) moved = (yield* test(p, a)) || moved;
+        if (free) for (const d of REFINE) for (const s of [-d, d]) moved = (yield* test(p, (cur[p] + s + 360) % 360)) || moved;
+      }
+    }
+    // settled: the best angles stay, each try a new order of the parts (the seed keeps growing, so a later round never replays an earlier one)
+    for (const seed of manySeeds(input.worker, input.workers)) {
+      if (hard()) break;
+      yield* look(cur, seed);
+    }
+    return best;
+  }
   // `budget` ms a size. The set turns (Best fit: 90°, half of it) go first and are never cut before they have a row, except by the Run's cap
   const start = now(), first = start + (free ? budget / 2 : budget), until = Math.min(end, start + budget);
-  attempt(null, () => now() >= end || (!!best && now() >= first));     // Sets keeps its whole sets when cut
+  attempt(null, () => { const c = now() >= end || (!!best && now() >= first); if (c && cutHit) cutHit.on = true; return c; });     // Sets keeps its whole sets when cut
   if (free) {
+    // Greedy orders take at most the random tries' half. Random angles use the remaining time.
+    const greedyUntil = Math.min(until, now() + budget / 2), greedyCut = () => now() >= greedyUntil;
+    const seen = new Set(), rnd = mulberry32(1), variants = lru();
+    const maxSets = mode === 'sets' ? input.maxSets || Infinity : null;
+    for (let seed = 0; seed < MAX_TRIES && !greedyCut(); seed++) {
+      const indices = largest.map((_, i) => i);
+      if (seed) for (let i = indices.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
+      }
+      const key = indices.join(',');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const r = packGreedy(largest, indices, maxSets, { area, gap, fixed, clearGap, variants }, greedyCut);
+      keep(row(r.placements, r.sets));
+    }
     const cut = () => now() >= until;
     for (let seed = 1; !cut(); seed++) attempt(freeTry(seed, parts.length).angles, cut);
   }
@@ -127,27 +360,108 @@ function plan(input, size, { now, budget, end }) {
 
 /**
  * The top 10 print sizes for two or more parts, best first.
- * input: parts [{ id, poly (mm, lower-left 0,0) }]; jumboL + jumboW and / or rollW (cm); printL, printW
- * (autoplan.js printSizeFits); gap, grip (mm); mode 'fill' | 'sets', maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
+ * input: parts [{ id, poly (mm, lower-left 0,0), perSet (optional, default 1) }]; jumboL + jumboW and / or rollW (cm); printL, printW
+ * (autoplan.js printSizeFits); gapX, gapY, grippers ({ min, max, step } in mm), or scalar gap, grip; mode 'fill' | 'sets',
+ * maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
  * No jumbo: sheet { w, h (cm), area (mm, where parts may go), fixed: [poly in sheet mm] (kept clear of) } is the only size, kind 'this';
  * grip and the size limits are not used.
- * A row: { kind, w, h (cm), counts (as parts), total, sets, waste (% of the print sheet), placements: [{ partId, x, y (mm), rot }] }.
- * progress(done, total, rows) after each print size; stop() true ends the search with what was found, as does a Run at `cap` ms.
+ * A row: { kind, w, h (cm), gap, grip, counts (as parts), total, sets, waste (% of the print sheet), placements: [{ partId, x, y (mm), rot }] }.
+ * progress(done, total, rows) after each clearance pair and print size; candidates sends the two top lists for the page to merge.
+ * stop() true ends the search with what was found, as does a Run at `cap` ms.
  */
-export function autoPlanMany(input, { stop, progress, now = Date.now, budget = input.rotations === 'free' ? BUDGET : STEP_BUDGET, cap = CAP } = {}) {
-  const { sheet } = input, better = order(input.mode);
-  const sizes = sheet ? [{ kind: 'this', w: sheet.w, h: sheet.h }] : divisions(input), fits = sheet ? () => true : fitsLimits(input);
-  const end = now() + cap;
-  let rows = [];
-  if (!sizes.length) progress?.(0, 0, rows);          // nothing inside the limits: still say so
-  for (const [i, size] of sizes.entries()) {
-    if (stop?.() || now() >= end) break;
-    const r = plan(input, size, { now, budget, end });
-    if (r && r.total >= (input.minParts || 0) && (!(input.maxParts > 0) || r.total <= input.maxParts) && fits(r.w, r.h)
-      && !rows.some((q) => q.kind === r.kind && q.w === r.w && q.h === r.h)) rows = [...rows, r].sort(better).slice(0, TOP);
-    progress?.(i + 1, sizes.length, rows);
+export function autoPlanMany(input, { stop, progress, allTried, candidates = false, now = Date.now, budget = input.rotations === 'free' || input.noLimit ? BUDGET : STEP_BUDGET, cap = input.noLimit ? Infinity : CAP } = {}) {
+  const { sheet, noLimit } = input, score = order(input.mode);
+  const better = clearancesOrder(score);
+  if (input.mode === 'sets' && input.parts.reduce((sum, p) => sum + (p.perSet ?? 1), 0) > MAX_PIECES) {
+    progress?.(0, 0, []);
+    return [];
   }
-  return rows;
+  if (input.rotations === 'free' || noLimit) input = { ...input, parts: input.parts.map((p) => {
+    const poly = thinOutline(p.poly, THIN);
+    return poly === p.poly ? p : { ...p, packed: poly };
+  }) };
+  const sizes = sheet ? [{ kind: 'this', w: sheet.w, h: sheet.h }] : divisions(input), fits = sheet ? () => true : fitsLimits(input);
+  const { gaps, grips } = searchClearances(input);
+  const minimum = { ...input, gap: gaps[0], grip: grips[0] }, near = nearInput(minimum);
+  const end = now() + cap, hard = () => !!stop?.() || now() >= end;
+  const round = { n: 1 }, slice = { end: 0 }, cutHit = { on: false };
+  const legal = new Map(), close = new Map();
+  const passOf = (job, bySize, budget) => {
+    // Gap masks are specific to the clearance pair, even if the cell size is the same.
+    const caches = new Map(), variants = (C) => caches.get(C) || caches.set(C, lru()).get(C);
+    return { job, bySize, budget, gens: new Map(), variants };
+  };
+  const passes = gaps.flatMap((gap) => grips.map((grip) => passOf({ ...input, gap, grip }, legal, budget / (gaps.length * grips.length))));
+  const nearPass = near && passOf(near, close, budget);
+  const measured = new WeakMap();
+  const rows = (lists = false) => {
+    const normal = ranked(legal.values(), better);
+    const misses = qualifyingNear(ranked(close.values(), score), normal[0], score).map((r) => {
+      if (!measured.has(r)) {
+        const settings = nearSettings(r, minimum, near);
+        measured.set(r, { ...r, gap: settings.gap, grip: Math.min(...settings.grips), near: settings });
+      }
+      return measured.get(r);
+    });
+    return lists ? [...normal, ...misses] : tableRows(normal, misses);
+  };
+  let foundAt = now(), top = null;
+  const store = (pass, i, r) => {
+    if (!(r && r.total >= (input.minParts || 0) && (!(input.maxParts > 0) || r.total <= input.maxParts) && fits(r.w, r.h))) return;
+    const previous = pass.bySize.get(i);
+    if (previous && better(r, previous) > 0) return;
+    pass.bySize.set(i, r);
+    if (noLimit && !candidates) {
+      const first = rows()[0];
+      if (!top || better(first, top) < 0) foundAt = now();
+      top = first;
+    }
+    return true;
+  };
+  // progress(done, total, rows, { round, foundAt: ms on now()'s clock the best row was found }): the info only with No time limit
+  const jobs = manyJobs(sizes, passes, nearPass, input);
+  const total = jobs.length;
+  const post = (done) => progress?.(done, total, rows(candidates),
+    ...(noLimit ? [candidates ? { round: round.n } : { round: round.n, foundAt }] : []));
+  const ctx = { now, end, hard, slice, round, cutHit, shareSlice: !!near || passes.length > 1 };
+  if (candidates) post(0);                         // tell the page each worker's total, even when it has no jobs
+  else if (!sizes.length) progress?.(0, 0, []);
+  if (noLimit) {
+    // A slice per size and clearance pair in each round; each search goes on where it paused.
+    for (round.n = 1; ; round.n++) {
+      let alive = false;
+      for (const [index, { size, i, pass }] of jobs.entries()) {
+        if (hard()) return rows();
+        const { gens, job, variants, budget } = pass, done = index + 1;
+        if (gens.get(i) === null) continue;
+        if (!gens.has(i)) gens.set(i, plan(job, size, { ...ctx, budget, variants, found: (r) => { store(pass, i, r); post(done); } }));
+        slice.end = now() + budget;
+        const r = gens.get(i).next();
+        if (r.done) { gens.set(i, null); store(pass, i, r.value); } else alive = true;
+        post(done);
+      }
+      if (!alive) break;
+    }
+    return rows();
+  }
+  let ran = 0;
+  for (const { size, i, pass } of jobs) {
+    if (hard()) break;
+    const previous = pass.bySize.get(i);
+    let shown = false;
+    const found = candidates && input.rotations === 'free' ? (row) => {
+      if (shown || !store(pass, i, row)) return;
+      shown = true;
+      post(ran);
+      // The preview is provisional until the job's winning row passes the limits.
+      if (previous) pass.bySize.set(i, previous);
+      else pass.bySize.delete(i);
+    } : undefined;
+    store(pass, i, plan(pass.job, size, { ...ctx, budget: pass.budget, found }).next().value);
+    post(++ran);
+  }
+  allTried?.(input.rotations !== 'free' && ran === total && !cutHit.on);     // every size searched whole: the dialog says "Done: all tried"
+  return rows();
 }

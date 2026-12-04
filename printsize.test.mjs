@@ -2,7 +2,7 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCm, fitDivision, roundUpHalf, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './web/printsize.js';
+import { needCm, fitDivision, roundUpHalf, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver, planJumbo } from './web/printsize.js';
 import { planPdf } from './web/pdf-export.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -162,4 +162,22 @@ test('TODO 376: a real overflow says by how much, for the closer turn; rolls too
   assert.deepEqual(jumboOver({ jumboL: 65, jumboW: 40, needW: 39, needH: 65.5 }), { mm: 5, side: 'height' }, 'turned is closer');
   assert.deepEqual(jumboOver({ jumboL: 20, jumboW: 20, needW: 31, needH: 12.5 }), { mm: 110, side: 'width' });
   assert.equal(rollOver({ rollW: 10, needW: 31, needH: 12.5 }), 25);
+});
+
+test('TODO 395: the Jumbo preview keeps a packed roll row’s width across the roll', () => {
+  const v = planJumbo({ kind: 'roll', base: { rollW: 42 }, w: 14, h: 10, ups: 3 });
+  assert.deepEqual([v.L, v.W, v.count], [10, 42, 3]);
+  assert.deepEqual(v.shapes[0].size, [10, 14]);
+});
+
+test('TODO 395: the Jumbo preview keeps both strips and their own print sizes', () => {
+  const base = { jumboL: 30, jumboW: 10 };
+  const cut = { ...base, kind: 'sheet', side: 'L', strips: [
+    { size: 20, w: 10, h: 5, nL: 2, nW: 2, ups: 4 },
+    { size: 10, w: 5, h: 10, nL: 2, nW: 1, ups: 2 },
+  ] };
+  const v = planJumbo({ kind: 'sheet', base, w: 10, h: 5, ups: 4, cut });
+  assert.deepEqual(v.strips, [[0, 0, 20, 10], [20, 0, 10, 10]]);
+  assert.deepEqual(v.shapes.map((s) => s.size), [[10, 5], [5, 10]]);
+  assert.equal(v.count, 6);
 });

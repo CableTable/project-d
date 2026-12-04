@@ -21,6 +21,7 @@ import { drain, slice, scaled } from './perf.js';
 import { line, insert, entity, addLayer, arc, lwpoly } from './dxf-write.js';
 import { DEFAULT_TYPES, perpFoot, preferSnap, tangentPoints, orderCandidates } from './snap.js';
 import { pieceInter } from './modify.js';
+import { polygonRegion } from './selection-area.js';
 import { copy as copyGroups } from './groups.js';
 import { dimensionText, measuredText, readOverride, overrideText, overrideRecord, textRecord, measureOverride, isMeasureOverride } from './dimension-text.js';
 
@@ -598,6 +599,42 @@ export function crossBox(ed, corners) {
     if (ed.byEnt[e].some((i) => itemCrossBox(ed.items[i], ed.fl.mats[ed.items[i].m], b))) out.push(e);
   }
   return out.sort((a, b) => a - b);
+}
+
+function itemInLasso(it, m, region, crossing) {
+  if (it.k === 't' || !it.ops) return region.box(it.b);
+  const vector = (x, y) => [m[0] * x + m[2] * y, m[1] * x + m[3] * y];
+  const curve = (cx, cy, ux, uy, vx, vy, start, sweep) => region.curve(mapply(m, cx, cy), vector(ux, uy), vector(vx, vy), start, sweep);
+  if (it.ell) {
+    const [cx, cy, , ux, uy, vx, vy, start, end] = it.ell;
+    return curve(cx, cy, ux, uy, vx, vy, start, end - start);
+  }
+  let cur = null, first = null;
+  const ops = it.ops;
+  for (let k = 0; k < ops.length;) {
+    const op = ops[k];
+    if (op === 0 || op === 1) {
+      const p = mapply(m, ops[k + 1], ops[k + 2]);
+      if ((op === 1 && cur ? region.segment(cur, p) : region.point(p)) === crossing) return crossing;
+      cur = p; if (op === 0) first = p; k += 3;
+    } else if (op === 2) {
+      const [cx, cy, r, a0, a1, acw] = ops.slice(k + 1, k + 7);
+      if (curve(cx, cy, r, 0, 0, r, a0, arcSweepOp(a0, a1, acw === 1)) === crossing) return crossing;
+      cur = mapply(m, cx + r * Math.cos(a1), cy + r * Math.sin(a1)); k += 7;
+    } else {
+      if (cur && first && region.segment(cur, first) === crossing) return crossing;
+      cur = first; k++;
+    }
+  }
+  return !crossing;
+}
+
+/** Drawing entities inside or touching a lasso, with the same visible-item index as box selection. */
+export function inLasso(ed, points, crossing) {
+  const region = polygonRegion(points, crossing);
+  if (!region) return [];
+  const matches = (i) => itemInLasso(ed.items[i], ed.fl.mats[ed.items[i].m], region, crossing);
+  return boxCandidates(ed, region.bounds).filter((e) => crossing ? ed.byEnt[e].some(matches) : ed.byEnt[e].every(matches)).sort((a, b) => a - b);
 }
 
 // ---------------------------------------------------------------- tiny gaps (TODO 46)

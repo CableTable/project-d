@@ -607,13 +607,14 @@ const enc = (obj) => btoa(ascii(JSON.stringify(obj)));
 const dec = (b64) => JSON.parse(atob(b64));
 
 /** The settings and placed parts as the hidden block's TEXT entities. */
-function metaEntities(lay, blockOf, ids, ob = []) {
+function metaEntities(lay, blockOf, ids, ob = [], obAt = null) {
   const meta = {
     v: 1, app: 'Project D', name: lay.name, s: lay.s,
     parts: ids.map((id) => { const p = lay.parts[id]; return { id, name: p.name, block: blockOf[id], factor: p.factor || 1, w: p.w, h: p.h, src: p.src || '', ...(p.obj ? { obj: true } : {}) }; }),
     placed: lay.placed.filter((p) => ids.includes(p.partId)),
     ...(lay.grids && Object.keys(lay.grids).length ? { grids: lay.grids } : {}),       // applied grids (apply.js bakeGrid): the settings and slots of each placement's gid
     ...(ob.some((o) => o) ? { ob, obCount: ob.length } : {}),       // the group / lock of each baked object, in entity order (a plain entity carries neither)
+    ...(obAt && { obAt }),                                       // slots of the baked objects among the loose placements
     ...(lay.autoPlan ? { autoPlan: lay.autoPlan } : {}),           // the Auto plan dialog's fields (not in s: Undo leaves them)
   };
   const b = enc(meta), out = [];
@@ -623,10 +624,21 @@ function metaEntities(lay, blockOf, ids, ob = []) {
 
 /** The layout as a DXF document (writeDxf's shape), plus the hidden PD_LAYOUT block. sheet: false omits its own rectangle and marks for cutter export. */
 export function layoutRaw(lay, { sheet = true } = {}) {
-  const all = placedAll(lay), baked = [], kept = [], ob = [];
+  const all = placedAll(lay), baked = [], kept = [], ob = [], obAt = [], sizes = new Map();
+  let loose = 0;
   for (const p of all) {
     const part = lay.parts[p.partId], ents = part.obj && bakeObject(part, p);
-    if (ents) { baked.push({ part, ents }); for (const _ of ents) ob.push(p.g || p.lock ? { ...(p.g ? { g: p.g } : {}), ...(p.lock ? { lock: true } : {}) } : 0); } else kept.push(p);               // an object Explode cannot carry stays a block (and comes back as an object)
+    if (ents) {
+      baked.push({ part, ents });
+      sizes.set(p, ents.length);
+      for (const _ of ents) {
+        obAt.push(loose++);
+        ob.push(p.g || p.lock ? { ...(p.g ? { g: p.g } : {}), ...(p.lock ? { lock: true } : {}) } : 0);
+      }
+    } else {
+      kept.push(p);         // an object Explode cannot carry stays a block (and comes back as an object)
+      if (p.src === 'loose') loose++;
+    }
   }
   const ids = [...new Set([...usedIds(lay), ...kept.filter((p) => lay.parts[p.partId].obj).map((p) => p.partId)])];
   const { doc, blockOf } = buildLayoutDoc({ parts: lay.parts, placed: kept, sheetW: lay.s.sheetW, sheetH: lay.s.sheetH, marks: sheet ? marksOf(lay, all.filter((p) => !lay.parts[p.partId].obj)) : null, keep: ids, sheet });
@@ -647,8 +659,20 @@ export function layoutRaw(lay, { sheet = true } = {}) {
       entities.push(retarget(e, new Map([[name, dimNames.get(part.id)]])));
     } else entities.push(...ents);
   }
-  addEntities(doc, entities);
-  addBlock(doc, LAYOUT_BLOCK, metaEntities(lay, blockOf, ids, ob));
+  const interleaved = obAt.some((at, i) => at !== loose - obAt.length + i);
+  if (interleaved) {
+    const from = sheet ? 1 : 0, end = from + kept.length;
+    let insert = from, object = 0;
+    const ordered = [];
+    for (const p of all) {
+      if (sizes.has(p)) {
+        const n = sizes.get(p);
+        for (let i = 0; i < n; i++) ordered.push(entities[object++]);
+      } else ordered.push(doc.entities[insert++]);
+    }
+    doc.entities = doc.entities.slice(0, from).concat(ordered, doc.entities.slice(end));
+  } else addEntities(doc, entities);
+  addBlock(doc, LAYOUT_BLOCK, metaEntities(lay, blockOf, ids, ob, interleaved ? obAt : null));
   doc.header.$ATTMODE = String(lay.s.attmode);
   return doc;
 }
@@ -670,6 +694,7 @@ export function cleanSettings(s) {
     rotate: ['best', '0', '90'].includes(String(s.rotate)) ? String(s.rotate) : '0', align: s.align === 'topleft' ? 'topleft' : 'centre',
     fit: s.fit !== false, rows: Math.min(MAX_LINE, Math.max(1, Math.floor(num(s.rows, 1)))), cols: Math.min(MAX_LINE, Math.max(1, Math.floor(num(s.cols, 1)))),     // rows / cols per line: the step-and-repeat limit, so a saved Fit result reads back as saved
     extraRows: gaps(s.extraRows), extraCols: gaps(s.extraCols), gridPart: typeof s.gridPart === 'string' ? s.gridPart : null,
+    ...(typeof s.gridPart === 'string' && Number.isSafeInteger(s.gridPerSet) && s.gridPerSet > 1 && { gridPerSet: s.gridPerSet }),
     guides: cleanGuides(s.guides), guidesShow: s.guidesShow !== false, guidesLock: s.guidesLock === true,
     attmode: [0, 1, 2].includes(s.attmode) ? s.attmode : 1,
     jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0), rollLen: num(s.rollLen, 0, 0),
@@ -758,12 +783,18 @@ function layoutFromMeta(raw, name) {
       ...(typeof p.gid === 'string' && p.gid ? { gid: p.gid } : {}) }));        // gid: the applied grid the copy belongs to
   lay.grids = cleanGrids(m.grids, lay);
   if (m.autoPlan && typeof m.autoPlan === 'object') lay.autoPlan = m.autoPlan;     // cleaned where it is read (autoplandlg.js autoPlanTyped)
-  if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) lay.s.gridPart = null;
+  if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) { lay.s.gridPart = null; delete lay.s.gridPerSet; }
   for (const pm of parts) if (pm.obj === true && lay.parts[pm.id]) {
     const part = lay.parts[pm.id]; part.obj = true;       // an object kept as a block brings its layer colour back too
     for (const e of part.raw.entities) if (raw.layers[e.layer]) layersOf(lay)[e.layer] = raw.layers[e.layer];
   }
+  const kept = lay.placed.length;
   readObjects(lay, raw, Array.isArray(m.ob) ? m.ob : [], m.obCount);
+  const slots = m.obAt;
+  if (Array.isArray(slots) && slots.length === lay.placed.length - kept && slots.every((at, i) => Number.isInteger(at) && at >= 0 && at < lay.placed.length && (!i || slots[i - 1] < at))) {
+    let part = 0, object = 0;
+    lay.placed = lay.placed.map((_, i) => slots[object] === i ? lay.placed[kept + object++] : lay.placed[part++]);
+  }
   return lay;
 }
 

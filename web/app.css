@@ -442,6 +442,11 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 [hidden] { display: none !important; }
 .rubber { position: absolute; z-index: 3; pointer-events: none; border: 1px solid var(--partline); background: color-mix(in srgb, var(--box-window) 25%, transparent); }       /* 155r: SELECTIONAREAOPACITY 25; 157b: AutoCAD's white edge (the drawing's own contrast colour, so it shows on a light canvas too) */
 .canvas > .rubber.crossing { background: color-mix(in srgb, var(--crossing) 25%, transparent); border-style: dashed; }
+.canvas > .rubber.selection-rubber { border-color: #398cff; }
+.canvas > .rubber.selection-rubber.crossing { border-color: #00852b; }
+.selection-area { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.selection-area path { fill: var(--box-window); fill-opacity: .25; fill-rule: evenodd; stroke: #398cff; }
+.selection-area.crossing path { fill: var(--crossing); stroke: #00852b; stroke-dasharray: 5px 3px; }
 .drawbox .layers-head { gap: 2px; }
 .drawbox .layers-head .tog, .propbox .layers-head .tools .tog { margin-left: 0; }
 .drawbox .tools { margin-left: auto; display: flex; gap: 2px; }
@@ -563,6 +568,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .contents > section { flex-shrink: 0; }
 .dtab svg { flex-shrink: 0; }
 .dtab .tname { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dtab .tabname { width: 150px; height: 22px; padding: 0 6px; }       /* TODO 392b: Rename edits the tab name in place */
 .canvas.layout-view { background: var(--canvas); }
 .panelsw { align-self: flex-start; flex-shrink: 0; }
 .panelsw .seg { height: 26px; }
@@ -1087,10 +1093,23 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .autoplandlg .numstep > .btn { height: 28px; }
 .autoplandlg .numstep > .fld.nbox { height: 28px; font-size: 12px; }
 .autoplandlg .nnm { flex: 1; min-width: 0; }
+.ap-part-row { display: flex; align-items: center; gap: 4px; }
+.ap-part-row > .nrow { flex: 1; min-width: 0; }
+.ap-per-set { display: flex; align-items: center; gap: 2px; }
+.ap-per-set > .numstep { width: 88px; }
 .apseg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .apseg > div { display: flex; flex-direction: column; gap: 3px; text-align: center; }
 .apseg .btn { justify-content: center; }
 .apseg .btn[aria-pressed=true] { background: var(--sel); border-color: var(--accent); font-weight: 600; }
+.autoplandlg .ap-preview { flex: 1 0 144px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ap-preview-pick[hidden], .ap-preview-legend[hidden] { display: none; }
+.ap-preview-drawing { flex: 1; min-height: 96px; position: relative; border: 1px solid var(--line); border-radius: var(--r); background: var(--canvas); }
+.ap-preview-drawing canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ap-preview-caption, .ap-preview-legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-preview-caption { text-align: center; }
+.ap-preview-legend { display: flex; flex-wrap: wrap; gap: 2px 8px; max-height: 46px; overflow: auto; }
+.ap-preview-legend span { max-width: 100%; }
+.ap-preview-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
 .autoplandlg .ib { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: var(--r); }
 .aprange { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 108px); gap: 4px 6px; align-items: center; font-size: 12px; }
 .aptable { border-collapse: collapse; font-size: 12px; text-align: right; background: var(--panel); }
@@ -1103,6 +1122,7 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable tr.apstrips .btn { white-space: nowrap; }
 .aptable tbody tr:hover td, .aptable tbody tr.on td { background: var(--sel); }
 .aponl { display: block; margin-top: 2px; font-weight: 600; color: var(--accenttext); white-space: nowrap; }
+.apnear { display: block; margin-top: 2px; font-weight: 600; color: var(--mark); }
 .aptable tbody tr.apgap { cursor: default; }
 .aptable tbody tr.apgap td { border: 0; padding: 6px 0 2px; text-align: left; background: var(--canvas); color: var(--muted); font-weight: 600; }
 .apstale { color: var(--mark); font-weight: 600; }
@@ -1129,6 +1149,10 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .nestdlg.running .pd-left > :not(.lbl:first-child) { opacity: .55; }
 .pbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; width: 100%; }
 .pbar i { display: block; height: 100%; background: var(--accent); }
+.pbar.indet i { width: 30% !important; animation: pbar-slide 1.4s ease-in-out infinite alternate; position: relative; }     /* no end to show (Auto plan, No time limit) */
+@keyframes pbar-slide { from { left: 0; } to { left: 70%; } }
+@media (prefers-reduced-motion: reduce) { .pbar.indet i { animation: none; left: 35%; } }
+.autoplandlg .nolimit { gap: 8px; cursor: pointer; }
 .nres { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--mark); border-radius: var(--r); background: var(--field); margin-top: auto; }
 .nres.all { border-left-color: var(--ok); }
 .pvwrap { flex: 1; min-height: 0; padding: 6px 4px 10px 0; display: flex; }

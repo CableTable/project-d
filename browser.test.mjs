@@ -43,6 +43,7 @@ function contrastRatio(foreground, background, opacity = 1) {
 }
 
 // SHARD=2/4 (env or argument); ONLY=regex / positional regex ignores shards.
+// BROWSER_REPEAT=20 THROTTLE=6 replays one filtered step with CDP CPU throttling.
 // Refresh committed per-step seconds: node browser.test.mjs 5181 --update-timings
 const { port: PORT, only, shard, updateTimings, shots: shotRoot, until } = browserArgs(process.argv.slice(2), process.env);
 const selectStep = shard
@@ -174,6 +175,14 @@ try {
           localStorage.setItem('pd-test-start-initialized', '1');
         }
       });
+      if (process.env.THROTTLE) {
+        const newPage = context.newPage.bind(context);
+        context.newPage = async () => {
+          const p = await newPage();
+          await (await context.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) });
+          return p;
+        };
+      }
       return context;
     };
     return b;
@@ -190,8 +199,6 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
   page = await ctx.newPage();
   if (process.env.SLOWRAF) await page.addInitScript(() => { const r = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => r(() => setTimeout(() => f(performance.now()), 150)); });
-  // THROTTLE=6 slows the CPU 6x (CDP) to mimic a slow CI runner and expose timing-dependent steps
-  if (process.env.THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) });
   // WIDEFONT=0.6 matches CI Linux font widths (S48 294b/c took 4 rounds); an init script, so it survives reloads and new pages
   if (process.env.WIDEFONT) await ctx.addInitScript((px) => document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = `* { letter-spacing: ${px}px !important; }`; document.head.append(s); }), process.env.WIDEFONT);
   // POLAR and OTRACK start off here: the older steps pick free points at any angle; the tracking steps switch them on
@@ -210,6 +217,18 @@ try {
     if (await open()) { await page.reload(); await page.waitForSelector('[data-testid=count]', { state: 'attached' }); }
   };
   afterStep = closeModals;
+  // TODO 393a: one box-select on empty canvas, pts in screen px ({x, y}, as `at()` gives): 'window' / 'crossing' = click-click on 2 corners (L->R / R->L),
+  // 'lasso-window' / 'lasso-crossing' = press-drag through 3+ points; keys are held for the whole gesture. Waits two frames (the file's `frames()` is defined later).
+  const boxSelect = async (kind, pts, keys = []) => {
+    const lasso = kind.startsWith('lasso-');
+    if (!['window', 'crossing', 'lasso-window', 'lasso-crossing'].includes(kind) || (lasso ? pts.length < 3 : pts.length !== 2) || (kind === 'window' && !(pts[0].x < pts[1].x)) || (kind === 'crossing' && !(pts[0].x > pts[1].x))) throw new Error(`boxSelect(${kind}): bad kind, point count ${pts.length} or direction (window runs left to right, crossing right to left)`);
+    for (const k of keys) await page.keyboard.down(k);
+    try {
+      if (lasso) { await page.mouse.move(pts[0].x, pts[0].y); await page.mouse.down(); for (const p of pts.slice(1)) await page.mouse.move(p.x, p.y); await page.mouse.up(); }
+      else for (const p of pts) await page.mouse.click(p.x, p.y);
+    } finally { for (const k of [...keys].reverse()) await page.keyboard.up(k); }
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
   const t =(id) => panelControl(page, page.locator(`[data-testid=${id}]`));
   const layoutTab = () => page.locator('[data-ribbon-tab=Layout]').click();
   // TODO 364a: the Size preset list is gone; a sheet size is typed in the strip on the right panel
@@ -739,14 +758,15 @@ try {
         assert.equal(tabs[tabs.indexOf(name) - 1], name.includes('a (') ? 'a.dxf' : name.replace(' (2)', ''), 'copy is right after original');
       };
       await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
-      await tab('Drawing 1').click({ button: 'right' }); assert.equal(await q('ctx-menu').count(), 0);
+      await tab('Drawing 1').click({ button: 'right' }); assert.equal(await q('ctx-menu').count(), 1, 'TODO 392b: the empty tab has a menu too');
+      assert.equal(await q('ctx-menu').getByRole('menuitem', { name: 'Duplicate', exact: true }).isDisabled(), true); await p.keyboard.press('Escape');
       await p.evaluate((s) => window.t268.open(s), writeDxf(addEntities(newDoc(4), [dxfLine(0, 0, 120, 80), dxfCircle(40, 40, 10)])));
       await p.evaluate(() => window.t268.prepare());
       for (const theme of ['light', 'dark']) {
         await p.locator('[data-menu=View]').click();
         await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: ' + theme + '\\b') }).click();
         await tab('a.dxf').click({ button: 'right' });
-        assert.deepEqual(await q('ctx-menu').getByRole('menuitem').allTextContents(), ['Duplicate']);
+        assert.deepEqual(await q('ctx-menu').getByRole('menuitem').allTextContents(), ['New layout', 'Duplicate', 'Rename…', 'Delete', 'PDF / Print…']);
         const path = `shots-268/tab-menu-${theme}.png`; await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
         await p.keyboard.press('Escape'); assert.equal(await q('ctx-menu').count(), 0);
       }
@@ -808,7 +828,7 @@ try {
 
       await q('picker').setInputFiles('fixtures/three-sheets.pdf'); await q('bal-sheets').waitFor();
       assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'pdf');
-      await p.locator('.dtab.on').click({ button: 'right' }); assert.equal(await q('ctx-menu').count(), 0, 'PDF menu suppressed');
+      await p.locator('.dtab.on').click({ button: 'right' }); assert.equal(await q('ctx-menu').getByRole('menuitem', { name: 'Duplicate', exact: true }).isDisabled(), true, 'PDF menu: Duplicate greyed');
       assert.deepEqual(faults, []);
       console.log('TODO 268 proof: all three kinds, deep copies, names, views, fresh Undo, autosave, live sources, source close, and PDF exclusion pass');
     } finally { await ctx.close(); }
@@ -1728,18 +1748,20 @@ try {
         const b = await p.locator('rect.sheet').boundingBox(), w = await sheetMm(panelControl(p, p.locator('[data-key=sheetW]'))), h = await sheetMm(panelControl(p, p.locator('[data-key=sheetH]')));
         return { x: b.x + x * b.width / w, y: b.y + (h - y) * b.width / w };
       };
-      const start = async (a, b, shift = false) => {
+      const start = async (a, b, shift = false, command = false) => {
         const from = await atPoint(...a), to = await atPoint(...b);
         if (shift) await p.keyboard.down('Shift');
-        await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 5 });
-        await p.getByTestId('rubber').waitFor({ state: 'visible' });
+        if (command) { await p.mouse.move(from.x, from.y); await p.mouse.down(); }
+        else await p.mouse.click(from.x, from.y);
+        await p.mouse.move(to.x, to.y, { steps: 5 });
+        await p.getByTestId(command ? 'rubber' : 'selection-area').waitFor({ state: 'visible' });
       };
-      const finish = async (shift = false) => { await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
+      const finish = async (shift = false, command = false) => { if (!command) await p.mouse.down(); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
       const selected = (n) => p.waitForFunction((n) => document.querySelector('[data-testid=sel-count]').textContent.trim() === `${n} selected`, n);
       const clear = async () => { await p.keyboard.press('Escape'); await selected(0); };
-      const style = () => p.getByTestId('rubber').evaluate((el) => {
+      const style = () => p.getByTestId('selection-area').locator('path').evaluate((el) => {
         const s = getComputedStyle(el);
-        return { border: s.borderTopStyle, colour: s.borderTopColor, tint: s.backgroundColor };
+        return { dash: s.strokeDasharray, colour: s.stroke, tint: s.fill, opacity: s.fillOpacity };
       });
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
@@ -1747,10 +1769,11 @@ try {
           await clear();
           await start(crossing ? [40, 40] : [20, 20], crossing ? [20, 20] : [40, 40]);
           const s = await style();
-          assert.equal(s.border, crossing ? 'dashed' : 'solid');
-          const expected = theme === 'light' ? '#1d1d1d' : '#eef1f4';       // 157b: the edge is the drawing's contrast colour (AutoCAD's white on dark)
+          assert.equal(s.dash, crossing ? '5px, 3px' : 'none');
+          const expected = crossing ? '#00852b' : '#398cff';
           assert.equal(s.colour, `rgb(${expected.match(/[a-f\d]{2}/gi).map((c) => parseInt(c, 16)).join(', ')})`);
-          assert.notEqual(s.tint, 'rgba(0, 0, 0, 0)');
+          assert.equal(s.tint, crossing ? 'rgb(0, 244, 52)' : 'rgb(0, 100, 248)');
+          assert.equal(s.opacity, '0.25');
           assert.ok(contrastRatio(expected, theme === 'light' ? '#ffffff' : '#212830') >= 3, 'box border reads on the work area');
           await p.screenshot({ path: `${shotDir}/todo71a-${crossing ? 'crossing' : 'window'}-${theme}.png` });
           await finish(); await selected(crossing ? 3 : 1);
@@ -1758,11 +1781,11 @@ try {
         }
       }
       await clear();
-      await start([30, 17], [40, 40]); assert.equal((await style()).border, 'solid');
+      await start([30, 17], [40, 40]); assert.equal((await style()).dash, 'none');
       const left = await atPoint(20, 40); await p.mouse.move(left.x, left.y, { steps: 5 });
-      assert.equal((await style()).border, 'dashed', 'style switches as the cursor crosses the start');
+      assert.equal((await style()).dash, '5px, 3px', 'style switches as the cursor crosses the start');
       const right = await atPoint(40, 40); await p.mouse.move(right.x, right.y, { steps: 5 });
-      assert.equal((await style()).border, 'solid', 'style switches back during the same drag');
+      assert.equal((await style()).dash, 'none', 'style switches back while the rectangle is open');
       await finish(); await clear();
       for (const crossing of [false, true]) {
         await start([66, 26], [74, 34]); await finish(); await selected(1);
@@ -1771,7 +1794,7 @@ try {
         await clear();
       }
       await q('cmd-echo').click(); await q('cmd-input').fill('mv'); await q('cmd-input').press('Enter');
-      await start([40, 40], [20, 20]); await finish(); await selected(3);
+      await start([40, 40], [20, 20], false, true); await finish(false, true); await selected(3);
       assert.match(await q('cmd-hist').textContent(), /3 entities touching the box/);
       await p.keyboard.press('Enter');
       assert.match(await q('cmd-prompt').textContent(), /Specify base point or \[Displacement\] <Displacement>:/);
@@ -1897,7 +1920,6 @@ try {
       const panel = await p.locator('.panel').first().boundingBox();
       await p.mouse.move(panel.x + panel.width / 2, panel.y + 30, { steps: 3 });
       await xh.waitFor({ state: 'hidden' });
-      const alpha = (c) => { const m = /\/\s*([\d.]+)\s*\)$/.exec(c) || /,\s*([\d.]+)\)$/.exec(c); return m ? Number(m[1]) : 1; };
       const snapBox = (pt) => q('drawing').evaluate((c, pt) => {                    // the extent of green pixels within 10 css px of the snap point
         const b = c.getBoundingClientRect(), k = c.width / b.width, cx = (pt.x - b.x) * k, cy = (pt.y - b.y) * k, R = Math.round(10 * k);
         const d = c.getContext('2d').getImageData(Math.round(cx) - R, Math.round(cy) - R, 2 * R, 2 * R).data;
@@ -1919,12 +1941,12 @@ try {
         await p.keyboard.press('Escape'); await p.locator('[data-tool=select]').click();
         // 155r: a crossing box (right to left) has 25% fill
         const a = await atPoint(50, 12), b2 = await atPoint(14, 35);
-        await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b2.x, b2.y, { steps: 6 });
-        const rubber = p.getByTestId('rubber'); await rubber.waitFor({ state: 'visible' });
-        const bg = await rubber.evaluate((el) => getComputedStyle(el).backgroundColor);
-        assert.ok(Math.abs(alpha(bg) - .25) < .01, `box fill is 25%, got ${bg}`);
+        await p.mouse.click(a.x, a.y); await p.mouse.move(b2.x, b2.y, { steps: 6 });
+        const rubber = p.getByTestId('selection-area'); await rubber.waitFor({ state: 'visible' });
+        const opacity = await rubber.locator('path').evaluate((el) => getComputedStyle(el).fillOpacity);
+        assert.ok(Math.abs(Number(opacity) - .25) < .01, `box fill is 25%, got ${opacity}`);
         await p.screenshot({ path: `${shotDir}/todo155r-crossing-${theme}.png` });
-        await p.mouse.up();
+        await p.mouse.click(b2.x, b2.y);
         await p.keyboard.press('Escape');
         // 155r: grips are 11 px (size 5), the one under the pointer is ACI 11, the dragged one ACI 12
         const mid = await atPoint(40, 20); await p.mouse.click(mid.x, mid.y);
@@ -2034,43 +2056,40 @@ try {
       const start = async (a, b, shift = false) => {
         const from = await atPoint(...a), to = await atPoint(...b);
         if (shift) await p.keyboard.down('Shift');
-        await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 5 });
-        await q('rubber').waitFor({ state: 'visible' });
+        await p.mouse.click(from.x, from.y); await p.mouse.move(to.x, to.y, { steps: 5 });
+        await q('selection-area').waitFor({ state: 'visible' });
       };
-      const finish = async (shift = false) => { await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
-      const drag = async (a, b, shift = false) => { await start(a, b, shift); await finish(shift); };
-      const style = () => q('rubber').evaluate((el) => {
-        const s = getComputedStyle(el); return [s.borderTopStyle, s.borderTopColor, s.backgroundColor];
+      const finish = async (shift = false) => { await p.mouse.down(); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
+      const rectangle = async (a, b, shift = false) => { await start(a, b, shift); await finish(shift); };
+      const style = () => q('selection-area').locator('path').evaluate((el) => {
+        const s = getComputedStyle(el); return [s.strokeDasharray, s.stroke, s.fill, s.fillOpacity];
       });
-      await clear(); await drag([105, 100], [85, 85]); await selected([]);
+      await clear(); await rectangle([105, 100], [85, 85]); await selected([]);
       assert.match(await q('cmd-prompt').textContent(), /No part touches/);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
         for (const crossing of [false, true]) {
           await clear(); await start(crossing ? [210, 110] : [130, 70], crossing ? [130, 70] : [210, 110]);
-          const s = await style(), colour = theme === 'light' ? '#1d1d1d' : '#eef1f4';       // 157b
-          assert.equal(s[0], crossing ? 'dashed' : 'solid');
-          assert.equal(s[1], `rgb(${colour.match(/[a-f\d]{2}/gi).map((c) => parseInt(c, 16)).join(', ')})`);
-          assert.notEqual(s[2], 'rgba(0, 0, 0, 0)');
+          assert.deepEqual(await style(), crossing ? ['5px, 3px', 'rgb(0, 133, 43)', 'rgb(0, 244, 52)', '0.25'] : ['none', 'rgb(57, 140, 255)', 'rgb(0, 100, 248)', '0.25']);
           await p.screenshot({ path: `${shotDir}/todo71b-${crossing ? 'crossing' : 'window'}-${theme}.png` });
           await finish(); await selected(crossing ? [0] : []);
         }
       }
-      await clear(); await start([210, 210], [220, 240]); assert.equal((await style())[0], 'solid');
+      await clear(); await start([210, 210], [220, 240]); assert.equal((await style())[0], 'none');
       const left = await atPoint(180, 240); await p.mouse.move(left.x, left.y, { steps: 5 });
-      assert.equal((await style())[0], 'dashed', 'layout style switches live to crossing');
+      assert.equal((await style())[0], '5px, 3px', 'layout style switches live to crossing');
       const right = await atPoint(220, 240); await p.mouse.move(right.x, right.y, { steps: 5 });
-      assert.equal((await style())[0], 'solid', 'layout style switches back to window');
+      assert.equal((await style())[0], 'none', 'layout style switches back to window');
       await finish();
-      await drag([75, 70], [205, 205]); await selected([0]);
+      await rectangle([75, 70], [205, 205]); await selected([0]);
       for (const crossing of [false, true]) {
-        await clear(); await drag([290, 70], [390, 170]); await selected([1]);
-        await drag(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
-        await drag(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
+        await clear(); await rectangle([290, 70], [390, 170]); await selected([1]);
+        await rectangle(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
+        await rectangle(crossing ? [210, 110] : [75, 70], crossing ? [130, 70] : [205, 205], true); await selected([0, 1]);
       }
       for (const crossing of [false, true]) {
-        await clear(); await drag(crossing ? [520, 310] : [420, 70], crossing ? [420, 70] : [520, 310]); await selected([]);
-        await drag(crossing ? [140, 360] : [40, 260], crossing ? [40, 260] : [140, 360]); await selected([4, 5]);
+        await clear(); await rectangle(crossing ? [520, 310] : [420, 70], crossing ? [420, 70] : [520, 310]); await selected([]);
+        await rectangle(crossing ? [140, 360] : [40, 260], crossing ? [40, 260] : [140, 360]); await selected([4, 5]);
       }
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
@@ -2158,6 +2177,7 @@ try {
       assert.match(await q('cmd-prompt').textContent(), /Specify base point or \[Displacement\] <Displacement>:/);
       await p.keyboard.press('Escape');
       const canvas = await q('canvas').boundingBox(); await p.mouse.click(canvas.x + 80, canvas.y + 50);
+      await p.keyboard.press('Escape');                                              // TODO 391a: the empty click opened a rectangle
       await pick(); await note(1); await selected([1]);
       await p.keyboard.press('ArrowRight');
       assert.match(await q('cmd-prompt').textContent(), /Selection moved/);
@@ -3338,7 +3358,7 @@ try {
         assert.ok(Math.abs(start[0] - 70) < .01 && Math.abs(start[1] - (r.h - 30)) < .01, 'pick lands on the spline minimum');
         await p.keyboard.press('Escape');
         await p.mouse.move(x, y); await p.keyboard.down('Shift'); await p.mouse.click(x, y, { button: 'right' }); await p.keyboard.up('Shift');
-        assert.ok(await p.getByRole('menuitem', { name: '✓ Snap: extreme', exact: true }).isVisible(), 'right-click menu uses the same snap list');
+        assert.ok(await p.getByRole('menuitem', { name: 'Snap: extreme', exact: true }).isVisible(), 'right-click menu uses the same snap list');
         await p.keyboard.press('Escape');
         await q('snap-types-open').click(); await q('snap-type-extreme').uncheck(); await p.keyboard.press('Escape');
       }
@@ -7193,7 +7213,141 @@ try {
     await page.getByRole('menuitem', { name: 'Select connected', exact: true }).click();
   };
   const selCount = async () => (await t('sel-count').textContent()).trim();
+  const hintWait = async (re) => (await page.waitForFunction(([s, f]) => { const x = document.querySelector('[data-testid=cmd-hist]').textContent; return new RegExp(s, f).test(x) && x; }, [re.source, re.flags], { timeout: 8000 })).jsonValue();       // the status line once it matches, returned from the wait
   const waitSel = (txt) => page.waitForFunction((x) => document.querySelector('[data-testid=sel-count]').textContent.trim() === x, txt, { timeout: 8000 }).catch(async (e) => { throw new Error('waiting for ' + txt + ', it says ' + (await t('sel-count').textContent()) + ' / ' + (await t('cmd-prompt').textContent())); });
+  await step('TODO 391a: Drawings lasso and click-click rectangles, live colours, Esc and empty selection', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    page = await context.newPage();
+    try {
+      await page.goto(URL_);
+      const raw = newDoc(4);
+      addEntities(raw, dxfLine(27, 30, 34, 30), dxfLine(40, 35, 76, 35), dxfLine(64, 16, 73, 16), dxfLine(18.5, 27, 19.2, 27));
+      await t('picker').setInputFiles({ name: 'selection-391a.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
+      await waitTab(page, 'selection-391a.dxf');
+      await page.locator('[data-tool=select]').click();
+      const move = async (x, y) => { const p = await at(x, y); await page.mouse.move(p.x, p.y); };
+      const preview = t('selection-area');
+      const esc = () => page.keyboard.press('Escape');
+      const style = () => preview.locator('path').evaluate((path) => {
+        const s = getComputedStyle(path);
+        return [s.stroke, s.fill, s.fillOpacity, s.strokeDasharray];
+      });
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        await move(20, 22); await page.mouse.down();
+        await move(18, 46);
+        assert.equal(await preview.isVisible(), true, 'dragging blank canvas opens a lasso');
+        assert.deepEqual(await style(), ['rgb(0, 133, 43)', 'rgb(0, 244, 52)', '0.25', '5px, 3px']);
+        await move(59, 46); await move(52, 24);
+        assert.deepEqual(await style(), ['rgb(57, 140, 255)', 'rgb(0, 100, 248)', '0.25', 'none']);
+        const windowShot = `${shotDir}/391a-window-${theme}.png`;
+        await page.screenshot({ path: windowShot }); assert.ok(readFileSync(windowShot).length);
+        await page.mouse.up(); await waitSel('1 selected');
+        await said(/1 entity inside the lasso/);
+        await esc();
+        await move(59, 23); await page.mouse.down();
+        await move(61, 46); await move(20, 46); await move(22, 23);
+        assert.deepEqual(await style(), ['rgb(0, 133, 43)', 'rgb(0, 244, 52)', '0.25', '5px, 3px']);
+        const crossingShot = `${shotDir}/391a-crossing-${theme}.png`;
+        await page.screenshot({ path: crossingShot }); assert.ok(readFileSync(crossingShot).length);
+        await page.mouse.up(); await waitSel('2 selected');
+        await said(/2 entities touching the lasso/);
+        await esc();
+      }
+      await click(20, 22); await move(52, 46);
+      assert.equal(await preview.isVisible(), true, 'the first click opens the rectangle');
+      await click(52, 46); await waitSel('1 selected');
+      await click(60, 24); await page.keyboard.down('Control'); await click(82, 9); await page.keyboard.up('Control');
+      await waitSel('2 selected');
+      await esc();
+      await click(20, 22); await move(25, 26); await page.mouse.down(); await move(52, 46); await page.mouse.up();
+      await waitSel('1 selected');
+      await esc();
+      await boxSelect('crossing', [await at(59, 46), await at(28, 30)]); await waitSel('2 selected');
+      await click(66, 23); await move(83, 29); await esc();
+      assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
+      await waitSel('2 selected');
+      await esc(); await waitSel('0 selected');
+      await click(66, 23); await move(83, 29);
+      assert.equal(await preview.isVisible(), true, 'the first corner is open');
+      await page.mouse.wheel(0, -100);
+      assert.equal(await preview.isVisible(), false, 'a zoom cancels the open rectangle (corner is in screen pixels)');
+      await page.mouse.wheel(0, 100);                         // back to the same view for the steps below
+      await click(30, 30); await waitSel('1 selected');
+      await click(66, 23); await move(71, 27); await page.mouse.down(); await move(83, 29); await page.mouse.up();
+      await waitSel('0 selected');
+      await click(30, 30); await waitSel('1 selected');
+      await move(66, 23); await page.mouse.down(); await move(83, 23); await move(80, 29); await esc(); await page.mouse.up();
+      assert.equal(await preview.isVisible(), false, 'Esc closes the lasso during a drag');
+      await waitSel('1 selected');
+      await boxSelect('lasso-window', [await at(66, 23), await at(83, 23), await at(80, 29)], ['Shift']); await waitSel('0 selected');
+      await move(30, 30); await page.mouse.down(); await move(39, 38);     // a press on an unselected object falls back to the box
+      const rubberStroke = () => t('rubber').evaluate((e) => getComputedStyle(e).borderTopColor);
+      assert.equal(await rubberStroke(), 'rgb(57, 140, 255)');
+      await move(24, 38); assert.equal(await rubberStroke(), 'rgb(0, 133, 43)'); await page.mouse.up();
+      await waitSel('1 selected');
+      await esc(); await waitSel('0 selected');
+      await click(30, 30); await page.keyboard.press('Delete');
+      assert.equal((await savedDoc()).entities.length, 3, 'the source remains editable');
+      await page.keyboard.press('Control+z');
+      assert.equal((await savedDoc()).entities.length, 4, 'one Undo restores the edit');
+    } finally {
+      page = previousPage;
+      await context.close();
+    }
+  });
+  await step('TODO 391b: Layouts lasso window and crossing, click-click rectangles, misses and Esc', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    page = await context.newPage();
+    try {
+      await page.goto(URL_);
+      const lay = newLayout('Selection 391b'), raw = newDoc(4);
+      lay.s.sheetW = 600; lay.s.sheetH = 400;
+      addEntities(raw, dxfPoly([[0, 0], [80, 0], [80, 80], [0, 80]], { closed: true }));
+      lay.parts.plate = makePart('plate', 'Plate', raw);
+      lay.placed = [{ partId: 'plate', x: 140, y: 80, rot: 45 }, { partId: 'plate', x: 220, y: 80, rot: 0 }];
+      await t('picker').setInputFiles({ name: 'layout-391b.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(layoutRaw(lay))) });
+      await waitTab(page, 'layout-391b.dxf');
+      await page.locator('[data-tool=select]').click();
+      const preview = t('selection-area'), esc = () => page.keyboard.press('Escape');
+      const selected = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-group=tools] .sel-box, [data-group=tools] .sel-multi').length === n, n, { timeout: 5000 });
+      const move = async (x, y) => { const p = await at(x, y); await page.mouse.move(p.x, p.y); };
+      const trace = async (start, ...points) => {
+        await move(...start); await page.mouse.down();
+        for (const p of points) await move(...p);
+      };
+      const style = () => preview.locator('path').evaluate((p) => {
+        const s = getComputedStyle(p); return [s.stroke, s.fillOpacity, s.strokeDasharray];
+      });
+      await trace([70, 65], [70, 205], [260, 205], [260, 65]);
+      assert.equal(await preview.isVisible(), true, 'dragging the empty sheet opens the lasso');
+      assert.deepEqual(await style(), ['rgb(57, 140, 255)', '0.25', 'none']);
+      const windowShot = `${shotDir}/391b-layout-window.png`;
+      await page.screenshot({ path: windowShot }); assert.ok(readFileSync(windowShot).length);
+      await page.mouse.up(); await selected(1);
+      await trace([260, 65], [260, 205], [70, 205], [70, 65]);
+      assert.deepEqual(await style(), ['rgb(0, 133, 43)', '0.25', '5px, 3px']);
+      const crossingShot = `${shotDir}/391b-layout-crossing.png`;
+      await page.screenshot({ path: crossingShot }); assert.ok(readFileSync(crossingShot).length);
+      await page.mouse.up(); await selected(2);
+      await click(70, 65); await move(260, 205);
+      assert.equal(await preview.isVisible(), true, 'first click opens a rectangle');
+      await click(260, 205); await selected(1);
+      await boxSelect('crossing', [await at(260, 205), await at(70, 65)]); await selected(2);
+      await click(325, 80); await move(365, 130); await esc(); await selected(2);
+      assert.equal(await preview.isVisible(), false, 'Esc closes the rectangle');
+      await trace([325, 80], [325, 130], [365, 130]); await esc(); await page.mouse.up(); await selected(2);
+      assert.equal(await preview.isVisible(), false, 'Esc closes the lasso');
+      await boxSelect('window', [await at(325, 80), await at(365, 130)]); await selected(0);
+      await click(140, 130); await selected(1);
+      await boxSelect('lasso-window', [await at(325, 80), await at(325, 130), await at(365, 130)]); await selected(0);
+      await click(200, 205); await click(140, 130); await selected(1);
+      assert.equal(await preview.isVisible(), false, 'a click on a part completes the rectangle');
+    } finally {
+      page = previousPage;
+      await context.close();
+    }
+  });
   // pixels of the drawing canvas close to the accent colour (the selection)
   const accentInk = () => t('drawing').evaluate((c) => {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, a = getComputedStyle(document.documentElement).getPropertyValue('--selection').trim();
@@ -7256,7 +7410,7 @@ try {
       await pick(100, 120); await count(4); // a selected member turns on rotate arrows for the whole selection
       await p.locator('.ovl [data-rot]').first().waitFor();
       assert.equal(await p.locator('.ovl [data-rot]').count(), 4);
-      await pick(80, 80); await count(0);
+      await pick(80, 80); await pick(90, 90); await count(0);
       await p.waitForFunction(() => !document.querySelector('.ovl [data-rot]'));   // the overlay repaints one frame after the count
       assert.equal(await p.locator('.ovl [data-rot]').count(), 0);
       await pick(100, 120); await count(1);
@@ -7305,7 +7459,7 @@ try {
       const count = (n) => p.waitForFunction((n) => document.querySelector('[data-testid=sel-count]').textContent.trim() === `${n} selected`, n);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
-        await pick(80, 80);
+        await pick(80, 80); await pick(90, 90);
         await pick(120, 100); await count(1);
         await pick(120, 100, 'right'); await q('ctx-menu').waitFor();
         assert.deepEqual((await p.getByRole('menuitem').allTextContents()).slice(0, 6), ['Select connected', 'Extract part…', 'Keep only this', 'DuplicateCtrl+D', 'Close', 'Measure from here']);       // TODO 388b: D's items are the top group; Group, Ungroup and Delete are in the Edit menu below
@@ -7324,7 +7478,7 @@ try {
       assert.match(await q('contour-hint').textContent(), /^Apply makes 1 new outline/);
       await q('contour-close').click();
       for (const [x, y, name] of [[120, 100, 'Horizontal edge'], [100, 120, 'Vertical edge']]) {
-        await pick(80, 80);
+        await pick(80, 80); await pick(90, 90);
         await pick(x, y); await count(1);
         await q('bar-extract').click(); await q('name-dialog').waitFor(); await count(4);
         assert.match(await q('name-dialog').textContent(), /100\.00 × 60\.00 mm/);
@@ -7339,7 +7493,7 @@ try {
         assert.deepEqual([stored.w, stored.h], [100, 60]);
         assert.equal((await q('entities').textContent()).trim(), 'Entities 6', 'extraction leaves the source intact');
       }
-      await pick(80, 80); await pick(120, 100); await count(1); await q('bar-keep').click();
+      await pick(80, 80); await pick(90, 90); await pick(120, 100); await count(1); await q('bar-keep').click();
       assert.equal((await q('entities').textContent()).trim(), 'Entities 1', 'Keep only keeps exactly the selected edge');
       await p.keyboard.press('Control+z');
       assert.equal((await q('entities').textContent()).trim(), 'Entities 6');
@@ -7371,7 +7525,7 @@ try {
     await page.screenshot({ path: shotDir + '/s5-selected-light.png' });
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
-  await step('edit: Shift+click adds a shape and takes it out again; Esc clears; a click on empty space clears', async () => {
+  await step('edit: Shift+click adds a shape and takes it out again; Esc and an empty rectangle clear', async () => {
     await clickConnected(50, 0); await waitSel('8 selected');
     await click(38, 30, { shift: true });              // the dial
     await waitSel('9 selected');
@@ -7382,7 +7536,7 @@ try {
     assert.equal(await t('selrow').isVisible(), false);
     assert.equal(await accentWhen((n) => n === 0), 0, 'highlight gone');
     await clickConnected(50, 0); await waitSel('8 selected');
-    await click(115, 45); await waitSel('0 selected');          // empty space
+    await boxSelect('window', [await at(115, 45), await at(121, 51)]); await waitSel('0 selected');
   }, { needs: ['edit: Select connected selects the whole loop (8 entities), drawn in the accent colour'] });
 
   await step('edit: a shape inside, the leader that crosses the outline, and the block are each one thing', async () => {
@@ -7392,13 +7546,13 @@ try {
     await page.keyboard.press('Escape');
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
-  await step('edit: dragging a box from empty space selects what lies fully inside it', async () => {
+  await step('edit: a click-click rectangle from empty space selects what lies fully inside it', async () => {
     const a = await at(-5, -5), b = await at(101, 61);
-    await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
-    assert.equal(await t('rubber').isVisible(), true, 'the box is drawn while dragging');
-    await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
+    await page.mouse.click(a.x, a.y); await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+    assert.equal(await t('selection-area').isVisible(), true, 'the rectangle follows the second corner');
+    await page.mouse.click(b.x, b.y);
     await waitSel('13 selected');                                // the plate and what is inside; not the leader or the block
-    assert.equal(await t('rubber').isVisible(), false);
+    assert.equal(await t('selection-area').isVisible(), false);
     await page.keyboard.press('Escape'); await waitSel('0 selected');
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
@@ -7878,7 +8032,7 @@ try {
       await p.setViewportSize({ width: 1440, height: 900 });
       await p.evaluate(() => { delete document.documentElement.dataset.theme; });
       await q('ap-list').locator('.nrow', { hasText: 'Plan A' }).locator('input').check();
-      await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+      await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
       await q('ap-table').locator('tbody tr[data-kind=sheet]').first().locator('td').nth(5).click();
       await q('ap-dialog').waitFor({ state: 'detached' });
       await says('cmd-prompt', /Auto plan: sheet /);
@@ -8191,7 +8345,7 @@ try {
       assert.match(await p.locator('[data-tool=line]').getAttribute('class'), /\bon\b/, 'Line keeps editing meaning in Compare');
       assert.match(await q('cmp-hint').textContent(), /Use Select to drag the selected snapshot or arrow-nudge it/);
       await p.locator('[data-tool=select]').click();
-      const from = await point(70, 60), to = await point(82, 68);
+      const from = await point(25, 30), to = await point(37, 38);                   // TODO 391b: the press is inside the selected snapshot's box (outside it a drag is a lasso)
       await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 3 }); await p.mouse.up();
       assert.match(await q('cmp-hint').textContent(), /moved X 12.00, Y 8.00/);
       await p.keyboard.press('ArrowRight'); assert.match(await q('cmd-prompt').textContent(), /nudged 1 mm/);
@@ -8452,7 +8606,9 @@ try {
       await p.keyboard.press('Control+a'); assert.equal(await num(), '2 selected', kind);
       await eye.click(); assert.equal(await eye.getAttribute('aria-label'), 'Show');
       assert.equal(await num(), '1 selected', `${kind}: hiding keeps the visible selection`);
+      await p.keyboard.press('Escape');                                              // TODO 391a: an empty click no longer clears, so clear first
       await click(140, 120); assert.equal(await num(), '0 selected', `${kind}: an off layer cannot be picked`);
+      await p.keyboard.press('Escape');                                              // cancels the rectangle that empty click opened
       await click(140, 80); assert.equal(await num(), '1 selected', `${kind}: the other layer still picks`);
       await eye.click(); assert.equal(await num(), '1 selected', `${kind}: showing does not reselect`);
       await click(140, 120); assert.equal(await num(), '1 selected', `${kind}: showing restores picks`);
@@ -9887,10 +10043,10 @@ try {
     await waitColour(...redAt, (c) => near(c, RED), 'Undo brings it back');
     await page.keyboard.press('Escape');
     // a window round the turned picture takes it alone; a crossing over one corner of the red one takes that alone
-    const drag = async (a, b) => { const p = await at(...a), q = await at(...b); await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(q.x, q.y, { steps: 6 }); await page.mouse.up(); };
-    await drag([52, 8], [82, 33]); await waitSel('1 selected');
+    const rectangle = async (a, b) => { await boxSelect(a[0] < b[0] ? 'window' : 'crossing', [await at(...a), await at(...b)]); };
+    await rectangle([52, 8], [82, 33]); await waitSel('1 selected');
     await page.keyboard.press('Escape'); await waitSel('0 selected');
-    await drag([46, 5], [40, 16]); await waitSel('1 selected');
+    await rectangle([46, 5], [40, 16]); await waitSel('1 selected');
     await page.keyboard.press('Delete');
     await waitColour(...redAt, (c) => !near(c, RED), 'the crossing took the red picture');
     await page.keyboard.press('Control+z');
@@ -10440,7 +10596,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
     await page.locator('[data-tool=select]').click();
     const a = await at(-5, -5), b = await at(101, 61);
-    await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 6 }); await page.mouse.up();
+    await boxSelect('window', [a, b]);                                           // TODO 391a: a click-click window (a drag is a lasso)
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=sel-count]').textContent.replace(/\D/g, '')) >= 14);
     assert.equal(await t('sel-w').inputValue(), '100.00', 'the dimension is not part of the part');
     await t('extract').click();                                                  // the Outlines section's button
@@ -11152,6 +11308,7 @@ try {
       await page.mouse.up();
     } finally { for (const k of keys.slice().reverse()) await page.keyboard.up(k); }
   };
+  const rectangleMm = async (from, to) => { await click(...from); await click(...to); };
   /** The client position of a point inside the selected part: the centre moved f of the way to its first corner. */
   const partPoint = (f) => page.evaluate((fr) => {
     const poly = document.querySelector('[data-group=tools] .sel-box'), m = poly.ownerSVGElement.getScreenCTM(); // points are sheet mm: skip the path's own part transform (TODO 352)
@@ -12435,7 +12592,7 @@ try {
       fit: document.querySelector('[data-testid=fit-switch]').checked, rotate: document.querySelector('[data-testid=rotate]').value,
     }));
     const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
-    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const holds = (id, value) => page.waitForFunction(([i, v]) => { const el = document.querySelector(`[data-testid=${i}]`); return !!el && (el.type === 'checkbox' ? el.checked : el.value) === v; }, [id, value], { timeout: 10000 });
     const sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
 
@@ -12529,7 +12686,7 @@ try {
     };
     const dlg = t('ap-dialog'), sheetRows = t('ap-table').locator('tbody tr[data-kind=sheet]');
     const type = async (values) => { for (const [k, v] of Object.entries(values)) { await t(`ap-${k}-min`).fill(v); await t(`ap-${k}-max`).fill(v); } };
-    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const openDlg = async () => { await t('autoplan').click(); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const jumboView = t('jumbo-view-switch');
@@ -12699,7 +12856,7 @@ try {
     const dlg = t('ap-dialog'), ap = (name) => dlg.getByRole('button', { name, exact: true });
     const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
     const pressed = async (...ids) => Promise.all(ids.map((id) => t(id).getAttribute('aria-pressed')));
-    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 }); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
     const shows = (id, want) => page.waitForFunction(([x, w]) => { const e = document.querySelector(`[data-testid=${x}]`); return !!e && (e.value ?? e.textContent) === w; }, [id, want], { timeout: 10000 });
     const looks = async (name) => {
@@ -12798,7 +12955,7 @@ try {
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
     const rows = t('ap-table').locator('tbody tr[data-kind]');
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
-    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const three = async () => { await tick('Plan B').check(); await tick('Plan C').check(); await shows('ap-part', '3 parts ticked'); };
     const looks = async (what) => {
       for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
@@ -12868,9 +13025,11 @@ try {
     await step.fill('90');
     await run();
     await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
-    await becomes(async () => (await cells(1)).length > 1 && (await cells(1)).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
+    const printSizes = () => rows.locator('td:first-child button').allTextContents();
+    await becomes(async () => (await printSizes()).length > 1 && (await printSizes()).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
     await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
-    await becomes(async () => { const n = (await cells(2)).map((c) => parseInt(c, 10)); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
+    // a near row may beat the best legal row and sits second (DECISIONS 405), so only legal rows are checked; a slow runner finds near rows
+    await becomes(async () => { const keys = await rows.evaluateAll((r) => r.map((x) => x.dataset.key)), n = (await cells(2)).map((c) => parseInt(c, 10)).filter((_, i) => !keys[i].endsWith(' near')); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
     await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
 
     await rows.nth(1).scrollIntoViewIfNeeded();
@@ -12886,6 +13045,146 @@ try {
     await t('ap-upsAll-max').fill('2');
     await run();
     await shows('ap-none', 'No plan found.');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 398: Auto plan No time limit: the tick runs rounds with a moving bar, Stop and Esc keep the rows, the tick is remembered on reopen, a changed jumbo makes the rows stale', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan endless');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a' });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    await t('picker').setInputFiles({ name: 'plan-endless.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-endless.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), nolimit = t('ap-nolimit'), bar = dlg.getByRole('progressbar');
+    for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
+    const openDlg = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const status = () => t('ap-status').textContent();
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo398-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    await openDlg();
+    await t('ap-part').waitFor();
+    await tickParts();
+    await becomes(() => nolimit.isChecked(), false, 'off by default');
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await nolimit.check();
+    await becomes(() => t('ap-warn').textContent(), 'Runs until you press Stop. The best layouts so far stay.');
+    await looks('tick');
+    await t('ap-run').click();
+    await inRound(1); await inRound(2);
+    assert.deepEqual([await dlg.getAttribute('data-state'), await bar.evaluate((b) => b.classList.contains('indet')), await bar.getAttribute('aria-valuenow')], ['running', true, null], 'running: the bar has no end');
+    await page.waitForFunction(() => {
+      const best = document.querySelector('[data-testid=ap-table] tbody tr[data-kind] td button')?.textContent;
+      return best && document.querySelector('[data-testid=ap-preview-caption]').textContent.startsWith(best + ' cm · ');
+    });
+    await looks('running');
+    await t('ap-stop').click();
+    await becomes(() => status(), 'Stopped');
+    await becomes(() => dlg.getAttribute('data-state'), 'idle');
+    assert.ok(await rows.count() > 0, 'Stop keeps the rows');
+    const kept = await rows.allTextContents();
+    await shut(); await openDlg();
+    assert.deepEqual([await nolimit.isChecked(), await rows.allTextContents()], [true, kept], 'the tick and the rows are there on reopen');
+
+    // Esc mid-run: the dialog closes, what was found stays
+    await t('ap-run').click();
+    await inRound(1);
+    await shut();
+    await openDlg();
+    assert.ok(await rows.count() > 0, 'Esc mid-run keeps the rows');
+    await becomes(() => nolimit.isChecked(), true);
+
+    // a changed jumbo makes the rows stale
+    await shut();
+    await page.locator('[data-key=jumboW]').fill('50'); await page.locator('[data-key=jumboW]').blur();
+    await openDlg();
+    await becomes(() => t('ap-stale').textContent(), 'Part or jumbo changed since this plan: run again');
+    await nolimit.uncheck();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('30'); await t(`ap-${key}-max`).fill('30'); }
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
+    await becomes(() => status(), 'Done: all tried');
+    await shut();
+    await closeTabs(/./);
+
+    async function tickParts() {
+      const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+      await tick('Plan B').check(); await tick('Plan C').check();
+      await becomes(() => t('ap-part').textContent(), '3 parts ticked');
+    }
+  });
+
+  await step('TODO 402: Auto plan runs two workers, Stop keeps the rows and terminates both workers', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan workers');
+    for (const [id, name, w] of [['a', 'Plan A', 60], ['b', 'Plan B', 40]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, 40, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 20, jumboW: 10 });
+    made.placed = [{ partId: 'b', x: 65, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'plan-workers.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-workers.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    await t('ap-list').locator('.nrow', { hasText: 'Plan B' }).locator('input').check();
+    await t('ap-mode-sets').click();
+    await t('ap-maxSets').fill('1');
+    await t('ap-printL-min').fill('20'); await t('ap-printW-min').fill('10');
+    await t('ap-nolimit').check();
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      const cores = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency');
+      Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 4 });
+      window.apWorkers = { started: 0, stopped: 0 };
+      window.Worker = class extends WorkerClass {
+        constructor(url, options) {
+          super(url, options);
+          window.apWorkers.started++;
+        }
+        terminate() {
+          window.apWorkers.stopped++;
+          super.terminate();
+        }
+      };
+      window.restoreAutoPlanWorkers = () => {
+        window.Worker = WorkerClass;
+        if (cores) Object.defineProperty(navigator, 'hardwareConcurrency', cores);
+        else delete navigator.hardwareConcurrency;
+      };
+    });
+    try {
+      await t('ap-run').click();
+      await rows.first().waitFor();
+      assert.deepEqual(await page.evaluate(() => window.apWorkers), { started: 2, stopped: 0 });
+      await t('ap-stop').click();
+      await becomes(() => t('ap-status').textContent(), 'Stopped');
+      const found = await rows.allTextContents();
+      assert.ok(found.length > 0, 'Stop keeps the rows');
+      await page.waitForTimeout(300);
+      assert.deepEqual(await rows.allTextContents(), found);
+      assert.deepEqual(await page.evaluate(() => window.apWorkers), { started: 2, stopped: 2 });
+    } finally {
+      await page.evaluate(() => window.restoreAutoPlanWorkers());
+    }
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
@@ -12909,7 +13208,7 @@ try {
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
     const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
-    const run = async () => { await t('ap-run').click(); await shows('ap-status', 'Done'); };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
     const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
     const saved = async () => { const { text } = await downloaded(() => page.keyboard.press('Control+s')); return { text, lay: layoutFromRaw(readDxf(text)) }; };
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -12932,6 +13231,8 @@ try {
     await open();
     await tick('Plan B').check(); await tick('Plan C').check();
     for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    // no near rows (TODO 405): a timed search cut short on a slow runner lets one in as row 1, and a near row is never pinned first
+    await t('ap-tolerance').fill('0');
     await shows('ap-count', '4 print sizes');
     await run();
     await rows.nth(1).waitFor();
@@ -12994,7 +13295,7 @@ try {
     await shows('ap-part', '3 parts ticked');
     await shows('ap-count', 'This sheet, inside its own grippers (no jumbo set)');
     await t('ap-printL-max').fill('1');
-    await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2');
+    await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2'); await t('ap-tolerance').fill('0');
     await run();
     await becomes(() => rows.count(), 1);
     await becomes(async () => [await rows.nth(0).locator('button').textContent(), await rows.nth(0).locator('td').nth(1).textContent()], ['This sheet', '2 sets = 2 of each']);
@@ -13042,6 +13343,241 @@ try {
     await shows('ap-stale', 'Title block changed since this plan: run again');
     await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
     await shut();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 394: Auto plan Sets with a part counted twice: count box in Sets only, row text, placed counts, one Undo, counts back on reopen', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Whole sets'), ids = ['a', 'b', 'c', 'd', 'e'];
+    for (const [i, id] of ids.entries()) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 20 + i * 5, 20, 0));
+      made.parts[id] = makePart(id, `Set part ${i + 1}`, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 20, jumboW: 10 });
+    made.placed = ids.slice(1).map((partId, i) => ({ partId, x: 20 + i * 70, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    const openFile = async (name, text) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), row = t('ap-table').locator('tbody tr[data-kind]').first();
+    const box = (i) => dlg.getByRole('textbox', { name: `Count in a set for Set part ${i}`, exact: true });
+    const tick = (i) => dlg.getByRole('checkbox', { name: `Set part ${i}`, exact: true });
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const save = async () => {
+      const { text } = await downloaded(() => page.keyboard.press('Control+s'));
+      return { text, lay: layoutFromRaw(readDxf(text)) };
+    };
+    const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
+    await openFile('whole-sets.dxf', writeDxf(layoutRaw(made)));
+    const before = (await save()).lay;
+    await open();
+    for (const i of [2, 3, 4, 5]) await tick(i).check();
+    await becomes(() => box(3).isVisible(), false);
+    await t('ap-mode-sets').click();
+    await becomes(() => box(3).inputValue(), '1');
+    const minus = dlg.getByRole('button', { name: 'Decrease Count in a set for Set part 3' });
+    const plus = dlg.getByRole('button', { name: 'Increase Count in a set for Set part 3' });
+    await becomes(() => minus.isDisabled(), true);
+    await plus.click();
+    await becomes(() => tick(3).isChecked(), true);
+    await becomes(() => box(3).inputValue(), '2');
+    await box(3).fill('1.5');
+    await becomes(() => t('ap-run').isDisabled(), true);
+    await box(3).fill('2');
+    await t('ap-mode-fill').click();
+    await becomes(() => box(3).isVisible(), false);
+    await t('ap-mode-sets').click();
+    await becomes(() => box(3).inputValue(), '2');
+    await t('ap-maxSets').fill('2');
+    for (const [key, size] of [['printL', '20'], ['printW', '10']]) {
+      await t(`ap-${key}-min`).fill(size); await t(`ap-${key}-max`).fill(size);
+    }
+    await t('ap-gapX-min').fill('0'); await t('ap-gapY-min').fill('0'); await t('ap-grip-min').fill('0');
+    await run();
+    const placedCell = row.locator('td').nth(1);
+    await becomes(() => placedCell.textContent(), '2 sets (12 parts)');
+    await becomes(async () => /Set part 3 4/.test(await placedCell.getAttribute('title')), true);
+    await row.locator('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const applied = await save();
+    assert.deepEqual(ids.map((id) => applied.lay.placed.filter((p) => p.partId === id).length), [2, 2, 4, 2, 2]);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    const undone = (await save()).lay;
+    assert.deepEqual([undone.s.gridPart, undone.s.sheetW, undone.s.sheetH, undone.placed], [before.s.gridPart, before.s.sheetW, before.s.sheetH, before.placed]);
+
+    await open();
+    await becomes(() => box(3).inputValue(), '2');
+    await tick(3).uncheck();
+    await becomes(() => box(3).isVisible(), false);
+    await tick(3).check();
+    await becomes(() => box(3).inputValue(), '1');
+    await shut();
+    await closeTabs(/./);
+    await openFile('whole-sets-saved.dxf', applied.text);
+    await open();
+    await becomes(() => box(3).inputValue(), '2');
+    await becomes(() => placedCell.textContent(), '2 sets (12 parts)');
+
+    for (const i of [1, 2, 4, 5]) await tick(i).uncheck();
+    await t('ap-printL-min').fill('0'); await t('ap-printW-min').fill('0');
+    await t('ap-maxSets').fill('');
+    for (const key of ['upsAcross', 'upsAlong']) {
+      await t(`ap-${key}-min`).fill('3'); await t(`ap-${key}-max`).fill('3');
+    }
+    await run();
+    const ups = row.locator('td').nth(2);
+    await becomes(() => ups.textContent(), '3 × 3 (8) = 4 sets');
+    await shut();
+    await open();
+    await becomes(() => box(3).inputValue(), '2');
+    await becomes(() => t('ap-list').locator('input:checked').count(), 1);
+    await becomes(() => ups.textContent(), '3 × 3 (8) = 4 sets');
+    await shut();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 405: Auto plan Tolerance shows a near row, applies its clearances and undoes in one step', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Near row');
+    for (const [id, w] of [['a', 90.07], ['b', 80]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, 70, 0));
+      made.parts[id] = makePart(id, `Part ${id.toUpperCase()}`, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 41, jumboW: 10, gapX: 4, gapY: 5,
+      gripTop: 15, gripRight: 15, gripBottom: 15, gripLeft: 15 });
+    made.placed = [{ partId: 'b', x: 190, y: 20, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'near-row.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'near-row.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), tolerance = t('ap-tolerance'), mark = t('ap-near');
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const run = async () => {
+      await t('ap-run').click();
+      await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 20000 });
+    };
+    const save = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    const settings = (s) => [s.sheetW, s.gapX, s.gapY, s.gripTop, s.gripRight, s.gripBottom, s.gripLeft];
+    await open();
+    await tolerance.waitFor({ timeout: 5000 });
+    await becomes(() => tolerance.inputValue(), '0.1');
+    await dlg.getByRole('checkbox', { name: 'Part B', exact: true }).check();
+    await t('ap-mode-sets').click();
+    await t('ap-maxSets').fill('1');
+    await t('ap-printL-min').fill('20.5');
+    await t('ap-printW-min').fill('10');
+    await tolerance.fill('0.51');
+    await becomes(() => t('ap-run').isDisabled(), true);
+    await tolerance.fill('0');
+    await run();
+    await becomes(() => rows.count(), 1);
+    await becomes(() => mark.count(), 0);
+    await tolerance.fill('0.05');
+    await tolerance.press('ArrowUp');
+    await becomes(() => tolerance.inputValue(), '0.1');
+    await run();
+    await becomes(() => rows.count(), 2);
+    await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
+    await becomes(() => mark.textContent(), 'Near · gap 4.93 mm, gripper 14.90 mm');
+    await mark.hover();
+    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Wastage 41.9 %');
+
+    const theme = await page.locator('html').getAttribute('data-theme');
+    mkdirSync('shots-405', { recursive: true });
+    try {
+      for (const [value, amber] of [['light', 'rgb(194, 65, 12)'], ['dark', 'rgb(251, 146, 60)']]) {
+        await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, value);
+        await becomes(() => mark.evaluate((el) => getComputedStyle(el).color), amber);
+        const path = `shots-405/405-near-row-${value}.png`;
+        await dlg.screenshot({ path });
+        assert.ok(readFileSync(path).length > 1000, path);
+      }
+    } finally {
+      await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
+    }
+
+    await rows.filter({ has: mark }).getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const applied = await save();
+    assert.deepEqual(settings(applied.s), [205, 4.93, 4.93, 14.9, 14.9, 14.9, 14.9]);
+    assert.deepEqual(applied.placed.map((p) => p.partId), ['a', 'b']);
+    assert.equal(applied.autoPlan.tolerance, '0.1');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    const undone = await save();
+    assert.deepEqual(settings(undone.s), settings(made.s));
+    assert.deepEqual(undone.placed, made.placed);
+    await open();
+    await becomes(() => tolerance.inputValue(), '0.1');
+    await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
+    await becomes(() => rows.filter({ has: mark }).locator('.aponl').textContent(), '✓ on layout');
+    await page.keyboard.press('Escape');
+    await closeTabs(/./);
+  });
+
+  await step('TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Auto plan ranges');
+    for (const [id, w] of [['a', 89.9], ['b', 80]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, 70, 0));
+      made.parts[id] = makePart(id, `Range part ${id.toUpperCase()}`, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 20.5, jumboW: 10, gapX: 4, gapY: 5,
+      gripTop: 12.5, gripRight: 12.5, gripBottom: 12.5, gripLeft: 12.5 });
+    made.placed = [{ partId: 'b', x: 200, y: 20, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'auto-plan-ranges.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'auto-plan-ranges.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), status = t('ap-status'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    const notes = dlg.getByText('· one-part only', { exact: true });
+    const selected = rows.first().getByText('gap 5, gripper 15 mm', { exact: true });
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const run = async () => {
+      await t('ap-run').click();
+      await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 20000 });
+    };
+    const settings = async () => {
+      const { s } = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+      return [s.gapX, s.gapY, s.gripTop, s.gripRight, s.gripBottom, s.gripLeft];
+    };
+    await open();
+    await dlg.getByRole('checkbox', { name: 'Range part B', exact: true }).check();
+    await t('ap-mode-sets').click();
+    for (const [key, value] of [['maxSets', '1'], ['printL-min', '20.5'], ['printW-min', '10'], ['gapX-max', '10'], ['gapX-step', '6'],
+      ['grip-min', '12.5'], ['grip-max', '15'], ['grip-step', '2.5'], ['tolerance', '0']]) await t(`ap-${key}`).fill(value);
+    await run();
+    await becomes(() => selected.isVisible(), true, 'the winning row shows its chosen gap and gripper');
+    await becomes(() => notes.filter({ visible: true }).count(), 2);
+
+    const theme = await page.locator('html').getAttribute('data-theme');
+    mkdirSync('shots-404', { recursive: true });
+    try {
+      for (const value of ['light', 'dark']) {
+        await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, value);
+        const path = `shots-404/404-ranges-${value}.png`;
+        await dlg.screenshot({ path });
+        assert.ok(readFileSync(path).length > 1000, path);
+      }
+    } finally {
+      await page.evaluate((v) => { if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }, theme);
+    }
+    await rows.first().getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    assert.deepEqual(await settings(), [5, 5, 15, 15, 15, 15]);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await settings(), [4, 5, 12.5, 12.5, 12.5, 12.5]);
+
+    await open();
+    await becomes(() => selected.isVisible(), true, 'the saved row shows its clearance');
+    await t('ap-grip-step').fill('0.025');
+    await run();
+    assert.match(await status.innerText(), /Over 64 combinations\. Using Min, middle and Max\./);
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
 
@@ -13107,6 +13643,108 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 395: Auto plan previews the hovered or focused row, applies on click, and shows the Jumbo cut', async () => {
+    await closeTabs(/./);
+    const doc = newDoc(4);
+    addEntities(doc, roundRect(0, 0, 100, 60, 12));
+    await t('picker').setInputFiles({ name: 'ap-preview-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'ap-preview-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4);
+    for (const [k, value] of Object.entries({ jumboL: '123', jumboW: '42', gripTop: '5' })) {
+      await page.locator(`[data-key=${k}]`).fill(value); await page.locator(`[data-key=${k}]`).blur();
+    }
+    const open = t('autoplan'), dlg = t('ap-dialog'), canvas = t('ap-preview'), caption = t('ap-preview-caption');
+    const text = () => caption.textContent({ timeout: 1500 });
+    const rows = t('ap-table').locator('tbody tr[data-kind]'), cell = (row) => rows.nth(row).locator('td').nth(1);
+    const printSize = (row) => cell(row).locator('div').first().textContent();
+    const checkSize = (value) => becomes(async () => (await text()).split(' · ')[0], `${value} cm`, `preview for ${value}`);
+    const pixels = () => canvas.evaluate((el) => el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v));
+    await open.click();
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'run complete');
+    assert.equal(await canvas.count(), 1, 'Run has a preview canvas');
+    await becomes(pixels, true, 'sheet preview draws pixels');
+    const first = await printSize(0), second = await printSize(1);
+    assert.notEqual(first, second);
+    await checkSize(first);
+    await cell(1).hover(); await checkSize(second);
+    assert.equal(await t('ap-table').locator('.aponl').count(), 0, 'hover leaves the layout alone');
+    await caption.hover(); await checkSize(first);
+    await rows.nth(1).getByRole('button').focus(); await checkSize(second);
+    await t('ap-run').focus(); await checkSize(first);
+    await cell(1).click(); await dlg.waitFor({ state: 'detached' });
+    await open.click();
+    await becomes(() => rows.first().locator('.aponl').textContent(), '✓ on layout', 'row 2 was applied');
+    await becomes(() => printSize(0), second, 'row 2 moved to the top');
+    await caption.hover();
+    await checkSize(second);
+    const shot = async (path) => {
+      await dlg.screenshot({ path });
+      assert.ok(readFileSync(path).length > 1000, path);
+    };
+    mkdirSync('shots-395', { recursive: true });
+    await cell(1).hover(); await checkSize(first);
+    await shot('shots-395/395-preview.png');
+    const theme = await page.locator('html').getAttribute('data-theme');
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await t('ap-preview-jumbo').click();
+    await becomes(async () => (await text()).startsWith('Jumbo sheet 123 × 42 cm · '), true, 'Jumbo caption');
+    await becomes(pixels, true, 'Jumbo cut draws pixels');
+    await cell(1).hover();
+    await becomes(text, 'Jumbo sheet 123 × 42 cm · 23 sheets', 'both strips in the first ranked row');
+    await shot('shots-395/395-preview-dark.png');
+    await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
+    await page.keyboard.press('Escape');
+
+    const made = newLayout('Preview this sheet');
+    Object.assign(made.s, { sheetW: 85, sheetH: 45, gripTop: 3, gripLeft: 5 });
+    for (const [i, name] of ['First part', 'Second part', 'Spare part'].entries()) {
+      const raw = newDoc(4); addEntities(raw, roundRect(0, 0, 15 + i * 5, 12, 1));
+      const partId = String(i + 1);
+      made.parts[partId] = makePart(partId, name, raw, 1);
+      made.placed.push({ partId, x: 60, y: i * 14, rot: 0, mirrorX: false, mirrorY: false });
+    }
+    await t('picker').setInputFiles({ name: 'ap-preview-this-sheet.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'ap-preview-this-sheet.dxf');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    const spare = dlg.getByRole('checkbox', { name: 'Spare part' });
+    await spare.uncheck();
+    await becomes(text, 'Run to see a layout', 'no rows');
+    await becomes(pixels, false, 'blank before Run');
+    await t('ap-mode-sets').click();
+    await t('ap-maxSets').fill('2');
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done: all tried', 'This sheet run complete');
+    await checkSize('8.5 × 4.5');
+    await becomes(() => t('ap-preview-jumbo').isVisible(), false, 'no Jumbo pick for This sheet');
+    const key = dlg.locator('.ap-preview-legend span');
+    await becomes(() => key.allTextContents(), ['First part', 'Second part'], 'Sets legend');
+    assert.equal(new Set(await key.locator('i').evaluateAll((nodes) => nodes.map((node) => node.style.backgroundColor))).size, 2);
+    await becomes(pixels, true, 'Sets preview draws pixels');
+    await spare.check();
+    await becomes(text, 'Run to see a layout', 'row locked after the ticked parts change');
+    await becomes(pixels, false, 'locked preview is blank');
+    await page.keyboard.press('Escape');
+
+    const small = newLayout('Too many ups'), raw = newDoc(4);
+    addEntities(raw, roundRect(0, 0, 1, 1, 0));
+    small.parts.tiny = makePart('tiny', 'Tiny part', raw, 1);
+    Object.assign(small.s, { gridPart: 'tiny', sheetW: 85, sheetH: 45, fit: false, rows: 1, cols: 1, jumboL: 60, jumboW: 10, gapX: 0, gapY: 0 });
+    await t('picker').setInputFiles({ name: 'ap-preview-many-ups.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(small))) });
+    await waitTab(page, 'ap-preview-many-ups.dxf');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    await t('ap-upsAcross-max').fill('501'); await t('ap-upsAcross-min').fill('501'); await t('ap-upsAlong-max').fill('1');
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'oversize grid run complete');
+    await becomes(text, 'Too many ups to draw', 'grid past the layout limit');
+    await becomes(pixels, false, 'oversize grid is blank');
+    await page.keyboard.press('Escape');
+    console.log('395: Sheet pixels, hover and focus, applied row, whole Jumbo cut, This sheet Sets legend, empty, locked and oversized previews, screenshots');
+  });
+
   await step('TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
@@ -13135,7 +13773,7 @@ try {
 
     await openDlg();
     await t('ap-run').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
     const ranked = await rowTexts();
     assert.ok(ranked.length > 3);
     assert.equal(await t('ap-table').locator('.aponl').count(), 0);
@@ -13186,7 +13824,7 @@ try {
     await apply(3);                                                           // a stale row still applies
     await openDlg();
     await t('ap-run').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent === 'Done', null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
     assert.deepEqual([await stale.isVisible(), await t('ap-table').locator('.aponl').count()], [false, 0], 'a new run: not stale, no row applied yet');
     await shut();
 
@@ -13879,8 +14517,10 @@ try {
     await page.waitForSelector('[data-testid=ctx-menu]');
     assert.deepEqual((await ctxItems()).slice(0, 5), ['DuplicateCtrl+D', 'Mirror XMX', 'Lock', 'Unlock', 'Measure from here']);      // TODO 388b: the layout items are the top group of the shared Edit menu (Group, Ungroup and Delete sit in it below)
     const enabled = await page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => !b.disabled));
-    assert.deepEqual(enabled.slice(0, 5), [true, true, false, true, true], 'Lock is greyed on one locked part; Measure stays available');
-    assert.deepEqual([enabled[15], enabled[16]], [false, false], 'Group / Ungroup are greyed on one locked part');
+    assert.deepEqual(enabled.slice(0, 5), [true, false, false, true, true], 'Lock is greyed on one locked part; Measure stays available');       // TODO 392a: Mirror X greyed too ("Unlock the selection first")
+    await page.locator('[data-testid=ctx-menu]').getByRole('menuitem', { name: 'Group', exact: true }).click();       // TODO 392a: Group / Ungroup sit in the Group submenu
+    assert.deepEqual(await page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => !b.disabled)), [false, false], 'Group / Ungroup are greyed on one locked part');
+    await page.keyboard.press('Escape');
     await shotBoth('locked', async () => { if (!(await t('ctx-menu').count())) await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]'); }, async () => { await page.keyboard.press('Escape'); });
     await rightClickMm(p0[0] + 50, p0[1] + 30); await page.waitForSelector('[data-testid=ctx-menu]');
     await page.locator('[data-testid=ctx-menu] .mi', { hasText: 'Unlock' }).click();
@@ -14809,7 +15449,7 @@ try {
     const pickEdge = async () => {
       await page.keyboard.press('Escape');
       const a = await at(75, 75), b = await at(225, 92);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up();
+      await boxSelect('window', [a, b]);                                           // TODO 391a: a click-click window (a drag is a lasso)
       await waitSel('1 selected');
       if (!(await t('props-panel').isVisible())) await page.keyboard.press('Control+1');
       await frames();
@@ -16064,7 +16704,7 @@ try {
     await page.locator('[data-tool=select]').click();
     s = await state();
     const key = (p) => p.cid || p.ct, at0 = new Map(s.lay.placed.map((p) => [key(p) + (p.ct ? 'c' : 's'), [p.x, p.y]]));
-    await click(800, 100); await click(150, 330);                    // one part's click picks its whole group
+    await page.keyboard.press('Escape'); await click(150, 330);       // one part's click picks its whole group (TODO 391a: Esc clears; an empty click opens a rectangle)
     assert.equal(await t('pp-name').textContent(), 'Group of 2');
     await dragMm([150, 330], [250, 380]);
     s = await state();
@@ -16573,7 +17213,7 @@ try {
       await page.keyboard.down('Control'); await page.keyboard.down('Shift');
       await page.mouse.move(start.x, start.y); await page.mouse.down();
       await page.mouse.move(end.x, end.y, { steps: 5 });
-      assert.equal(await t('rubber').isVisible(), false, 'copy drag does not start box selection');
+      assert.equal(await t('selection-area').isVisible(), false, 'copy drag does not start a lasso');
       await page.mouse.up(); await page.keyboard.up('Shift'); await page.keyboard.up('Control');
       await waitSel('2 selected');
       const copied = await savedDoc();
@@ -16597,7 +17237,7 @@ try {
     const start = await at(30, 20), end = await at(45, 30);
     await page.keyboard.down('Shift');
     await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 5 });
-    assert.equal(await t('rubber').isVisible(), false, 'Shift-drag of selected objects moves straight');
+    assert.equal(await t('selection-area').isVisible(), false, 'Shift-drag of selected objects moves straight');
     await page.mouse.up(); await page.keyboard.up('Shift');
     await waitSel('2 selected');
     const straight = await savedDoc();
@@ -16609,9 +17249,9 @@ try {
     assert.deepEqual((await savedDoc()).entities, before.entities);
     const empty = await at(10, 10), corner = await at(70, 50);
     await page.keyboard.down('Shift');
-    await page.mouse.move(empty.x, empty.y); await page.mouse.down(); await page.mouse.move(corner.x, corner.y, { steps: 5 });
-    assert.equal(await t('rubber').isVisible(), true, 'Shift-drag from empty space keeps box selection');
-    await page.mouse.up(); await page.keyboard.up('Shift');
+    await page.mouse.click(empty.x, empty.y); await page.mouse.move(corner.x, corner.y, { steps: 5 });
+    assert.equal(await t('selection-area').isVisible(), true, 'Shift-click from empty space opens a rectangle');
+    await page.mouse.click(corner.x, corner.y); await page.keyboard.up('Shift');
     assert.deepEqual((await savedDoc()).entities, before.entities);
     await closeTabs(/straight-copy/);
     if (snapOn) await t('tog-snap').click();
@@ -16635,9 +17275,7 @@ try {
     await page.getByRole('tab', { name: 'Properties', exact: true }).click();
     if (await t('tog-snap').getAttribute('aria-pressed') === 'true') await t('tog-snap').click();
     const before = await savedDoc();
-    const boxA = await at(18, 18), boxB = await at(42, 52);
-    await page.mouse.move(boxA.x, boxA.y); await page.mouse.down();
-    await page.mouse.move(boxB.x, boxB.y, { steps: 5 }); await page.mouse.up();
+    await boxSelect('window', [await at(18, 18), await at(42, 52)]);
     await waitSel('2 selected'); // the chevron's two strokes are one joined polyline since 272a
     const start = await at(22.5, 27.5), end = await at(32.5, 32.5);
     await page.mouse.move(start.x, start.y); await page.mouse.down();
@@ -17963,7 +18601,7 @@ try {
       addEntities(rawk, dxfCircle(60.1234, 40.4321, 15), dxfLine(150.9876, 20.8765, 190, 20.8765), ...tiny);
       await openGrips(writeDxf(rawk), 'own-340-circle.dxf');
       const w0 = await at(1, 24), w1 = await at(280, 200);       // a window round the circle and the tiny lines, not the target line below it
-      await page.mouse.move(w0.x, w0.y); await page.mouse.down(); await page.mouse.move(w1.x, w1.y, { steps: 6 }); await page.mouse.up();
+      await boxSelect('window', [w0, w1]);                                         // TODO 391a: a click-click window (a drag is a lasso)
       await waitSel('202 selected');
       await frames(); assert.equal(await gripCount(), 0, 'Drawings: grips are off with 202 selected');
       const pc = await at(60.1234, 40.4321), tc = await at(150.9876, 20.8765);
@@ -18149,7 +18787,7 @@ try {
     await click(45, 30); await click(45, 30); await frames(); await turn(40, false, true);
     assert.equal(await arrows.count(), 0); await gripWhen(3); sameGeometry(await savedDoc(), before);
     assert.deepEqual(await histLabels(), history, 'Esc during a turn adds no undo step');
-    await click(45, 30); await frames(); await click(80, 55); await frames();
+    await click(45, 30); await frames(); await boxSelect('window', [await at(80, 55), await at(85, 60)]); await frames();       // TODO 391a: an empty click-click rectangle clears
     assert.equal(await arrows.count(), 0); await gripWhen(0);
     await click(45, 30); await gripWhen(3);
     const gripStart = await gripBox('0:b'), gripEnd = await at(130, 45);
@@ -18626,7 +19264,7 @@ try {
     await typeCmd('dli'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd('175,640');
     await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
     const w0 = await at(30, 570), w1 = await at(330, 680);       // a window round the line and its dimension (not the plate)
-    await page.mouse.move(w0.x, w0.y); await page.mouse.down(); await page.mouse.move(w1.x, w1.y, { steps: 5 }); await page.mouse.up(); await frames();
+    await boxSelect('window', [w0, w1]); await frames();                                        // TODO 391a: a click-click window (a drag is a lasso)
     assert.match(await prompt(), /^2 parts selected/);
     const dimA = async () => { const raw = readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text), [nm, b] = Object.entries(raw.blocks).find(([k]) => /^PD_DIM/.test(k)); return readDim(nm, b).params.a; };
     await hotGrip(await gid('b')); await press(' ');
@@ -20601,13 +21239,13 @@ try {
     addEntities(doc, Array.from({ length: 205 }, (_, i) => dxfLine(10 + (i % 41) * 4, 20 + Math.floor(i / 41) * 20, 12 + (i % 41) * 4, 26 + Math.floor(i / 41) * 20)));
     await openGrips(writeDxf(doc), 'many.dxf');
     const a = await at(0, 0), b = await at(200, 130);
-    await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();    // a box round everything
+    await boxSelect('window', [a, b]);                                     // a box round everything (TODO 391a: click-click, a drag is a lasso)
     await page.waitForFunction(() => document.querySelector('[data-testid=sel-count]').textContent.trim() === '205 selected');
     assert.equal(await gripCount(), 0, '205 selected: no grips');
     assert.equal(await t('grip-hint').isVisible(), false);
     await page.keyboard.press('Escape');
     const c = await at(0, 0), d = await at(100, 130);                     // fewer than 200 shapes, but more than 200 grips
-    await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.move(d.x, d.y, { steps: 4 }); await page.mouse.up();
+    await boxSelect('window', [c, d]);
     const n = Number((await t('sel-count').textContent()).replace(/\D+/g, ''));
     assert.ok(n <= GR.MAX_SELECTED && 3 * n > GR.MAX_SELECTED, 'a part of them: ' + n);
     await gripWhen(3 * n);
@@ -22466,7 +23104,7 @@ try {
     await click(150, 450); await click(250, 560);
     await page.waitForTimeout(200); await frames();
     await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await page.waitForTimeout(200); await frames();
-    await click(800, 600);                                               // nothing selected: every part
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await frames();       // nothing selected: every part (391a: a click on empty starts a rectangle; Esc clears the balloon, then the parts)
     const balloonAt = async () => { const b = await page.locator('[data-testid=balloon] .bal-c').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2, 0, 0]; };       // the centre: an Auto diameter follows the sheet size
     const autoFit = async () => { await layoutTab(); await page.getByRole('button', { name: 'Auto fit', exact: true }).click(); await frames(); };
     const W = Math.ceil(400 + dw - 100 + 25), H = Math.ceil(Math.max(480, 300 + dh) - 300 + 25);
@@ -22757,6 +23395,46 @@ try {
     assert.match(await prompt(), /Difference 1: 0\.[56]\d mm/);
   });
 
+  await step('TODO 391b: Compare selects on the visible source and drags the snapshot from its box', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    page = await context.newPage();
+    try {
+      await page.goto(URL_);
+      const raw = newDoc(4);
+      addEntities(raw, dxfLine(30, 50, 50, 50), dxfLine(90, 75, 210, 75));
+      await t('picker').setInputFiles({ name: 'compare-391b.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
+      await waitTab(page, 'compare-391b.dxf');
+      await typeCmd('compare');
+      await t('cmp-lineup-manual').click();
+      await page.keyboard.press('ArrowRight');
+      const offset = await cmpOffX(), preview = t('selection-area');
+      const move = async (x, y) => { const p = await at(x, y); await page.mouse.move(p.x, p.y); };
+      const stroke = async () => {
+        await move(26 + offset, 46); await page.mouse.down();
+        await move(26 + offset, 62); await move(62 + offset, 62); await move(60 + offset, 46);
+      };
+      await stroke();
+      assert.equal(await preview.isVisible(), true, 'outside the snapshot box the drag opens a lasso');
+      await page.mouse.up(); await waitSel('1 selected');
+      assert.equal(await cmpOffX(), offset, 'the selection keeps the offset');
+      await page.keyboard.press('Escape');
+      await boxSelect('window', [await at(26 + offset, 46), await at(60 + offset, 62)]); await waitSel('1 selected');
+      await move(70 + offset, 60); await page.mouse.down(); await move(85 + offset, 60);
+      assert.equal(await preview.isVisible(), false, 'inside the box the drag moves the snapshot');
+      await page.mouse.up(); assert.ok(await cmpOffX() > offset);
+      await t('cmp-eye').click();
+      await stroke(); assert.equal(await preview.isVisible(), false, 'a hidden source cannot start a lasso');
+      await page.mouse.up();
+      await t('cmp-eye').click();
+      await page.locator('.dtab .tname', { hasText: 'compare-391b.dxf' }).click();
+      await page.keyboard.press('Delete'); assert.equal((await savedDoc()).entities.length, 1);
+      await page.keyboard.press('Control+z'); assert.equal((await savedDoc()).entities.length, 2);
+    } finally {
+      page = previousPage;
+      await context.close();
+    }
+  });
+
   await step('Compare: distinct colours, Line up Centres and Manual (arrow keys nudge by the step, a drag moves drawing 2), Add file… picks another drawing', async () => {
     assert.deepEqual(await t('cmp-item').evaluateAll((rs) => rs.map((r) => r.dataset.colour)), ['red', 'blue']);
     assert.match(await t('cmd-hist').textContent(), /plate-b\.dxf \(red\)/);
@@ -22776,8 +23454,8 @@ try {
     // idle: no repeating work (no animation frames) while a Compare result is on show
     const frames = await page.evaluate(() => new Promise((res) => { let n = 0; const raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => { n++; return raf(f); }; setTimeout(() => { window.requestAnimationFrame = raf; res(n); }, 1000); }));
     assert.equal(frames, 0, 'Compare is idle until something changes');
-    const b = await t('canvas').boundingBox();
-    await page.mouse.move(b.x + 400, b.y + 300); await page.mouse.down(); await page.mouse.move(b.x + 450, b.y + 300, { steps: 4 }); await page.mouse.up();
+    const start = await at(151, 90);
+    await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(start.x + 50, start.y, { steps: 4 }); await page.mouse.up();
     await page.waitForFunction(() => !/X 1\.00,/.test(document.querySelector('[data-testid=cmp-hint]').textContent));
     assert.ok((await cmpOffX()) > 1, 'dragged right');
     assert.equal(await t('cmp-stale').isVisible(), true, 'a drag marks the result out of date');
@@ -22814,7 +23492,7 @@ try {
     await t('canvas').getByRole('button', { name: 'Fit', exact: true }).click();     // both corners in view
     const drag = async (shot) => {                                      // drawing 2's bottom-left corner (0, 0) to drawing 1's bottom-right one (300, 0), 4 px short and 3 px high
       const a = await at(0, 0), z = await at(300, 0);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(z.x - 4, z.y - 3, { steps: 6 });
+      await page.mouse.move(a.x + 2, a.y - 2); await page.mouse.down(); await page.mouse.move(z.x - 2, z.y - 5, { steps: 6 });
       if (shot) await page.screenshot({ path: `${shotDir}/s16-compare-snap-light.png` });
       await page.mouse.up();
     };
@@ -22834,7 +23512,7 @@ try {
       await t('cmp-lineup-bl').click(); await t('cmp-lineup-manual').click();
       await t('canvas').getByRole('button', { name: 'Fit', exact: true }).click();
       const a = await at(0, 0), z = await at(x, y);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(z.x - 4, z.y - 3, { steps: 6 }); await page.mouse.up();
+      await page.mouse.move(a.x + 2, a.y - 2); await page.mouse.down(); await page.mouse.move(z.x - 2, z.y - 5, { steps: 6 }); await page.mouse.up();
       return page.evaluate(() => /X (-?[\d.]+), Y (-?[\d.]+)/.exec(document.querySelector('[data-testid=cmp-hint]').textContent).slice(1).map(Number));
     };
     assert.deepEqual(await drop(300, 0), [300, 0], 'the corner snaps');
@@ -26315,7 +26993,7 @@ try {
     await page.keyboard.press('Escape'); await typeCmd('co'); assert.match(await prompt(), /Select objects/);
     await page.keyboard.press('Enter'); assert.match(await histLine(), /pick at least one/);
     await click(40, 40); await page.keyboard.press('Enter');
-    await click(20, 30); await click(60, 50); await page.keyboard.press('Enter');
+    await boxSelect('window', [await at(20, 30), await at(60, 50)]); await page.keyboard.press('Enter');
     let doc = await savedDoc();
     assert.deepEqual(xy(doc.entities.at(-1)), [60, 50], 'base and target snap to endpoints');
     await blur(); await page.keyboard.press('Control+z');
@@ -28190,7 +28868,7 @@ try {
     await waitSel('1 selected');
     assert.deepEqual(await page.locator('.or.obj.sel .onm').allTextContents(), ["Text 'REV A'"]);
     assert.equal(await oLayer('Engrave').getAttribute('aria-expanded'), 'true');
-    await click(70, 60); await waitSel('0 selected');
+    await click(70, 60); await click(80, 65); await waitSel('0 selected');
     assert.equal(await page.locator('.or.obj.sel').count(), 0);
   });
 
@@ -28201,6 +28879,7 @@ try {
     await frames();
     await click(190, 100); await frames();
     assert.equal(await selCount(), '0 selected', 'a hidden object cannot be picked on the sheet');
+    await page.keyboard.press('Escape');
     await t('obj-filter-hidden').click();
     assert.deepEqual(await oRows(), ['Circle Ø40'], 'the Hidden filter lists only what is hidden');
     assert.equal(await t('obj-filter-hidden').getAttribute('aria-pressed'), 'true');
@@ -28227,7 +28906,7 @@ try {
   });
 
   await step('Objects tab: Lock is per layer: its objects cannot be picked on the sheet or from the tree, until unlocked', async () => {
-    await click(70, 60); await waitSel('0 selected');
+    await click(70, 60); await click(80, 65); await waitSel('0 selected');
     await oLayer('Cut').locator('[data-act=lock]').click();
     assert.equal(await page.locator('.or.obj .chp.w').count(), 3, 'a "locked" chip on each object of the layer');
     assert.match(await t('obj-filter-locked').textContent(), /Locked 3/);
@@ -28241,7 +28920,7 @@ try {
     await t('obj-filter-all').click();
     await oLayer('Cut').locator('[data-act=lock]').click();
     await oRow('Line 100.0').click(); await waitSel('1 selected');
-    await click(70, 60); await waitSel('0 selected');
+    await click(70, 60); await click(80, 65); await waitSel('0 selected');
   });
 
   await step('Objects tab: the search box filters the rows by label; clearing it brings the tree back', async () => {
@@ -30314,6 +30993,7 @@ try {
     await row('TITLE').locator('td').nth(2).filter({ hasText: /^Bracket$/ }).waitFor();       // the typed value came back from the file
     await row('TITLE').getByTestId('attribute-reset').click(); await dialog.getByRole('button', { name: 'OK', exact: true }).click();
     assert.equal((await saved()).texts.TITLE, '', 'Reset on the reopened block');
+    await page.locator('[data-ribbon-tab=Home]').click();       // 392a keeps the draw order: the reopened tab starts on the line, so the double-click newly selects the block and opens the Part tab
     await titleBtn.click(); await frames();
     await t('placed-name').filter({ hasText: /^Title block$/ }).waitFor({ state: 'attached' });       // a reopened sheet that has one selects it
     // light and dark at 1024 px (a plain block's dialog, no Reset, is checked by TODO 155i3's row texts)
@@ -32384,7 +33064,7 @@ try {
     // a loose line plus the leader (it would stay put in a mode): refused the same way, nothing moves
     await page.keyboard.press('Escape'); await typeCmd('line'); await typeCmd('50,260'); await typeCmd('300,260'); await typeCmd(''); await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
     const w0 = await at(20, 140), w1 = await at(330, 280);
-    await page.mouse.move(w0.x, w0.y); await page.mouse.down(); await page.mouse.move(w1.x, w1.y, { steps: 5 }); await page.mouse.up(); await frames();
+    await boxSelect('window', [w0, w1]);     // TODO 391a: a click-click window (a drag is a lasso)
     await said(/^2 parts selected/);
     await hotGrip(await gripId('b')); await press(' ');
     await said(/^Specify stretch point or/);
@@ -32750,7 +33430,7 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=grip-hot]').length === 1);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=grip-hot]').length === 0);
-    await click(700, 200); await frames();
+    await click(700, 200); await frames(); await page.keyboard.press('Escape');       // 391a: that click opened a rectangle; Esc cancels it
     assert.equal(await labels(), l0, 'the click after Esc did not move the grip');
     for (const y of [600, 550]) {
       await pick(175, y, 3);
@@ -33191,8 +33871,7 @@ try {
     };
     const key = async (k) => { await page.locator('[data-testid=cmd-input]').evaluate((e) => e.blur()); await page.keyboard.press(k); };
     const box = async (x0, y0, x1, y1) => {
-      const a = await at(x0, y0), b = await at(x1, y1);
-      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
+      await boxSelect('window', [await at(x0, y0), await at(x1, y1)]);
     };
     const red = async (x, y) => {
       await page.mouse.move(2, 2); await page.waitForTimeout(100);
@@ -35928,7 +36607,11 @@ try {
       await p.route('**/app.js', (route) => route.fulfill({ contentType: 'text/javascript', body: readFileSync('web/app.js', 'utf8') + '\nwindow.t317Paint = () => paintOverlay();' }));
       const frame = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const paints = async () => Number(await drawing.getAttribute('data-paints'));
-      const gripAt = () => p.getByTestId('grip').first().evaluate((g) => { const b = g.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      // Compare can replace the grip SVG between Playwright locating a grip and measuring it.
+      const gripAt = async () => (await p.waitForFunction(() => {
+        const b = document.querySelector('[data-testid=grip]')?.getBoundingClientRect();
+        return b?.width > 0 && b.height > 0 && { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      })).jsonValue();
       await p.goto(URL_ + '?autosave=86400000'); await p.getByTestId('count').waitFor({ state: 'attached' });
       const buffer = Buffer.from(writeDxf(bigDoc(20000)));
       for (const name of ['t317-a.dxf', 't317-b.dxf']) {
@@ -35967,21 +36650,21 @@ try {
                 return over2;
               });
               assert.ok(diff <= 8, `${label}: the mid-drag picture equals a full paint (max channel difference 2, ${diff} pixels over; the dragged item leaves its run, which moves later run ends by one item: a few overlap pixels, TODO 359d)`);
-              await p.mouse.up(); await frame();
             } else {
               const path = `${shotDir}/t317-${kind}-${theme}.png`;
               await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000, 'required screenshot exists');
-              const during = await paints();
-              await p.mouse.up();
-              if (kind === 'drawing') {       // TODO 359d: the release repaints only the box of the moved entities on the kept base
-                await p.waitForFunction(() => document.querySelector('[data-testid=drawing]').dataset.dirty === '1');
-                assert.equal(await paints() - during, 0, `${label}: the release gives no full paint, only the changed box`);
-              } else {
-                const released = await (await p.waitForFunction((n) => { const v = +document.querySelector('[data-testid=drawing]').dataset.paints; return v > n && v; }, during)).jsonValue();       // waits for the release paint: a read after two frames was red 1 in 4 (359b review)
-                assert.equal(released - during, 1, `${label}: the release gives one full paint`);
-              }
-              assert.notDeepEqual(await gripAt(), at, `${label}: the grip drag moved the grip`);
             }
+            const during = await paints();
+            await p.mouse.up();
+            if (kind === 'compare') {
+              const released = await (await p.waitForFunction((n) => { const v = +document.querySelector('[data-testid=drawing]').dataset.paints; return v > n && v; }, during)).jsonValue();
+              assert.equal(released - during, 1, `${label}: the release gives one full paint`);
+            } else if (again) await frame();
+            else {       // TODO 359d: the release repaints only the box of the moved entities on the kept base
+              await p.waitForFunction(() => document.querySelector('[data-testid=drawing]').dataset.dirty === '1');
+              assert.equal(await paints() - during, 0, `${label}: the release gives no full paint, only the changed box`);
+            }
+            if (kind === 'compare' || !again) assert.notDeepEqual(await gripAt(), at, `${label}: the grip drag moved the grip`);
           }
           console.log(`T317 / T320: ${label}, grip moves 0 full paints, release 1, mid-drag picture equals a full paint`);
         }
@@ -36108,8 +36791,8 @@ try {
       await pixels('select click');
       await p.mouse.click(cx, cy); await frame();             // the full pass above kept a new base: Escape and a second click are over it again
       const again = await paints();
-      await p.mouse.click(b.x + 60, b.y + 90); await frame();
-      assert.doesNotMatch(await selected(), /[1-9]\d* selected/, 'a click on empty paper clears the selection');
+      await p.mouse.click(b.x + 60, b.y + 90); await p.mouse.click(b.x + 72, b.y + 102); await frame();
+      assert.doesNotMatch(await selected(), /[1-9]\d* selected/, 'a rectangle on empty paper clears the selection');
       assert.equal(await paints(), again, 'clearing the selection does no full paint');
       await p.mouse.click(cx + 20, cy + 14); await frame();
       assert.equal(await paints(), again, 'a second click does no full paint');
@@ -36121,7 +36804,7 @@ try {
       await p.screenshot({ path: `${shotDir}/t327-1024.png` });
       for (const f of ['light', 'dark', '1024']) assert.ok(readFileSync(`${shotDir}/t327-${f}.png`).length > 1000, 'required screenshot exists');
       assert.deepEqual(errors, []);
-      console.log('T327: Compare start 1 full paint; select click, a click on empty paper and a second click 0 full paints on the kept picture; pixels equal a full paint');
+      console.log('T327: Compare start 1 full paint; select click, an empty rectangle and another click 0 full paints on the kept picture; pixels equal a full paint');
     } finally { await ctx.close(); }
   });
 
@@ -36436,7 +37119,7 @@ try {
     await t('ctx-menu').waitFor();
   };
   const menuRows = () => page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => [b.childNodes[0].textContent, b.disabled]));
-  const SNAP_ROWS = SNAP_MENU.filter((kind) => kind !== '-').map((kind) => [(kind === 'extreme' ? ' ' : '✓') + ' Snap: ' + SNAP_NAME[kind], false]);       // TODO 388c: AutoCAD's order
+  const SNAP_ROWS = [...SNAP_MENU.filter((kind) => kind !== '-').map((kind) => 'Snap: ' + SNAP_NAME[kind]), 'Snap: None', 'Snap settings...'].map((name) => [name, false]);       // TODO 388c: AutoCAD's order; 390: no ticks, None and Snap settings... at the end
 
   await step('TODO 72: Shift+right-click while a tool is on opens Enter / Cancel / Close / Undo last point and the snap types; plain right-click still finishes', async () => {
     await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
@@ -36498,19 +37181,20 @@ try {
     assert.deepEqual(await histLabels(), history, 'Cancel with one point adds no Undo step');
   });
 
-  await step('TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row ticks the type and the Snap types list follows', async () => {
+  await step('TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row is a one-shot override and the ticked type stays', async () => {
     await openGrips();
     await click(70, 30); await waitSel('1 selected');
     await typeCmd('mv'); assert.match(await prompt(), /Specify base point/);
     await shiftRight(110, 60);
     assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS]);
-    await page.getByRole('menuitem', { name: '✓ Snap: end', exact: true }).click();
-    assert.equal(await t('snap-type-end').isChecked(), false, 'the row unticked end');
+    await page.getByRole('menuitem', { name: 'Snap: end', exact: true }).click();
+    assert.match(await hintWait(/Next point snaps to: end/), /Next point snaps to: end/, 'the status line names the override');
+    assert.equal(await t('snap-type-end').isChecked(), true, 'a snap row is a one-shot override: the ticked type stays');
     assert.equal(await t('tool-chip').textContent(), 'Tool: Move', 'a snap row keeps the tool on');
     await shiftRight(110, 60);
-    assert.equal((await menuRows())[1][0], '  Snap: end', 'the menu shows end unticked now');
-    await page.getByRole('menuitem', { name: 'Snap: end', exact: true }).click();
-    assert.equal(await t('snap-type-end').isChecked(), true);
+    assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS], 'the rows show no ticks');
+    await page.getByRole('menuitem', { name: 'Snap: None', exact: true }).click();
+    assert.match(await hintWait(/Next point: no snap(?!.*snaps to)/), /Next point: no snap/, 'a second override replaces the first');
     await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     for (const tool of ['measure', 'dimension']) {
@@ -36522,6 +37206,104 @@ try {
       assert.equal(await t('tool-chip').textContent(), 'Tool: ' + (tool === 'measure' ? 'Measure' : 'Dimension'), 'Esc only closed the menu');
     }
     await page.locator('[data-tool=select]').click();
+  });
+
+  await step('TODO 390: a Shift+right-click snap row is a one-shot override for the next point: that kind only, no point where it finds none, ended by the point, Esc or Enter; None; Snap settings...; the ticked types stay', async () => {
+    await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
+    const hint = () => t('cmd-hist').textContent();
+    const pickSnap = async (name) => { await page.locator('[data-tool=line]').click(); await shiftRight(110, 60); await page.getByRole('menuitem', { name, exact: true }).click(); };
+    const ends = async () => { const e = (await savedDoc()).entities.at(-1); return [10, 20, 11, 21].map((c) => Number(fieldOf(e, c))); };
+    const near = (got, want, what) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1, `${what}: ${got} ≈ ${want}`));
+    await page.locator('[data-tool=line]').click();
+    await pickSnap('Snap: middle');
+    assert.match(await hintWait(/Next point snaps to: middle/), /Next point snaps to: middle/, 'the status line names the override');
+    await click(119.6, 30.3);                                       // at the line's end, but only a middle is allowed
+    assert.match(await hintWait(/No middle snap here/), /No middle snap here/, 'no middle there: no point is taken and the hint says so');
+    assert.equal(await t('draw-preview').count(), 0, 'no first point was taken');
+    for (const [x, y] of [[95, 45], [96, 45.5]]) { const m = await at(x, y); await page.mouse.move(m.x, m.y); }       // a small move with no middle near keeps the message
+    assert.match(await hint(), /No middle snap here/, 'a move with no middle near keeps the message');
+    const pct = () => page.locator('.zoombox .pct').textContent();       // a .zoombox click works while the override finds no snap
+    const before = await pct();
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await page.waitForFunction((b) => document.querySelector('.zoombox .pct').textContent !== b, before, { timeout: 8000 });
+    assert.notEqual(await pct(), before, 'the Zoom in button zoomed');
+    assert.match(await hint(), /No middle snap here/, 'the zoom button left the override and its message');
+    assert.equal(await t('draw-preview').count(), 0, 'the zoom button click took no point');
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await click(72, 31);                                            // near the line's middle (70, 30)
+    assert.doesNotMatch(await hint(), /Next point|No middle/, 'the point ends the override');
+    await click(119.6, 30.3);                                       // the running snaps work again: the end (120, 30)
+    await page.keyboard.press('Escape');
+    near(await ends(), [70, 30, 120, 30], 'middle, then the end');
+    const ticked = (kind) => t('snap-type-' + kind).isChecked();
+    assert.deepEqual([await ticked('end'), await ticked('mid')], [true, true], 'the end and middle ticks were never touched');
+    // None: the next point takes no snap even beside an end; Esc ends an override waiting
+    await pickSnap('Snap: None');
+    assert.match(await hint(), /Next point: no snap/);
+    await click(118, 31); await click(140.3, 30.3); await page.keyboard.press('Escape');
+    const free = await ends();
+    assert.ok(Math.abs(free[0] - 118) < 1 && Math.abs(free[1] - 31) < 1, 'None: the first point is where it was clicked: ' + free);
+    near([free[2], free[3]], [140, 30], 'the running end snap is back for the next point');
+    await pickSnap('Snap: end'); await page.keyboard.press('Escape');
+    assert.doesNotMatch(await hint(), /Next point/, 'Esc ends the override');
+    await pickSnap('Snap: end'); await page.keyboard.press('Enter');
+    assert.doesNotMatch(await hint(), /Next point/, 'Enter ends the override');
+    // an override works with the SNAP button off
+    await t('tog-snap').click();
+    await pickSnap('Snap: end'); await click(119.6, 30.3); await click(60, 100); await page.keyboard.press('Escape');
+    near((await ends()).slice(0, 2), [120, 30], 'Snap off: the override still snaps once');
+    await t('tog-snap').click();
+    // Snap settings... opens the existing Snap types list
+    await page.locator('[data-tool=line]').click();
+    await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Snap settings...', exact: true }).click();
+    const open = () => t('snap-types').evaluate((el) => el.matches(':popover-open'));
+    assert.equal(await open(), true, 'Snap settings... opens the Snap types list');
+    await shotBoth('snap390', async () => { if (!await open()) await t('snap-types-open').click(); }, async () => { await page.keyboard.press('Escape'); });
+    await page.locator('[data-tool=select]').click();
+  });
+
+  await step('TODO 390 on a layout and a Compare tab: the override takes only its own kind there too', async () => {
+    const hint = (pg = page) => pg.getByTestId('cmd-hist').textContent();
+    await freshLayoutWithPlate();
+    await typeCmd('line'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd(''); await page.keyboard.press('Escape');
+    await page.locator('[data-tool=line]').click();
+    await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Snap: middle', exact: true }).click();
+    await click(299.6, 600.3);
+    assert.match(await hint(), /No middle snap here/, 'a layout: no middle at the end, nothing taken');
+    await click(175.3, 600.3);
+    assert.doesNotMatch(await hint(), /Next point|No middle/, 'a layout: the middle is taken and the override ends');
+    await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
+    await closeTabs(/./);
+    // Compare: the 156c1 pair; Line snaps to the other snapshot's line, here only by its middle
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+    p.on('pageerror', (e) => errors.push(String(e)));
+    const first = newDoc(4), second = newDoc(1);
+    addEntities(first, [dxfPoly([[10, 20], [70, 20], [70, 80], [10, 80]], true), dxfLine(45, 50, 60, 50)]);
+    addEntities(second, [dxfPoly([[110, 120], [170, 120], [170, 180], [110, 180]].map((pt) => pt.map((v) => v / 25.4)), true)]);
+    const point = (x, y) => p.evaluate(([x, y]) => {
+      const sheet = document.querySelector('rect.sheet'), b = sheet.getBoundingClientRect(), sc = b.width / +sheet.getAttribute('width');
+      return { x: b.x + x * sc, y: b.y + (+sheet.getAttribute('height') - y) * sc };
+    }, [x, y]);
+    const cclick = async (x, y) => { const pt = await point(x, y); await p.mouse.click(pt.x, pt.y); };
+    try {
+      await p.goto(URL_); await p.locator('[data-tool=select]').waitFor();
+      for (const [name, raw] of [['first-390.dxf', first], ['second-390.dxf', second]]) { await q('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(raw)) }); await waitTab(p, name); }
+      await p.locator('.dtab').filter({ has: p.locator('.tname', { hasText: 'first-390' }) }).click();
+      await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click();
+      await q('cmp-name-2').click(); await q('cmp-run').click();
+      if (!await q('cmd-input').isVisible()) await q('cmd-echo').click();
+      await q('cmd-input').fill('line'); await q('cmd-input').press('Enter');
+      const pt = await point(30, 90);
+      await p.keyboard.down('Shift');
+      try { await p.mouse.click(pt.x, pt.y, { button: 'right' }); } finally { await p.keyboard.up('Shift'); }
+      await p.getByRole('menuitem', { name: 'Snap: middle', exact: true }).click();
+      await cclick(45.05, 50.05);
+      assert.match(await hint(p), /No middle snap here/, 'Compare: the line has no middle at its end');
+      await cclick(52.5, 50.05);
+      assert.doesNotMatch(await hint(p), /Next point|No middle/, 'Compare: the middle is taken and the override ends');
+      await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    } finally { await context.close(); }
   });
 
   const zoomSaid = async () => (await histLine()) + ' ' + (await prompt());
@@ -38597,9 +39379,16 @@ try {
     }
     await menuItem('View', 'Theme: light');
     const locked = 'Layer Locked member is locked: unlock it in the Objects tab to pick this';
-    await drag97b([210, 120], [150, 90]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
-    await drag97b([215, 125], [240, 145]); assert.match(await prompt(), /^0 entities inside the box/);
-    await drag97b([90, 170], [210, 90]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
+    await boxSelect('crossing', [await at(210, 120), await at(150, 90)]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
+    await boxSelect('window', [await at(215, 125), await at(240, 145)]); assert.match(await prompt(), /^0 entities inside the box/);
+    await boxSelect('window', [await at(90, 170), await at(210, 90)]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
+    await t('ptab-objects').click();
+    const layer = page.locator('[data-testid=obj-tree] .or.layer[data-layer="Locked member"]');
+    await layer.locator('[data-act=lock]').click();
+    await layer.locator('[data-act=vis]').click();
+    await t('ptab-drawing').click();
+    await boxSelect('crossing', [await at(210, 120), await at(150, 90)]); await waitSel('0 selected');
+    await said(/0 entities touching the box/);
     assert.deepEqual(geometry97b(await savedDoc()), geometry97b(raw));
     await closeTabs(/./);
   });
@@ -38633,9 +39422,9 @@ try {
     await key97b('Escape'); await click(150, 100); await waitSel('Group of 2');
     await click(150, 100, { shift: true }); await waitSel('0 selected');
     await click(150, 100, { shift: true }); await waitSel('Group of 2');
-    await key97b('Escape'); await drag97b([90, 115], [210, 90]); await waitSel('0 selected');
-    await drag97b([210, 115], [90, 90]); await waitSel('Group of 2');
-    await key97b('Escape'); await drag97b([90, 175], [210, 90]); await waitSel('Group of 2');
+    await key97b('Escape'); await boxSelect('window', [await at(90, 115), await at(210, 90)]); await waitSel('0 selected');
+    await boxSelect('crossing', [await at(210, 115), await at(90, 90)]); await waitSel('Group of 2');
+    await key97b('Escape'); await boxSelect('window', [await at(90, 175), await at(210, 90)]); await waitSel('Group of 2');
     await page.locator('[data-ribbon-tab=Home]').click();
     const panel = page.locator('.ribbon-body [data-panel=Groups]');
     assert.equal(await panel.getByRole('button', { name: 'Group', exact: true }).isDisabled(), true);
@@ -38672,6 +39461,7 @@ try {
     await waitTab(page, 'reopened97b.dxf');
     await click(150, 160); await waitSel('Group of 2');
     const p = await at(150, 160); await page.mouse.click(p.x, p.y, { button: 'right' });
+    await t('ctx-menu').getByRole('menuitem', { name: 'Group', exact: true }).click();
     assert.equal(await page.getByRole('menuitem', { name: 'Group', exact: true }).isDisabled(), true);
     await page.getByRole('menuitem', { name: 'Ungroup', exact: true }).click(); await waitSel('2 selected');
     await typeCmd('group'); await waitSel('Group of 2');
@@ -39887,11 +40677,11 @@ try {
   await step('TODO 97g2: Drawings crossing preselection, ordinary window, Enter second point, displacement default and locked layer skipped', async () => {
     const input = doc97g2(); addLayer(input, 'Locked'); addEntities(input, dxfLine(100, 140, 200, 140, { layer: 'Locked' }));
     await open97c(input, 'stretch97g2-pre.dxf');
-    await drag97d(210, 110, 190, 90); await typeCmd('STR'); assert.equal(await prompt(), base97g2);
+    await boxSelect('crossing', [await at(210, 110), await at(190, 90)]); await typeCmd('STR'); assert.equal(await prompt(), base97g2);
     await typeCmd('10,5'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(await savedDoc())[0], [100, 100, 210, 105], 'Enter uses first point as displacement from origin');
     await key97c('Control+z'); await clear97g2();
-    await drag97d(90, 90, 210, 310); await typeCmd('stretch'); assert.equal(await prompt(), base97g2); await key97c('Enter');
+    await boxSelect('window', [await at(90, 90), await at(210, 310)]); await typeCmd('stretch'); assert.equal(await prompt(), base97g2); await key97c('Enter');
     assert.equal(await prompt(), 'Specify displacement <10.0000, 5.0000>:'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(await savedDoc())[0], [110, 105, 210, 105], 'ordinary window moves whole with remembered displacement');
     await key97c('Control+z'); await clear97g2();
@@ -39899,6 +40689,18 @@ try {
     await clear97g2(); await typeCmd('stretch'); assert.equal(await prompt(), 'Select objects:'); await drag97d(210, 150, 190, 90); await displacement97g2();
     assert.match(await prompt(), /Layer Locked is locked: unlock it in the Objects tab to move this/);
     const out = await savedDoc(); assert.deepEqual(lineEnds97c(out)[0], [100, 100, 210, 105]); assert.deepEqual(lineEnds97c(out).at(-1), [100, 140, 200, 140]);
+    await closeTabs(/./); assert.deepEqual(errors, []);
+  });
+
+  await step('TODO 97g2: Drawings crossing lasso preselection stretches only the points inside the lasso (391a)', async () => {
+    await open97c(doc97g2(), 'stretch97g2-lasso.dxf'); const before = (await savedDoc()).entities;
+    const path = [[215, 90], [215, 240], [190, 240], [190, 95], [185, 95]];       // ends left of its start: crossing; holds the line's right end and two polyline vertices
+    await boxSelect('lasso-crossing', await Promise.all(path.map((q) => at(...q))));
+    await typeCmd('STR'); await said(/^Specify base point or \[Displacement\] <Displacement>:$/); await typeCmd('10,5'); await key97c('Enter');
+    const raw = await savedDoc();
+    assert.deepEqual(lineEnds97c(raw), [[100, 100, 210, 105], [100, 300, 200, 300]], 'only the end inside the lasso moves');
+    assert.deepEqual(vertices97g2(raw), [[100, 180], [210, 185], [210, 235], [100, 230]]);
+    await key97c('Control+z'); assert.deepEqual((await savedDoc()).entities, before, 'one Undo');
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
 
@@ -39919,7 +40721,7 @@ try {
     assert.deepEqual(vertices97g2(raw), [[100, 180], [210, 185], [210, 235], [100, 230]]); assert.deepEqual(out.placed.map((p) => p.g), initial.placed.map((p) => p.g));
     assert.equal((await histLabels()).at(-1), 'Stretch'); await key97c('Control+z'); assert.deepEqual((await savedDoc()).entities, before);
     lay.placed.forEach((p) => { delete p.g; }); await open97c(layoutRaw(lay), 'layout97g2-picks.dxf');
-    await clear97g2(); await drag97d(210, 110, 190, 90); await typeCmd('str'); assert.equal(await prompt(), base97g2); await typeCmd('10,5'); await key97c('Enter');
+    await clear97g2(); await rectangleMm([210, 110], [190, 90]); await typeCmd('str'); assert.equal(await prompt(), base97g2); await typeCmd('10,5'); await key97c('Enter');
     assert.deepEqual(lineEnds97c(objectDoc(layoutFromRaw(await savedDoc())).raw)[0], [100, 100, 210, 105]); await key97c('Control+z'); await clearLayout();
     await typeCmd('stretch'); assert.equal(await prompt(), 'Select objects:'); await click(370, 100); await click(470, 120); await key97c('Enter'); assert.equal(await prompt(), base97g2); await typeCmd('D'); await typeCmd('10,5');
     out = layoutFromRaw(await savedDoc()); raw = objectDoc(out).raw;
@@ -39943,7 +40745,7 @@ try {
     const partRaw = newDoc(4); addEntities(partRaw, dxfPoly([[0, 0], [40, 0], [40, 40], [0, 40]], { closed: true }));
     lay.parts.part = makePart('part', 'Placed part', partRaw, 1); lay.placed.push({ partId: 'part', x: 450, y: 100, rot: 0, mirrorX: false, mirrorY: false });
     await open97c(layoutRaw(lay), 'layout97g2-copy.dxf'); await clear97g2();
-    await drag97d(210, 110, 190, 90); await typeCmd('move'); await typeCmd('0,0'); await typeCmd('0,300');
+    await rectangleMm([210, 110], [190, 90]); await typeCmd('move'); await typeCmd('0,0'); await typeCmd('0,300');
     const lines = async () => lineEnds97c(objectDoc(layoutFromRaw(await savedDoc())).raw);
     const moved = await lines(); assert.ok(moved.map(String).includes('100,400,200,400'), 'the line is 300 mm up');
     await typeCmd('str'); assert.equal(await prompt(), base97g2); await typeCmd('D'); await typeCmd('10,5');
@@ -41497,7 +42299,7 @@ try {
     await open97c(layoutRaw(shapingLayout97k()), 'shaping97k-layout.dxf');
     await page.locator('[data-ribbon-tab=Home]').click();
     const before = await layoutState97k(), labels = await histLabels();
-    await click(100, 130); await click(190, 160, { shift: true });
+    await key97c('Escape'); await click(100, 130); await click(190, 160, { shift: true });       // Esc: the tab opens with its first placement selected, an object since 392a keeps the draw order
     await page.locator('[data-ribbon-tab=Home]').click();
     await shapingGroup97k().getByRole('button', { name: label, exact: true }).click();
     assert.match(await prompt(), new RegExp(`^${label}: 2 outlines → 1 outline, area ${area.replace('.', '\\.')} mm²`));
@@ -42676,7 +43478,7 @@ try {
       await t('ctx-menu').waitFor();
     };
     const rows = async () => (await menuRows()).map(([n, off]) => (/^Repeat /.test(n) ? ['Repeat ' + n.slice(7), off] : [n, off]));
-    const REST = [['Paste', false], ['Undo', true], ['Redo', true], ['Pan', false], ['Zoom extents', false], ['Select all', false], ['Quick select…', false], ['Options…', false]];
+    const REST = [['Undo', true], ['Redo', true], ['Clipboard', false], ['Pan', false], ['Zoom', false], ['Select all', false], ['Quick select…', false], ['Options…', false]];
     await typeCmd('ze');
     await rc(60, 25);
     assert.deepEqual(await rows(), [['Repeat FIT', false], ...REST], 'nothing selected: the Default menu; Undo and Redo greyed on a fresh drawing');
@@ -42685,8 +43487,8 @@ try {
     await waitSel('3 selected');
     await rc(60, 25);
     assert.deepEqual(await rows(), [['Extract part…', false], ['Keep only this', false], ['Select connected', false], ['Duplicate', false], ['Close', false], ['Measure from here', false], ['Repeat SELECTALL', false],
-      ['Cut', false], ['Copy', false], ['Paste', false], ['Delete', false], ['Move', false], ['Copy selection', false], ['Scale', false], ['Rotate', false], ['Mirror', false],
-      ['Group', false], ['Ungroup', true], ['Select similar…', false], ['Deselect all', false], ['Properties', false]], 'a selection: D\'s items on top, then AutoCAD\'s Edit order');
+      ['Clipboard', false], ['Delete', false], ['Move', false], ['Copy selection', false], ['Scale', false], ['Rotate', false], ['Mirror', false],
+      ['Group', false], ['Draw Order', false], ['Select all', false], ['Select similar…', false], ['Deselect all', false], ['Properties', false]], 'a selection: D\'s items on top, then AutoCAD\'s Edit order');
     await shotBoth('rc388b-edit', async () => { if (!(await t('ctx-menu').count())) await rc(60, 25); }, async () => { await page.keyboard.press('Escape'); });
     await rc(60, 25); await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
     await waitSel('0 selected');
@@ -42707,11 +43509,10 @@ try {
     await rc(20, 20);
     const lay = await rows();
     assert.deepEqual(lay.slice(0, 5), [['Duplicate', false], ['Mirror X', false], ['Lock', false], ['Unlock', true], ['Measure from here', false]], 'the layout menu items are a group on top');
-    assert.deepEqual(lay.slice(6).map(([n]) => n), ['Cut', 'Copy', 'Paste', 'Delete', 'Move', 'Copy selection', 'Scale', 'Rotate', 'Mirror', 'Group', 'Ungroup', 'Select similar…', 'Deselect all', 'Properties']);
-    assert.equal(lay[6][1], true, 'Cut is greyed on a layout');
+    assert.deepEqual(lay.slice(6).map(([n]) => n), ['Clipboard', 'Delete', 'Move', 'Copy selection', 'Scale', 'Rotate', 'Mirror', 'Group', 'Draw Order', 'Select all', 'Select similar…', 'Deselect all', 'Properties']);
     await page.getByRole('menuitem', { name: 'Deselect all', exact: true }).click();
     await rc(20, 20);
-    assert.deepEqual((await rows()).map(([n]) => n.replace(/^Repeat .*/, 'Repeat')), ['Repeat', 'Paste', 'Undo', 'Redo', 'Pan', 'Zoom extents', 'Select all', 'Quick select…', 'Options…'], 'a layout with nothing selected: the Default menu');
+    assert.deepEqual((await rows()).map(([n]) => n.replace(/^Repeat .*/, 'Repeat')), ['Repeat', 'Undo', 'Redo', 'Clipboard', 'Pan', 'Zoom', 'Select all', 'Quick select…', 'Options…'], 'a layout with nothing selected: the Default menu');
     await page.keyboard.press('Escape');
     // Esc in a text box menu inside a dialog closes only the menu
     await openGrips(writeDxf(raw), 'rc388b.dxf');
@@ -42743,7 +43544,7 @@ try {
     const hotGrip = async (id) => { const a = await gripBox(id); await page.mouse.click(a.x, a.y); await frames(); };
     const GRIPS = (mode, copied = false) => ['Enter', '-', ...['Stretch', 'Move', 'Rotate', 'Scale', 'Mirror'].map((m) => m + (m === mode ? '✓' : '')), '-', 'Base Point', 'Copy' + (copied ? ' (off)' : ''),
       'Reference' + (/Rotate|Scale/.test(mode) ? '' : ' (off)'), 'Undo' + (copied ? '' : ' (off)'), '-', 'Properties', 'Exit'];
-    const SNAPS = SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k]));
+    const SNAPS = [...SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k])), 'Snap: None', '-', 'Snap settings...'];
     const snapMenu = async (toolRows) => {
       await rc(110, 60, true);
       assert.deepEqual(await rows(), [...toolRows, '-', ...SNAPS]);
@@ -42823,6 +43624,354 @@ try {
     assert.equal(cancelled, true, 'the browser menu is cancelled on a swatch');
     assert.equal(await t('ctx-menu').count(), 0, 'no menu of ours on a swatch');
     await closeTabs(/./);
+  });
+
+  await step('TODO 392a: canvas menus across Drawings, Layouts and Compare, with one Undo per edit and Draw Order saved', async () => {
+    const previousPage = page, context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+    page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    try {
+      page.on('pageerror', (err) => errors.push(String(err)));
+      page.on('dialog', (dlg) => dlg.accept());
+      await page.goto(URL_ + '?autosave=86400000');
+      await t('count').waitFor({ state: 'attached' });
+      await page.evaluate(() => navigator.clipboard.writeText(''));
+      const shape = (x, y, aci) => dxfPoly([[x, y], [x + 200, y], [x + 200, y + 200], [x, y + 200]], { closed: true, aci, fill: 'aci:' + aci });
+      const red = shape(100, 100, 1), blue = shape(200, 200, 5), raw = addEntities(newDoc(4), [red, blue]);
+      const part = makePart('red', 'Red part', addEntities(newDoc(4), [red]));
+      const loose = objectPart('blue', 'Blue object', blue, {}, raw.header, {});
+      const layout = newLayout('Order');
+      layout.parts = { red: part, blue: loose };
+      layout.placed = [objectPlacement(part), objectPlacement(loose)];
+      const open = async (name, data) => {
+        await t('picker').setInputFiles({ name, mimeType: 'application/dxf', buffer: Buffer.from(data, 'latin1') });
+        await waitTab(page, name);
+        await page.locator('[data-tool=select]').click();
+        await frames();
+      };
+      const row = (name) => t('ctx-menu').getByRole('menuitem', { name, exact: true });
+      const escape = () => page.keyboard.press('Escape');
+      const undo = () => page.keyboard.press('Control+z');
+      const rc = async (x = 160, y = 160) => {
+        const p = await at(x, y);
+        await page.mouse.click(p.x, p.y, { button: 'right' });
+        await t('ctx-menu').waitFor();
+      };
+      const choose = async (menu, action, x, y) => { await rc(x, y); await row(menu).click(); if (action) await row(action).click(); };
+      const disabled = async (label, reason) => {
+        await becomes(() => row(label).isDisabled(), true, label);
+        assert.match(await row(label).getAttribute('title'), reason, label);
+      };
+      const colour = async () => {
+        await frames();
+        return t('drawing').evaluate((c, pt) => {
+          const b = c.getBoundingClientRect();
+          const [r, , blue] = c.getContext('2d').getImageData(Math.floor((pt.x - b.x) * c.width / b.width), Math.floor((pt.y - b.y) * c.height / b.height), 1, 1).data;
+          return r > blue ? 'red' : blue > r ? 'blue' : 'neither';
+        }, await at(250, 250));
+      };
+      const file = () => downloaded(() => page.keyboard.press('Control+s'));
+      const saved = async () => readDxf((await file()).text);
+      const clear = async () => { await escape(); await escape(); };
+      const expectIdle = async (x, y, expectedRepeat = /^Repeat(?: |$)/) => {
+        await rc(x, y);
+        const rows = await menuRows();
+        assert.match(rows[0][0], expectedRepeat);
+        assert.deepEqual(rows.slice(1).map(([name]) => name), ['Undo', 'Redo', 'Clipboard', 'Pan', 'Zoom', 'Select all', 'Quick select…', 'Options…']);
+      };
+      const zoom = async (x, y) => {
+        const scale = async () => (await sheetPx()).sc;
+        await choose('Zoom', 'Window', x, y);
+        await said(/Drag a box with the left button to zoom/i);
+        await escape();
+        const before = await scale();
+        const canvas = await page.locator('.canvas').boundingBox();
+        await choose('Zoom', 'Window', x, y);
+        await page.mouse.move(canvas.x + canvas.width * .3, canvas.y + canvas.height * .3);
+        await page.mouse.down();
+        await page.mouse.move(canvas.x + canvas.width * .7, canvas.y + canvas.height * .7, { steps: 4 });
+        await page.mouse.up();
+        await becomes(async () => (await scale()) > before, true, 'Zoom Window zooms to the box');
+        // The original point can be outside the visible canvas after Zoom Window.
+        const p = await at(x, y);
+        const openZoom = async () => {
+          const atBlank = p.x > canvas.x + 25 && p.x < canvas.x + canvas.width && p.y > canvas.y + 25 && p.y < canvas.y + canvas.height;
+          if (atBlank) await rc(x, y);
+          else await page.mouse.click(canvas.x + 28, canvas.y + 28, { button: 'right' });
+          await row('Zoom').click();
+        };
+        await openZoom(); await row('Previous').click();
+        await becomes(async () => Math.abs((await scale()) - before) < .01, true, 'Zoom Previous restores the view');
+        await choose('Zoom', 'Extents', x, y);
+        await choose('Zoom', 'Previous', x, y);
+        await rc(x, y); await row('Repeat FIT').click();
+        await rc(x, y); await row('Pan').click();
+        assert.equal(await page.locator('[data-tool=pan]').evaluate((el) => el.classList.contains('on') || el.getAttribute('aria-pressed') === 'true'), true);
+        await page.locator('[data-tool=select]').click();
+      };
+      const edit = async (kind, blank, sourceName) => {
+        const pick = kind === 'Layout' ? [150, 160] : [100, 160];
+        const selected = (group) => kind === 'Layout'
+          ? becomes(() => t('pp-name').textContent(), group ? 'Group of 2' : '2 parts', 'layout selection')
+          : waitSel(group ? 'Group of 2' : '2 selected');
+        const count = async () => {
+          if (sourceName) await page.locator('.dtab', { hasText: sourceName }).click();
+          const doc = await saved();
+          if (sourceName) await page.locator('.dtab', { hasText: 'Compare' }).click();
+          return kind === 'Layout' ? layoutFromRaw(doc).placed.length : doc.entities.length;
+        };
+        await rc(...blank); await row('Select all').click();
+        await choose('Group', null, ...blank);
+        await disabled('Ungroup', /Select a group/); await row('Group').click();
+        await selected(true);
+        await choose('Group', null, ...blank);
+        await disabled('Group', /already one group/); await row('Ungroup').click();
+        await selected(false);
+        await undo();
+        await clear(); await rc(...pick); await selected(true); await escape();
+        await undo(); await clear();
+        await choose('Clipboard', 'Copy', ...pick);
+        await said(/Copied 1/);
+        await clear();
+        await choose('Clipboard', 'Paste', ...blank);
+        assert.match(await said(/follows the cursor/), /Paste/);
+        await escape(); assert.equal(await count(), 2, kind + ' Escape cancels Paste');
+        await choose('Clipboard', 'Paste', ...blank);
+        await said(/follows the cursor/);
+        await click(...blank);
+        await said(/at the cursor/);
+        assert.equal(await count(), 3, kind + ' Paste at the cursor');
+        await undo(); await clear();
+        assert.equal(await count(), 2, kind + ' one Undo of Paste at the cursor');
+        await choose('Clipboard', 'Paste to original place', ...blank);
+        await said(/at the same coordinates/);
+        assert.equal(await count(), 3, kind + ' Paste to original place');
+        await clear(); await rc(...blank); await row('Undo').click();
+        assert.equal(await count(), 2, kind + ' one Undo of Paste');
+        await rc(...blank); await row('Redo').click();
+        assert.equal(await count(), 3, kind + ' Redo of Paste');
+        await undo(); await clear();
+        await choose('Clipboard', 'Cut', ...pick);
+        assert.equal(await count(), 1, kind + ' Cut');
+        await undo(); assert.equal(await count(), 2, kind + ' one Undo of Cut');
+        await clear();
+      };
+      for (const [kind, data] of [['Drawing', writeDxf(raw)], ['Layout', writeDxf(layoutRaw(layout))]]) {
+        await closeTabs(/./);
+        const name = 'order-' + kind + '.dxf', blank = kind === 'Layout' ? [50, 500] : [170, 330];
+        const pick = kind === 'Layout' ? [150, 160] : [100, 160];
+        await open(name, data);
+        await clear();
+        await expectIdle(...blank);
+        await disabled('Undo', /Nothing to undo/); await disabled('Redo', /Nothing to redo/);
+        await row('Zoom').click(); await disabled('Previous', /no earlier view/); await escape();
+        if (kind === 'Drawing') {
+          await choose('Clipboard', null, ...blank);
+          await disabled('Paste', /Copy an object or picture/); await disabled('Paste to original place', /Copy an object or picture/); await escape();
+          await shotBoth('todo392a-idle', () => rc(...blank), escape);
+          await shotBoth('todo392a-object', () => rc(100, 160), escape);
+          await clear();
+        }
+        await zoom(...blank);
+        await edit(kind, blank);
+        await becomes(colour, 'blue', kind + ' initial overlap');
+        await choose('Draw Order', 'Bring to Front', ...pick);
+        await becomes(colour, 'red', kind + ' Bring to Front changes paint order');
+        await choose('Draw Order', null, ...blank);
+        await disabled('Bring to Front', /already at the front/); await row('Send to Back').click();
+        await becomes(colour, 'blue', kind + ' Send to Back changes paint order');
+        await undo(); await becomes(colour, 'red', kind + ' one Undo of Send to Back');
+        await undo(); await becomes(colour, 'blue', kind + ' one Undo of Bring to Front');
+        await clear(); await choose('Draw Order', 'Bring to Front', ...pick);
+        const dataSaved = (await file()).text;
+        await closeTabs(/./); await open('reopened-' + name, dataSaved);
+        await becomes(colour, 'red', kind + ' paint order survives Save and reopen');
+      }
+      await closeTabs(/./);
+      const sourceName = 'order-source.dxf';
+      await open(sourceName, writeDxf(raw)); await typeCmd('compare');
+      await waitTab(page, 'Compare');
+      await clear();
+      const blank = [170, 330];
+      await expectIdle(...blank, /^Repeat COMPARE$/); await escape();
+      await zoom(...blank);
+      await edit('Compare', blank, sourceName);
+      await choose('Draw Order', 'Bring to Front', 100, 160);
+      await page.locator('.dtab', { hasText: sourceName }).click();
+      await becomes(colour, 'red', 'Compare edits its open source drawing');
+      await page.locator('.dtab', { hasText: 'Compare' }).click();
+      await undo();
+      await page.locator('.dtab', { hasText: sourceName }).click();
+      await becomes(colour, 'blue', 'one Undo in Compare restores source order');
+      await page.locator('.dtab', { hasText: 'Compare' }).click();
+      await t('cmp-eye').click();
+      await rc(...blank); await disabled('Select all', /open source drawing/);
+      await row('Clipboard').click(); await disabled('Paste', /open source drawing/); await disabled('Paste to original place', /open source drawing/); await escape();
+    } catch (err) {
+      throw new Error(`${err.message}\nTab: ${await page.locator('.dtab.on .tname').textContent()} | Prompt: ${await prompt()} | Menu: ${JSON.stringify(await menuRows())}`, { cause: err });
+    } finally {
+      await context.close();
+      page = previousPage;
+    }
+  });
+
+  await step('TODO 392b: tab right-click menu (New layout, Duplicate, Rename…, Delete, PDF / Print…) on a Drawing, a Layout and a Compare tab; greyed rows on an empty tab and a PDF page tab', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), asked = [];
+      let answer = 'accept';
+      p.on('pageerror', (e) => errors.push(String(e)));
+      p.on('dialog', (d) => { asked.push(d.message()); return answer === 'accept' ? d.accept() : d.dismiss(); });
+      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tab = (name) => p.locator('.tabs .dtab').filter({ has: p.locator('.tname', { hasText: new RegExp('^' + esc(name) + '$') }) });
+      const names = () => p.locator('.tabs .tname').allTextContents();
+      const item = (n) => q('ctx-menu').getByRole('menuitem', { name: n, exact: true });
+      const rows = () => q('ctx-menu').getByRole('menuitem').allTextContents();
+      const menuOn = async (loc) => { await loc.click({ button: 'right' }); await q('ctx-menu').waitFor(); };
+      const command = async (text) => { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click(); await q('cmd-input').fill(text); await q('cmd-input').press('Enter'); };
+      const ROWS = ['New layout', 'Duplicate', 'Rename…', 'Delete', 'PDF / Print…'];
+      const off = () => Promise.all(ROWS.map((n) => item(n).isDisabled())).then((a) => ROWS.filter((n, i) => a[i]));
+      const shots = async (name) => {
+        await p.screenshot({ path: `${shotDir}/todo392b-${name}-light.png` });
+        await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-dark.png` }); await p.emulateMedia({ colorScheme: 'light' });
+        await p.setViewportSize({ width: 1024, height: 800 }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-1024.png` }); await p.setViewportSize({ width: 1440, height: 900 });
+      };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      // an empty tab: the menu opens, Duplicate and PDF / Print are greyed with a reason, the rest run
+      await menuOn(tab('Drawing 1'));
+      assert.deepEqual(await rows(), ROWS);
+      assert.deepEqual(await off(), ['Duplicate', 'PDF / Print…'], 'empty tab: only what cannot act is greyed');
+      assert.match(await item('Duplicate').getAttribute('title'), /Nothing in this tab/); assert.match(await item('PDF / Print…').getAttribute('title'), /Nothing in this tab/);
+      assert.equal(await q('ctx-menu').locator('[role=separator]').count(), 1, 'a separator before PDF / Print');
+      await shots('empty');
+      await p.keyboard.press('Escape'); assert.equal(await q('ctx-menu').count(), 0);
+      // a drawing tab (made dirty), then New layout from its menu makes the Layout tab, then a Compare tab
+      await q('picker').setInputFiles({ name: 'tm392.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(addEntities(newDoc(4), [dxfLine(0, 0, 120, 80)]))) });
+      await tab('tm392.dxf').waitFor();
+      await command('line'); await command('0,0'); await command('900,500'); await p.keyboard.press('Escape');
+      assert.equal(await tab('tm392.dxf').locator('.dot').count(), 1, 'the drawing has unsaved changes');
+      await menuOn(tab('tm392.dxf'));
+      assert.deepEqual(await off(), [], 'a drawing tab: every row can act');
+      await item('New layout').click();          // the harness skips the jumbo dialog (line 83)
+      await tab('Layout 1').waitFor(); assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'layout', 'New layout from the tab menu');
+      await menuOn(tab('Layout 1')); assert.deepEqual(await off(), ['PDF / Print…'], 'an empty sheet has nothing to print: greyed'); await p.keyboard.press('Escape');
+      const part = makePart('392-part', 'Part', addEntities(newDoc(4), [dxfLine(0, 0, 100, 50)])), lay = newLayout('lay392');       // a layout file with a part on its sheet
+      lay.parts = { [part.id]: part }; lay.placed = [{ partId: part.id, x: 20, y: 30, rot: 0 }]; lay.s.gridPart = part.id; lay.s.rows = 2; lay.s.cols = 2; lay.s.fit = false;
+      await q('picker').setInputFiles({ name: 'lay392.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(layoutRaw(lay))) }); await tab('lay392.dxf').waitFor();
+      await tab('tm392.dxf').click(); await command('compare'); await p.keyboard.press('Escape'); await tab('Compare').waitFor();
+      for (const kind of ['Compare', 'lay392.dxf', 'tm392.dxf']) {
+        const n = (await names()).length;
+        // every row but Delete (Duplicate, Rename, PDF / Print) acts on the tab it was opened on, not the active one
+        await p.locator('.tabs .dtab').filter({ hasNot: p.locator('.tname', { hasText: new RegExp('^' + esc(kind) + '$') }) }).first().click();
+        await menuOn(tab(kind)); assert.deepEqual(await off(), [], kind + ': every row can act');
+        await item('PDF / Print…').click(); await q('pdf-dialog').waitFor();
+        await becomes(() => p.locator('.dtab.on .tname').textContent(), kind, kind + ': PDF / Print opens for the tab clicked, which became active');
+        await q('pdf-close').click(); await q('pdf-dialog').waitFor({ state: 'detached' });
+        await menuOn(tab(kind)); await item('Duplicate').click();
+        await becomes(async () => (await names()).length, n + 1, kind + ': Duplicate adds a tab');
+        await tab(kind).click();
+        // Rename: in place, an empty name is refused, Esc cancels, Enter keeps
+        await menuOn(tab(kind)); await item('Rename…').click();
+        const box = q('tab-rename'); await box.waitFor();
+        await becomes(() => box.inputValue(), kind, 'the box starts with the tab name'); assert.equal(await box.evaluate((el) => el === document.activeElement), true, 'the box has the focus');
+        await box.fill(''); await box.press('Enter');
+        assert.equal(await box.isVisible(), true, 'an empty name is refused: the box stays'); await becomes(() => box.inputValue(), '', 'the typed (empty) text is still there');
+        await box.fill('zzz'); await box.press('Escape');
+        assert.equal(await box.count(), 0); assert.ok(!(await names()).includes('zzz') && (await names()).includes(kind), 'Esc cancels');
+        await menuOn(tab(kind)); await item('Rename…').click();
+        await q('tab-rename').fill('Renamed ' + kind); await q('tab-rename').press('Enter');
+        assert.ok((await names()).includes('Renamed ' + kind) && !(await names()).includes(kind), 'Enter keeps the name');
+        // Delete: asks first on a tab with unsaved changes (Keep it open leaves it), then closes
+        const gone = tab('Renamed ' + kind), dirty = (await gone.locator('.dot').count()) > 0;
+        asked.length = 0; answer = 'dismiss';
+        await menuOn(gone); await item('Delete').click();
+        if (dirty) {
+          await becomes(() => asked.length, 1, kind + ': Delete asks about unsaved changes');
+          assert.match(asked[0], /not saved/); assert.equal(await gone.count(), 1, 'cancelled: the tab stays');
+          answer = 'accept'; await menuOn(gone); await item('Delete').click();
+        }
+        await becomes(() => gone.count(), 0, kind + ': Delete closes the tab');
+        if (!dirty) assert.equal(asked.length, 0, 'a clean tab closes without asking');
+      }
+      // a PDF page tab: Duplicate is greyed with its reason, the other rows run
+      await q('picker').setInputFiles('fixtures/three-sheets.pdf'); await q('bal-sheets').waitFor();
+      assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'pdf');
+      await menuOn(p.locator('.dtab.on'));
+      assert.deepEqual(await rows(), ROWS); assert.deepEqual(await off(), ['Duplicate'], 'PDF page tab: only Duplicate is greyed');
+      assert.match(await item('Duplicate').getAttribute('title'), /PDF/);
+      await shots('pdf');
+      await p.keyboard.press('Escape');
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 392b: command-line right-click menu: Recent commands, Copy history, Options…, then Cut / Copy / Paste / Select all, on a Drawing, a Layout and a Compare tab', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id);
+      p.on('pageerror', (e) => errors.push(String(e)));
+      const tab = (name) => p.locator('.tabs .dtab').filter({ has: p.locator('.tname', { hasText: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) });
+      const rows = () => q('ctx-menu').getByRole('menuitem').allTextContents();
+      const item = (n) => q('ctx-menu').getByRole('menuitem', { name: n });
+      // the bar's focusout handler closes it one tick after focus leaves (a closed dialog gives focus back): retry open + fill until the text holds
+      const fill = (text) => becomes(async () => {
+        try { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click({ timeout: 1000 }); await q('cmd-input').fill(text, { timeout: 1000 }); return await q('cmd-input').inputValue({ timeout: 1000 }); } catch { return null; }
+      }, text, 'the bar holds ' + text);
+      const command = async (text) => { await fill(text); await q('cmd-input').press('Enter'); };
+      const menu = async () => { await becomes(async () => { try { if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click({ timeout: 1000 }); await q('cmd-input').click({ button: 'right', timeout: 1000 }); await q('ctx-menu').waitFor({ timeout: 1000 }); return true; } catch { return false; } }, true, 'the menu opens'); };
+      const ROWS = ['Recent commands›', 'Copy history', 'Options…', 'CutCtrl+X', 'CopyCtrl+C', 'PasteCtrl+V', 'Select allCtrl+A'];
+      const shots = async (name) => {
+        await p.screenshot({ path: `${shotDir}/todo392b-${name}-light.png` });
+        await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-dark.png` }); await p.emulateMedia({ colorScheme: 'light' });
+        await p.setViewportSize({ width: 1024, height: 800 }); await p.waitForTimeout(200); await p.screenshot({ path: `${shotDir}/todo392b-${name}-1024.png` }); await p.setViewportSize({ width: 1440, height: 900 });
+      };
+      const fitLines = async () => {                  // how many "Run FIT again" lines the history drawer holds
+        await p.keyboard.press('F2'); await q('cmd-history').waitFor({ state: 'visible' });
+        const n = await p.locator('[data-testid=cmd-history-line][title="Run FIT again"]').count();
+        await p.getByRole('button', { name: 'Close the history' }).click(); return n;
+      };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      // no command run yet: Recent commands is greyed, with its reason
+      await menu();
+      assert.deepEqual(await rows(), ROWS);
+      assert.equal(await item(/^Recent commands/).isDisabled(), true, 'no command yet: greyed');
+      assert.match(await item(/^Recent commands/).getAttribute('title'), /No commands run yet/);
+      assert.equal(await q('ctx-menu').locator('[role=separator]').count(), 2, 'a separator after Options… and one before Select all');
+      assert.equal(await item(/^Copy history/).isDisabled() || await item(/^Options/).isDisabled(), false);
+      await p.screenshot({ path: `${shotDir}/todo392b-cmd-grey-light.png` });
+      await p.keyboard.press('Escape');
+      await q('picker').setInputFiles({ name: 'cm392.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(addEntities(newDoc(4), [dxfLine(0, 0, 120, 80)]))) });
+      await tab('cm392.dxf').waitFor();
+      await tab('cm392.dxf').click({ button: 'right' }); await item('New layout').click(); await tab('Layout 1').waitFor();
+      await tab('cm392.dxf').click(); await command('compare'); await p.keyboard.press('Escape'); await tab('Compare').waitFor();
+      let first = true;
+      for (const kind of ['cm392.dxf', 'Layout 1', 'Compare']) {
+        await tab(kind).click();
+        await command('fit');
+        await menu();
+        assert.deepEqual(await rows(), ROWS, kind);
+        assert.equal(await item(/^Recent commands/).isDisabled(), false, kind + ': a command has run');
+        await p.keyboard.press('Escape');
+        const before = await fitLines();
+        // Recent commands: a submenu beside the row with the commands run, a click runs one again (a new line in the history)
+        await menu(); await item(/^Recent commands/).click();
+        assert.equal(await q('ctx-menu').getByRole('menuitem', { name: 'FIT', exact: true }).count(), 1, kind + ': the submenu lists FIT once');
+        if (first) { first = false; await shots('cmd-recent'); }
+        await q('ctx-menu').getByRole('menuitem', { name: 'FIT', exact: true }).click();
+        await becomes(fitLines, before + 1, kind + ': the click ran FIT again');
+        // Copy history: the lines go to the clipboard
+        await menu(); await item(/^Copy history/).click();
+        await becomes(() => p.evaluate(() => navigator.clipboard.readText()).then((s) => /fit/i.test(s)), true, kind + ': history on the clipboard');
+        await becomes(() => q('cmd-prompt').textContent().then((s) => /History copied/.test(s)), true, kind + ': the prompt says the history was copied');
+        // Options…: the Options dialog
+        await menu(); await item(/^Options/).click();
+        await p.getByRole('dialog', { name: 'Options' }).waitFor(); await p.keyboard.press('Escape'); await p.getByRole('dialog', { name: 'Options' }).waitFor({ state: 'detached' });
+      }
+      // the text-box rows below the separator still run
+      await fill('abc');
+      await menu(); await item(/^Select all/).click();
+      assert.equal(await q('cmd-input').evaluate((el) => el.selectionStart === 0 && el.selectionEnd === 3), true, 'Select all');
+      await p.keyboard.press('Escape');
+    } finally { await context.close(); }
   });
 
   await step('TODO 111c: pasted picture', async () => {
@@ -42970,7 +44119,13 @@ try {
   });
 
   const picked =pickSteps(steps, only, selectStep, until);
-  for (const entry of picked) await runStep(page, entry, shotDir);
+  const repeat = Number(process.env.BROWSER_REPEAT ?? 1);
+  assert.ok(Number.isSafeInteger(repeat) && repeat > 0 && (repeat === 1 || (only && picked.length === 1)), 'BROWSER_REPEAT requires a positive count and a filter selecting one step');
+  for (let i = 0; i < repeat; i++) {
+    if (repeat > 1) console.log(`Browser repeat ${i + 1}/${repeat} (CPU throttle ${process.env.THROTTLE ?? 1}x)`);
+    for (const entry of picked) await runStep(page, entry, shotDir);
+  }
+  if (repeat > 1) console.log(`Browser repeat: ${failed}/${repeat} failed`);
 } catch (e) {
   if (until !== undefined && e.message.startsWith('--until')) {
     console.error(e.message);

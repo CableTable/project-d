@@ -111,6 +111,10 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
 
+**Near row**: An amber-marked Auto plan result from the separate pass with reduced gap or grippers. The **Tolerance** sets the largest permitted reduction in mm. Where: `rook-hq/runs64/grill-405.md` (TODO 405).
+
+**Set**: In Auto plan, the ticked parts, each repeated by its **count in a set** (default 1). **Sets placed** counts whole sets. Where: `rook-hq/runs64/grill-394.md` (TODO 394).
+
 **Strip**: With Auto plan's split on, one of the uneven or equal parts a jumbo side or the roll width is cut into, the parts adding up to it, each with its own print size. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364e.md` Part A. Avoid: Job strip; Swatch strip.
 
 **Lane**: A strip slit along a Jumbo roll, with its own print sheet repeat. Auto plan prefers cuts with lanes of equal width. Where: `rook-hq/runs63/grill-386.md` (TODO 386).
@@ -124,6 +128,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 **Rounded up print size**: The editable L / W used by the Sizes cards. Each side starts at the print size needed rounded up to 0.5 cm. Where: `rook-hq/runs63/grill-385.md` (TODO 385).
 
 **Drawing tab**: A tab for editing a drawing and preparing parts before putting them on a layout. Where: `DECISIONS.md`, Layout page.
+
+**Draw Order**: The back-to-front painting order of drawing objects or placed parts. Bring to Front and Send to Back move the selection as a set. Where: `DECISIONS.md`, Canvas Clipboard, Zoom, Group and Draw Order (TODO 392a).
 
 **Duplicate**: Makes copies of a placed part along a chosen direction, with distance measured edge to edge. Where: `DECISIONS.md`, Duplicate and Duplicate both ways.
 
@@ -143,9 +149,13 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Zoom Window**: Fills the view with a box dragged on the canvas. Where: `DECISIONS.md`, More zooms (TODO 74).
 
-**Window selection**: Dragging left to right draws a solid blue box that selects only objects lying fully inside it; layout parts use their rotated outline boxes. Where: `DECISIONS.md`, Window / crossing selection (TODO 71). Avoid: Box select; Marquee; Zoom Window (a different thing).
+**Window selection**: Finishing to the right of the start selects only objects lying fully inside the area. On Drawings, Layouts and Compare with the Select tool, the lasso and click-click rectangle have a blue fill and solid blue outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391. Avoid: Box select, Marquee, Zoom Window (a different thing).
 
-**Crossing selection**: Dragging right to left draws a dashed green box that selects every object it touches or encloses, including layout parts whose rotated outline boxes touch it. Where: `DECISIONS.md`, Window / crossing selection (TODO 71). Avoid: Box select; Marquee.
+**Crossing selection**: Finishing to the left of the start selects objects the area touches or encloses. On Drawings, Layouts and Compare with the Select tool, the lasso and click-click rectangle have a green fill and dashed green outline. Layout parts use their rotated outline boxes. Where: `DECISIONS.md`, TODO 71 and TODO 391. Avoid: Box select, Marquee.
+
+**Lasso**: A closed selection area traced by holding the left mouse button and dragging from empty canvas. Releasing the button closes the outline and selects objects.
+
+**Click-click rectangle**: A selection area with two opposite corners. Click empty canvas to set the first corner, then click anywhere on the drawing to set the second. Esc cancels an open rectangle.
 
 **Selection cycling**: Repeated Alt + click on one spot steps through the overlapping objects under the cursor, highlighting the current one. Where: `DECISIONS.md`, Window / crossing selection (TODO 71c).
 
@@ -484,6 +494,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 **Tokens used, running total**: The usage page's cumulative lines across 14 IST days for Rook, Bishop and Knight. Each day adds input + output + cache-creation tokens, excluding cache reads; Codex cached input is subtracted from input. Where: usage page, Usage. Avoid: Lifetime totals, usage-limit percentages or the per-session runs table.
 
 **Limit outlook** shows the most urgent 5 h or weekly hit estimate in IST for each account. All limits folds out the full readings and Done today on the Usage tab.
+
+**Breaks day view** shows one IST calendar day on the Usage tab's Breaks chart. Open it from a weekday button or column and return with Week. Where: `DECISIONS.md`, TODO 397c.
 
 **Title block**: The optional 22 mm box at the bottom of a fitted/check PDF print. Its file name, scale, part / size / page, date and footnote can be edited in PDF / Print; Reset restores automatic text. Turning it off gives its space to the drawing. Settings belong to the file. Avoid: Job strip (the separate label on a 1:1 sheet or tile).
 

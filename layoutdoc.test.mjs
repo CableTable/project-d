@@ -18,6 +18,18 @@ function test(name, fn) { fn(); n++; console.log('ok', name); }
 const load = (f) => readDxf(decodeDxf(readFileSync('fixtures/' + f)));
 const R = (x) => Math.round(x * 1e6) / 1e6;
 
+test('TODO 392a: loose objects and placed parts keep their place in the draw order on reopen', () => {
+  const lay = LD.newLayout('Order'), plate = LD.makePart('plate', 'Plate', addEntities(newDoc(4), rect(0, 0, 40, 30)));
+  const a = LD.objectPart('a', 'A', line(2, 2, 25, 2), {}, {}, {});
+  const b = LD.objectPart('b', 'B', line(4, 4, 25, 4), {}, {}, {});
+  lay.parts = { plate, a, b };
+  lay.placed = [{ ...LD.objectPlacement(a), g: 'group' }, placement1('plate', 0, 0), { ...LD.objectPlacement(b), g: 'group', lock: true }];
+  const raw = readDxf(writeDxf(LD.layoutRaw(lay)));
+  assert.deepEqual(raw.entities.slice(1).map((e) => e.type), ['LINE', 'INSERT', 'LINE']);
+  const reopened = LD.layoutFromRaw(raw);
+  assert.deepEqual(reopened.placed.map((p) => [!!reopened.parts[p.partId].obj, p.y, p.g, p.lock]), [[true, 2, 'group', undefined], [false, 0, undefined, undefined], [true, 4, 'group', true]]);
+});
+
 test('TODO 284: a new layout has no gripper', () => {
   const lay = LD.newLayout('No gripper');
   assert.deepEqual(['gripTop', 'gripRight', 'gripBottom', 'gripLeft'].map((key) => lay.s[key]), [0, 0, 0, 0]);

@@ -231,7 +231,9 @@ export function buildCmdUI(hooks) {
       hint.classList.toggle('cycling', !!text);
       hint.replaceChildren(...(text ? [text] : ['Just start typing on the drawing · ', h('kbd', null, 'F2'), ' history']));
     },
-    open, close, openNudge, toggleHistory, go, place,
+    open, close, openNudge, toggleHistory, go, place, copyHistory,
+    /** TODO 392b: the commands run this session, the latest first, each once (the right-click menu's Recent commands). */
+    recent: (max = 8) => [...new Set(lines.filter((l) => l.run).map((l) => l.run).reverse())].slice(0, max),
     isOpen: () => !bar.hidden, historyOpen: () => !drawer.hidden,
     /** A command ran (by its name): Space on an empty bar repeats it. */
     ran: (name) => { lastName = name; },

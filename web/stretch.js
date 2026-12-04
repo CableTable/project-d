@@ -1,9 +1,20 @@
 // Crossing-box Stretch, pure (drawing units); the hot-grip editor shares the same drag loop.
 import * as GR from './grips.js';
 import { lwpoly } from './dxf-write.js';
-import { moveEntities, makeIndex, inBox, OCS } from './edit.js';
+import { moveEntities, makeIndex, inBox, inLasso, OCS } from './edit.js';
 import { flatten } from './drawing.js';
 import { translate } from './place.js';
+import { polygonRegion } from './selection-area.js';
+
+/** A stretch area is a box { x0, y0, x1, y1 } or a crossing lasso { polygon }; a point on its edge is inside. */
+function insideAny(boxes) {
+  const tests = boxes.map((b) => {
+    if (!b.polygon) return (p) => p.x >= Math.min(b.x0, b.x1) && p.x <= Math.max(b.x0, b.x1) && p.y >= Math.min(b.y0, b.y1) && p.y <= Math.max(b.y0, b.y1);
+    const region = polygonRegion(b.polygon, true);
+    return (p) => !!region?.point([p.x, p.y]);
+  });
+  return (p) => tests.some((t) => t(p));
+}
 
 /** Selection provenance: crossing boxes accumulate; clicks and ordinary windows mark whole objects. */
 export function stretchSelection(previous, add, whole = [], box = null) {
@@ -14,8 +25,8 @@ export function stretchSelection(previous, add, whole = [], box = null) {
 /** A placed part is rigid: only its insertion point, or an explicit pick, can move it. */
 export function stretchPlacements(items, boxes, dx, dy, picked) {
   if (!dx && !dy) return [];
-  return items.filter(({ i, orig: p }) => !p.lock && (picked.has(i) || boxes.some((b) =>
-    p.x >= Math.min(b.x0, b.x1) && p.x <= Math.max(b.x0, b.x1) && p.y >= Math.min(b.y0, b.y1) && p.y <= Math.max(b.y0, b.y1))))
+  const inside = insideAny(boxes);
+  return items.filter(({ i, orig: p }) => !p.lock && (picked.has(i) || inside(p)))
     .map((x) => [x, translate(x.orig, dx, dy)]);
 }
 
@@ -94,11 +105,10 @@ export function stretchEntities(raw, boxes, dx, dy, picked = new Set(), index = 
   const next = new Map();
   let moved = 0, stretched = 0;
   if (!dx && !dy) return { next, blocks: raw.blocks, moved, stretched };
-  const inside = (p) => boxes.some((b) => p.x >= Math.min(b.x0, b.x1) && p.x <= Math.max(b.x0, b.x1)
-    && p.y >= Math.min(b.y0, b.y1) && p.y <= Math.max(b.y0, b.y1));
+  const inside = insideAny(boxes);
   // Objects without defining grips (associative hatch, SOLID, MULTILEADER…) move whole when their extents lie inside one box (the window-select test).
   let boxed = null;
-  const extentsInside = () => boxed ||= (ed => new Set(boxes.flatMap((b) => inBox(ed, [b.x0, b.y0, b.x1, b.y1]))))(index || makeIndex(raw, flatten(raw)));
+  const extentsInside = () => boxed ||= (ed => new Set(boxes.flatMap((b) => b.polygon ? inLasso(ed, b.polygon, false) : inBox(ed, [b.x0, b.y0, b.x1, b.y1]))))(index || makeIndex(raw, flatten(raw)));
   const wholeSet = new Set();
   raw.entities.forEach((ent, i) => {
     if (selected && !selected.has(i)) return;

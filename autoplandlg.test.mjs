@@ -6,7 +6,7 @@ import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { jumboView } from './web/printsize.js';
-import { newLayout, layoutRaw, layoutFromRaw, cleanSettings } from './web/layoutdoc.js';
+import { newLayout, layoutRaw, layoutFromRaw, cleanSettings, gridOf } from './web/layoutdoc.js';
 import { writeDxf } from './web/dxf-write.js';
 import { readDxf } from './web/drawing.js';
 
@@ -200,6 +200,33 @@ test('TODO 373a: print size ranges and Max sets go to the search; blank = no lim
   assert.equal('partId' in autoPlanRun({ ...run, partId: 7 }), false);
 });
 
+test('TODO 394: Sets rows show the saved count in a set and one-part ups round down', () => {
+  const row = { kind: 'sheet', w: 20, h: 10, counts: [2, 2, 4, 2, 2], total: 12, sets: 2, waste: 10 };
+  const names = ['A', 'B', 'C', 'D', 'E'];
+  assert.deepEqual(manyCells('sets', row, names, [1, 1, 2, 1, 1]).slice(1), [['2 sets (12 parts)'], ['10.0 %'], 'A 2, B 2, C 4, D 2, E 2']);
+  assert.deepEqual(manyCells('sets', row, names, [1, 1, 1, 1, 1])[1], ['2 sets = 2 of each']);
+  const many = { base: {}, parts: names.map((id) => ({ id, w: 20, h: 20 })), mode: 'sets', names, gap: 0, grip: 0, rows: [] };
+  assert.deepEqual(autoPlanManyRun({ ...many, perSet: [1, 1, 2, 1, 1] }).perSet, [1, 1, 2, 1, 1]);
+  assert.equal(autoPlanManyRun(many).perSet, undefined);
+  assert.equal(autoPlanManyRun({ ...many, perSet: [1, 1, 2.5, 1, 1] }).perSet, undefined);
+
+  const base = { partL: 20, partW: 20, jumboL: 6, jumboW: 6 };
+  const fields = typed({ mode: 'sets', upsAcross: r(3), upsAlong: r(3), gapX: r(0), gapY: r(0), grip: r(0) });
+  const { input } = autoPlanInput(base, { ...fields, maxSets: '4' }, 2);
+  assert.equal(input.maxUps, 8);
+  const plans = autoPlan(input), [plan] = plans.sheet;
+  assert.equal(plan.parts, 8);
+  assert.deepEqual(planCells('sheet', plan, undefined, 2)[2], ['3 × 3 (8) = 4 sets']);
+  assert.equal(autoPlan(autoPlanInput(base, fields, 2).input).sheet[0].parts, 8);
+  assert.deepEqual(autoPlan(autoPlanInput(base, { ...fields, maxSets: '3' }, 2).input).sheet, []);
+  assert.equal(autoPlanRun({ ...plans, perSet: 2 }).perSet, 2);
+
+  const lay = newLayout('Whole sets');
+  lay.parts.a = { w: 20, h: 20 };
+  lay.s = cleanSettings({ ...lay.s, ...planSettings(plan, 0, 2), gridPart: 'a' });
+  assert.deepEqual([lay.s.gridPerSet, gridOf(lay).count], [2, 8]);
+});
+
 test('autoPlanTyped: saved fields over the defaults; nothing saved, unknown or of the wrong type = the default', () => {
   const d = autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 });
   assert.deepEqual(autoPlanTyped(d, undefined), d);
@@ -219,12 +246,19 @@ test('TODO 378: a layout file saved with Machine max (machineL / machineW) opens
   assert.equal('machineL' in input || 'machineW' in input, false);
 });
 
-test('TODO 373b: the typed fields for several parts: the tightest gap and gripper, the limits on all parts, Mode and Turns; a row as cells', () => {
+test('TODO 373b: the typed fields for several parts: gap and gripper ranges, the limits on all parts, Mode and Turns; a row as cells', () => {
   const jumbo = { jumboL: 123, jumboW: 42, rollW: 74 }, input = (over) => manyInput(jumbo, typed({ gapX: r(3, 9), gapY: r(5), ...over }));
-  assert.deepEqual(input(), { ...jumbo, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 }, gap: 5, grip: 15,
-    mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
+  assert.deepEqual(input(), { ...jumbo, printL: { min: 0, max: 0 }, printW: { min: 0, max: 0 },
+    gapX: { min: 3, max: 9, step: 1 }, gapY: { min: 5, max: 5, step: 1 }, grippers: { min: 15, max: 15, step: 1 },
+    mode: 'fill', maxSets: 0, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0, tolerance: 0.1 });
   const sets = input({ mode: 'sets', maxSets: '2', turns: 'free', upsAll: { min: '3', max: '12' } });
   assert.deepEqual([sets.maxSets, sets.rotations, sets.minParts, sets.maxParts], [2, 'free', 3, 12]);
+  // TODO 398: No time limit is off by default, remembered when saved, and reaches the search only when ticked
+  assert.equal(autoPlanDefaults({ gapX: 8, gapY: 8, grip: 15 }).noLimit, false);
+  assert.equal(autoPlanTyped(typed(), { noLimit: true }).noLimit, true);
+  assert.equal(autoPlanTyped(typed(), { noLimit: 'yes' }).noLimit, false);
+  assert.deepEqual([input({ noLimit: true }).noLimit, 'noLimit' in input()], [true, false]);
+  assert.equal(thisSheetInput({ w: 100, h: 100, area: { x: 0, y: 0, w: 100, h: 100 }, fixed: [] }, typed({ noLimit: true })).noLimit, true);
   assert.deepEqual(input({ turnStep: '100' }).rotations, [0, 100, 200, 300]);
   assert.deepEqual(input({ turnStep: '180' }).rotations, [0, 180]);
   assert.equal(input({ turnStep: '1' }).rotations.length, 360);
@@ -245,7 +279,9 @@ const SHEET = { w: 1000, h: 700, area: { x: 10, y: 20, w: 980, h: 660 }, fixed: 
 
 test('TODO 373c: This sheet takes gap, Mode, Turns and the Ups limits; print size ranges and Grippers are not read', () => {
   const input = thisSheetInput(SHEET, typed({ mode: 'sets', maxSets: '2', gapX: r(4), gapY: r(6), printL: { min: '9', max: '1' }, grip: r(-1) }));
-  assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed }, gap: 6, mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0 });
+  assert.deepEqual(input, { sheet: { w: 100, h: 70, area: SHEET.area, fixed: SHEET.fixed },
+    gapX: { min: 4, max: 4, step: 1 }, gapY: { min: 6, max: 6, step: 1 },
+    mode: 'sets', maxSets: 2, rotations: [0, 90, 180, 270], minParts: 0, maxParts: 0, tolerance: 0.1 });
 });
 
 test('TODO 373c: a print size row sets the sheet (cm to mm), grippers and gap; This sheet sets nothing', () => {

@@ -13,7 +13,7 @@ import { openShortcuts } from './shortcutdlg.js';
 import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
-import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL } from './layout.js';
+import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL, usableArea } from './layout.js';
 import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
@@ -22,6 +22,8 @@ import * as Ed from './edit.js';
 import { follow as followGroups, remap as remapGroups, splice as spliceGroups, swap as swapGroups, copy as copyGroups, group as groupDrawing, ungroup as ungroupDrawing, groupOf, selectionOf, wholeGroup as wholeDrawingGroup } from './groups.js';
 import * as AD from './autodim.js';
 import { cyclePick } from './selection-cycle.js';
+import { polygonRegion, selectionGesture } from './selection-area.js';
+import { drawOrder } from './draw-order.js';
 import { SNAP_NAME, SNAP_MENU, snapTypes, lineSnaps, preferSnap } from './snap.js';
 import { pushView, popView } from './viewhist.js';
 import { restoreView } from './doc-view.js';
@@ -124,6 +126,7 @@ const shapingStore = idbStore('project-d-shaping', 'settings', 'Shaping settings
 let ownBindings = SC.bindings(), ownCommands = SC.commandsFor(ownBindings);
 let clipboard = null;
 let selectionCycle = null;
+const selectionArea = selectionGesture();
 const ribbon = { mode: 'full', last: 'full', tab: 'Home', flyout: false, panel: null, rail: true, guideSnap: true };
 const docker = { width: 290, layWidth: null, folded: false, folds: {} };       // layWidth: the Layout tabs' own remembered width (null = 30% of the window)
 const strip = { on: true, saved: [], recent: [] };
@@ -297,6 +300,8 @@ const state = {
   snapPreview: false,              // Select hover markers, remembered on this PC
   grid: false,
   snapTypes: snapTypes(),          // per-type ticks, remembered on this PC
+  snapOne: null,                   // TODO 390: the one-shot override for the next point ('end', 'mid' ... or 'none'); snapMiss: its last click found no such snap
+  snapMiss: false,
   ortho: false,                    // the ORTHO toggle: a sticky Shift (picks kept straight along X or Y from the first point)
   dynamicInput: true,
   polar: { on: true, inc: 15 }, otrack: true,   // the POLAR (increment in degrees) and OTRACK toggles, remembered on this PC (track.js, mock-up R7a)
@@ -1173,9 +1178,14 @@ function renderTabs() {
       b.addEventListener('click', () => { state.doc = i; showDoc(); });
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault(); hideMenu();
-        if (d.pdf?.pages > 1 || d.empty || (!d.raw && !d.lay && !d.cmp)) return;
-        const r = b.getBoundingClientRect();
-        const menu = popMenu(e.clientX || r.left, e.clientY || r.bottom, [['Duplicate', () => duplicateTab(d)]]);
+        const r = b.getBoundingClientRect(), art = !!(d.raw || d.lay || d.cmp), printable = d.lay ? LD.placedAll(shownLayout(d)).length > 0 : art;          // TODO 392b: on every tab; a row that cannot act there is greyed with its reason (exportSource says nothing for an empty sheet)
+        const menu = popMenu(e.clientX || r.left, e.clientY || r.bottom, [
+          ['New layout', newLayoutTab],
+          ['Duplicate', () => duplicateTab(d), null, art && !(d.pdf?.pages > 1), null, !art ? 'Nothing in this tab to duplicate yet' : d.pdf?.pages > 1 ? 'A PDF with pages cannot be duplicated' : undefined],
+          ['Rename…', () => renameTab(d, b)],
+          ['Delete', () => closeTab(d)],
+          '-',
+          ['PDF / Print…', () => { state.doc = state.docs.indexOf(d); showDoc(); exportPdf(); }, null, printable, null, printable ? undefined : 'Nothing in this tab to print yet']]);
         menu.addEventListener('keydown', (key) => key.stopPropagation());
         menu.querySelector('button').focus();
       });
@@ -1184,6 +1194,29 @@ function renderTabs() {
   const on = ui.tabs.querySelector('.dtab.on');
   if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   updateTabFades();
+}
+
+/** TODO 392b: the tab's name is edited in place: Enter keeps it, Esc cancels, an empty name stays open (a layout's own name follows). */
+function renameTab(d, b) {
+  const input = h('input', { class: 'fld tabname', type: 'text', value: d.name, 'aria-label': 'Tab name', 'data-testid': 'tab-rename', autocomplete: 'off', spellcheck: 'false' });
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    const name = input.value.trim();
+    if (keep && !name) { input.setAttribute('aria-invalid', 'true'); note('Type a name for the tab'); input.focus(); return; }
+    done = true;
+    if (keep && name !== d.name) { d.name = name; if (d.lay) d.lay.name = name; }
+    renderTabs();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(!!input.value.trim()));
+  for (const ev of ['click', 'pointerdown', 'contextmenu']) input.addEventListener(ev, (e) => e.stopPropagation());
+  const box = h('span', { class: 'dtab' + (b.classList.contains('on') ? ' on' : ''), 'data-kind': b.dataset.kind }, input);   // not inside the tab's button: a text box in a button does not take typing
+  b.replaceWith(box);
+  input.focus(); input.select();
 }
 
 /** A new unsaved tab owns its artwork and state, with no saved paths, recovery entry or caches. */
@@ -1360,6 +1393,7 @@ function showDoc() {
   showStartScreen(!!curDoc().parked);
   const changed = shownDoc !== curDoc();
   if (changed) {
+    cancelSelectionArea();
     // Callers have already changed state.doc; the global view still belongs to shownDoc.
     if (shownDoc) shownDoc.view = { ...view, ...canvasSize() };
     shownDoc = curDoc();
@@ -2025,6 +2059,7 @@ function setDimType(type) {
 }
 
 function setTool(id) {
+  cancelSelectionArea();
   state.arrangePoint = null; state.distributeRect = null;
   if (state.paste) cancelPaste();
   state.orthoAsk = false;
@@ -2044,7 +2079,7 @@ function setTool(id) {
   if (drawId && !drawTarget()) { note('Drawing tools work on a drawing tab or a layout'); return; }
   if (state.draw && DR.toolBusy(state.draw) && drawId) drawApply(DR.toolFinish(state.draw));      // a line or polyline in progress ends (and keeps what it has)
   if (id === 'step' && !curLay()) { note('Step and repeat is on a layout tab: New layout, or Add to layout'); return; }
-  state.tool = id;
+  state.tool = id; state.snapOne = null;
   state.text.cursorInput = null; state.text.hover = null; state.text.askHeight = false;
   state.pointLast = null;
   state.pointDoc = curDoc();
@@ -2157,6 +2192,8 @@ function buildCanvas() {
   const zoomLevel = buildZoomLevel();
   ui.fitBtn = h('button', { class: 'tog on', type: 'button', onclick: fitView }, 'Fit');
   ui.rubber = h('div', { class: 'rubber', hidden: true, 'data-testid': 'rubber' });
+  ui.selectionPath = s('path');
+  ui.selectionArea = h('div', { class: 'selection-area', hidden: true, 'aria-hidden': 'true', 'data-testid': 'selection-area' }, s('svg', {}, ui.selectionPath));
   ui.dropHint = h('div', { class: 'pop drophint', hidden: true, 'data-testid': 'drop-hint' });
   ui.hintPill = h('div', { class: 'pop hintpill', hidden: true, 'data-testid': 'hint-pill' });
   ui.rulerTop = h('div', { class: 'ruler top', 'data-axis': 'top', 'data-testid': 'ruler-top', title: 'Drag down to make a horizontal guide' });
@@ -2199,7 +2236,7 @@ function buildCanvas() {
     placeTextEditor();
   });
   ui.textArea.addEventListener('blur', () => { if (state.text.ed) textCommit(); });
-  ui.canvas = h('div', { class: 'canvas', 'data-testid': 'canvas' }, ui.svg, ui.gridDisplay, ui.dcanvas, ui.ovlWrap, ui.tip, ui.measTag,ui.textHint, ui.textEd, ui.rubber, ui.dropHint, ui.picker, ui.bgPicker, ui.rulerTop, ui.rulerLeft, ui.rulerCorner, ui.guideTip, ui.contourPanel = buildContourPanel(), ui.balPic, ui.balSheets,
+  ui.canvas = h('div', { class: 'canvas', 'data-testid': 'canvas' }, ui.svg, ui.gridDisplay, ui.dcanvas, ui.ovlWrap, ui.tip, ui.measTag,ui.textHint, ui.textEd, ui.rubber, ui.selectionArea, ui.dropHint, ui.picker, ui.bgPicker, ui.rulerTop, ui.rulerLeft, ui.rulerCorner, ui.guideTip, ui.contourPanel = buildContourPanel(), ui.balPic, ui.balSheets,
     h('div', { class: 'canvas-notices' }, ui.cmdUI.fade, ui.gripHint, ui.matchHint, ui.hintPill), ui.cmdUI.drawer, ui.cmdUI.bar, buildJumboView(),
     h('div', { class: 'zoombox', onmousedown: (e) => { if (state.text.ed) e.preventDefault(); } },       // zoom buttons keep the focus in an open edit box
       h('button', { class: 'tog', type: 'button', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, domIcon('minus', 12)),
@@ -2424,10 +2461,10 @@ function openAutoPlanDialog(onSkip) {
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
   openAutoPlan({ onSkip, title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
-    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), saved: lay.autoPlan,
+    gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
-      return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed } : null;
+      return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed, grippers: [st.gripTop, st.gripRight, st.gripBottom, st.gripLeft] } : null;
     },
     onTyped: (typed) => { d.lay.autoPlan = structuredClone(typed); d.dirty = true; renderTabs(); },        // saved with the layout, no undo step
     onApply: (set, partId) => applyAutoPlan(d, set, parts.find((p) => p.id === partId)?.part),
@@ -2437,17 +2474,20 @@ function openAutoPlanDialog(onSkip) {
 
 /**
  * A many-part Auto plan row clicked: the packed parts become placed parts, one undo step. A print size row (set) takes the parts that were on the
- * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" (set null) keeps them, the pack went round them.
+ * sheet off first (the search packed an empty one; drawn objects stay); "This sheet" keeps them, the pack went round them.
  */
 function applyAutoPlanMany(d, placements, set, parts) {
   if (curDoc() !== d) return;
   const lay = d.lay;
   pushLay(d, null, '', 'Auto plan');
-  if (set) {
+  if (set?.sheetW !== undefined) {
     lay.placed = lay.placed.filter((p) => lay.parts[p.partId]?.obj);
-    lay.s.gridPart = null;
+    clearLiveGrid(lay);
     Object.assign(lay.s, set, { stripCut: null });
-  } else bakeLiveGrid(lay);
+  } else {
+    bakeLiveGrid(lay);
+    if (set) Object.assign(lay.s, set);
+  }
   const n = addPacked(lay, placements, (id) => parts.find((p) => p.id === id)?.part);
   state.gapSel = null; gapSig = '';
   touch(); syncFields(); update();
@@ -2459,11 +2499,13 @@ function applyAutoPlan(d, set, part) {
   if (curDoc() !== d) return;
   pushLay(d, null, '', 'Auto plan');
   if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
+  delete d.lay.s.gridPerSet;
   Object.assign(d.lay.s, set);
   if (set.stripCut) d.jumboKind = set.stripCut.kind;     // the Jumbo view shows the jumbo that was cut
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
   touch(); syncFields(); update();
-  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${set.cols} × ${set.rows} ups. Ctrl+Z takes it back`);
+  const ups = set.gridPerSet ? layout.count : `${set.cols} × ${set.rows}`;
+  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${ups} ups. Ctrl+Z takes it back`);
 }
 
 /**
@@ -3057,7 +3099,11 @@ export function openNestDialog(counts = null, autoRun = false) {
 function bakeLiveGrid(lay) {
   const L = lay.s.gridPart && LD.gridOf(lay);
   if (L && L.count) bakeGrid(lay, 'g' + uid(), LD.placedAll(lay, L).filter((p) => p.src === 'grid').map(placementOf), L);
+  clearLiveGrid(lay);
+}
+function clearLiveGrid(lay) {
   lay.s.gridPart = null;
+  delete lay.s.gridPerSet;
 }
 /** Packed placements onto the layout, selected; a part not on it yet is copied from `partOf(id)`. Returns how many. */
 function addPacked(lay, placements, partOf) {
@@ -3104,7 +3150,7 @@ function removeFromLayout(id) {
   const contours = lay.placed.filter((p) => p.ct && cids.has(p.ct));
   lay.placed = lay.placed.filter((p) => p.partId !== id && !contours.includes(p));
   for (const p of contours) if (!lay.placed.some((q) => q.partId === p.partId) && lay.s.gridPart !== p.partId) delete lay.parts[p.partId];
-  if (lay.s.gridPart === id) lay.s.gridPart = null;
+  if (lay.s.gridPart === id) clearLiveGrid(lay);
   delete lay.parts[id];
   touch(); update();
   note(`${name} taken off this layout`);
@@ -3349,7 +3395,7 @@ function gLooseMany(g, sels) {
     gMark(g);
     const grid = placedNow.filter((q) => q.src === 'grid'), base = g.lay.placed.length;
     bakeGrid(g.lay, 'g' + uid(), grid.map(placementOf), layout);       // an applied grid too: a selected copy changes it
-    g.lay.s.gridPart = null; g.loosened = true;
+    clearLiveGrid(g.lay); g.loosened = true;
     return ps.map((p) => (p.src === 'loose' ? p.i : base + p.i));
   }
   return ps.map((p) => p.i);
@@ -3722,30 +3768,37 @@ function lockSel(on) {
   say(on ? `${name} locked: it cannot be moved, turned, mirrored or deleted until you unlock it` : `${name} unlocked`, loosenedNote(r.g));
 }
 
-/** A layout window or crossing box picks eligible parts and their groups; Shift adds. */
-function layoutBoxSelect(r, e) {
+/** A layout window or crossing area picks eligible parts and their groups. */
+function layoutBoxSelect(r, e, area = null) {
   const lay = curLay();
   if (!lay) return;
-  if (!r.moved) {
+  if (!area && !r.moved) {
     // an empty click with the Select (or Shape: its nodes go with it) tool clears; Ctrl/Cmd keeps; Stretch / Step / Contour picks stay
     if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { selectMany([]); update(); note('Selection cleared'); } else if (state.gapSel?.gid && !selIdxs().length) { state.gapSel = null; update(); } }
     else if (selIdxs().length > 1 && !r.shift) { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); }
     return;
   }
-  const a = sheetAt(r.x, r.y), b = sheetAt(e.clientX, e.clientY), crossing = e.clientX < r.x;
+  const a = area ? sheetAt(...area.start) : sheetAt(r.x, r.y), b = sheetAt(e.clientX, e.clientY), crossing = area ? area.crossing : e.clientX < r.x;
   const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  const polygon = area?.polygon?.map(([x, y]) => sheetAt(x, y)), region = polygon && polygonRegion(polygon, crossing);
+  const hit = (p) => (!polygon || region) && PL.boxHit(lay.parts[p.partId], p, box, crossing, region);
   const eligible = partSelectable;
   const seen = new Set(), hits = [];
   placedNow.forEach((p, i) => {
     if (state.mod?.kind === 'stretch' && p.lock && PL.boxHit(lay.parts[p.partId], p, box, crossing)) state.mod.lockMessage = LOCKED;
-    if (seen.has(i) || !eligible(p) || !PL.boxHit(lay.parts[p.partId], p, box, crossing)) return;
+    if (seen.has(i) || !eligible(p) || !hit(p)) return;
     const grp = groupIdxs(i).filter((k) => eligible(placedNow[k]));
     grp.forEach((k) => seen.add(k));
     hits.push(...grp);
   });
-  if (!hits.length) { note(crossing ? 'No part touches that box' : 'No part lies fully inside that box'); return; }
-  const add = r.shift || e.shiftKey || state.mod?.kind === 'stretch' && state.mod.stage === 'pick', cur = add ? selIdxs() : [];
-  selectMany([...cur, ...hits.filter((k) => !cur.includes(k))], null, stretchSelection(curDoc().stretchSelection, add, crossing ? [] : hits, crossing ? { x0: a[0], y0: a[1], x1: b[0], y1: b[1] } : null));
+  if (!hits.length) {
+    if (area) { selectMany([]); update(); }
+    note((crossing ? 'No part touches that ' : 'No part lies fully inside that ') + (polygon ? 'lasso' : 'box'));
+    return;
+  }
+  const add = area ? area.add : r.shift || e.shiftKey || state.mod?.kind === 'stretch' && state.mod.stage === 'pick', cur = add ? selIdxs() : [];
+  const stretchBox = crossing ? (polygon ? { polygon } : { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }) : null;
+  selectMany([...cur, ...hits.filter((k) => !cur.includes(k))], null, stretchSelection(curDoc().stretchSelection, add, crossing ? [] : hits, stretchBox));
   update();
   const n = selIdxs().length;
   note(`${n} part${n === 1 ? '' : 's'} selected` + (n > 1 ? ' (the numbers show the order they were picked)' : ''));
@@ -3754,33 +3807,99 @@ function layoutBoxSelect(r, e) {
 function layoutMenu(e) {
   const hit = e.target.closest && e.target.closest('[data-i]');
   if (hit) { const i = Number(hit.dataset.i); if (!selIdxs().includes(i)) { selectMany(groupIdxs(i), i); update(); } }
-  const items = selItems();                                        // Group, Ungroup and Delete are in the shared Edit menu (canvasMenu)
-  canvasMenu(e, items.length ? [['Duplicate', duplicate, 'Ctrl+D'], ['Mirror X', () => mirrorSel('x'), 'MX'],
-    ['Lock', () => lockSel(true), null, items.some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, items.some((x) => x.p.lock)],
+  const items = selItems();
+  canvasMenu(e, items.length ? [['Duplicate', duplicate, 'Ctrl+D'], canvasRow('Mirror X', () => mirrorSel('x'), 'MX', items.some((x) => x.p.lock) && 'Unlock the selection first'),
+    canvasRow('Lock', () => lockSel(true), null, items.every((x) => x.p.lock) && 'The selection is already locked'),
+    canvasRow('Unlock', () => lockSel(false), null, items.every((x) => !x.p.lock) && 'The selection is already unlocked'),
     ['Measure from here', () => { setTool('measure'); measurePoint(curDoc(), sheetAt(e.clientX, e.clientY)); }]] : []);
 }
 const deselectAll = () => { const d = editable(); if (d) setSel(d, new Set()); else if (curLay()) { selectMany([]); update(); } };
-/** TODO 388b: the canvas right-click menu with no tool on: AutoCAD's Default menu (nothing selected) or Edit menu (a selection), with the commands D has; `own` = this tab's own items, a group on top. */
+const canvasRow = (name, fn, hint, reason) => [name, fn, hint, !reason, null, reason || undefined];
+/** TODO 392a: AutoCAD's Default and Edit menus, with this tab's own actions at the top. */
 function canvasMenu(e, own = []) {
-  const lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
+  const tab = curDoc(), lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
   if (!n && activeCmd()) return;                                   // a tool is on: right-click is Enter there, not a menu
-  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name)), can = !!(lay || d);
-  const repeat = [last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !!last];
-  const paste = ['Paste', pasteSelection, 'Ctrl+V', can];
+  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name));
+  const noTarget = !lay && !d && (tab?.cmp ? 'Show and select a snapshot with an open source drawing' : 'Open a drawing or layout first');
+  const noView = !tab && 'Open a tab first';
+  const noSelection = noTarget || ((lay ? state.hidden.parts || !placedNow.some((p) => !partHid(p)) : !edIndex(d).shown.some((i) => !lockedEnt(d, i))) && 'There are no selectable objects here');
+  const repeat = canvasRow(last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !last && 'No commands run yet');
+  const all = canvasRow('Select all', cmd('selectall'), 'Ctrl+A', noSelection);
+  const submenu = (name, rows, open = popMenu) => [name, null, '›', true, null, undefined, (x, y) => open(x, y, rows)];
   if (!n) {
-    popMenu(e.clientX, e.clientY, [repeat, '-', paste, '-',
-      ['Undo', () => undoCurrent(), 'Ctrl+Z', !!state.paste || !!state.grip || !!historyOf(curDoc())?.canUndo], ['Redo', () => undoCurrent(true), 'Ctrl+Y', !!historyOf(curDoc())?.canRedo],
-      ['Pan', cmd('pan')], ['Zoom extents', cmd('fit'), 'Ctrl+0'], '-',
-      ['Select all', cmd('selectall'), 'Ctrl+A', can], ['Quick select…', cmd('qselect'), null, can], ['Options…', showOptions]]);
+    const hist = historyOf(tab), hiddenSource = tab?.cmp && cmpSelected(tab.cmp)?.visible === false;
+    const historyReason = (forward) => {
+      if (!hist?.[forward ? 'canRedo' : 'canUndo']) return forward ? 'Nothing to redo' : 'Nothing to undo';
+      if (hiddenSource && hist[forward ? 'redoHistory' : 'undoHistory'] !== tab.hist) return noTarget;
+      return '';
+    };
+    const pasteTarget = tab?.cmp ? d : undefined, pasteReason = tab?.cmp ? noTarget : !tab || tab.model || tab.parked || (!d && !lay && !!tab.raw) ? noTarget : '';
+    const paste = (inPlace) => pasteTarget ? () => pasteSystem(inPlace, pasteTarget) : inPlace ? pasteInPlace : pasteSelection;
+    popMenu(e.clientX, e.clientY, [repeat, '-',
+      canvasRow('Undo', () => undoCurrent(), 'Ctrl+Z', historyReason(false)), canvasRow('Redo', () => undoCurrent(true), 'Ctrl+Y', historyReason(true)), '-',
+      submenu('Clipboard', [canvasRow('Paste', paste(false), 'Ctrl+V', pasteReason), canvasRow('Paste to original place', paste(true), 'Ctrl+Shift+V', pasteReason)], pasteCanvasMenu),
+      canvasRow('Pan', cmd('pan'), null, noView), submenu('Zoom', [canvasRow('Window', zoomWindow, 'ZW', noView),
+        canvasRow('Previous', zoomPrevious, 'ZP', !tab?.viewHist?.length && 'There is no earlier view on this tab'), canvasRow('Extents', cmd('fit'), 'Ctrl+0', noView)]), '-',
+      all, canvasRow('Quick select…', cmd('qselect'), null, noTarget), ['Options…', showOptions]]);
     return;
   }
-  const grouped = lay ? n > 1 && !wholeGroup() : n > 1 && !wholeDrawingGroup(d.raw.groups, d.sel), grouping = lay ? items.some((x) => x.p.g) : [...d.sel].some((i) => groupOf(d.raw.groups, i));
+  const grouped = lay ? wholeGroup() : wholeDrawingGroup(d.raw.groups, d.sel);
+  const hasGroup = lay ? items.some((x) => x.p.g) : [...d.sel].some((i) => groupOf(d.raw.groups, i));
+  const locked = (lay ? items.some((x) => x.p.lock) : [...d.sel].some((i) => lockedEnt(d, i))) && 'Unlock the selection first';
+  const mod = (label, name, key) => canvasRow(label, cmd(name), key, (name !== 'copy' && locked) || (!modOk(name) && `${label} is unavailable for this selection`));
   popMenu(e.clientX, e.clientY, [...own, ...(own.length ? ['-'] : []), repeat, '-',
-    ['Cut', cutSelection, null, !!d], ['Copy', copySelection, 'Ctrl+C'], paste, '-',
-    ['Delete', () => (lay ? deletePlaced() : deleteSelection()), 'Del'], ['Move', cmd('move'), 'MV', modOk('move')], ['Copy selection', cmd('copy'), 'CO', modOk('copy')], ['Scale', cmd('scale'), 'SC', modOk('scale')],
-    ['Rotate', cmd('rotate'), 'RO', modOk('rotate')], ['Mirror', cmd('mirror'), 'MI', modOk('mirror')], '-',
-    ['Group', groupSel, 'Ctrl+G', grouped], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', grouping], '-',
+    submenu('Clipboard', [canvasRow('Cut', cutSelection, null, locked), ['Copy', copySelection, 'Ctrl+C']]),
+    canvasRow('Delete', lay ? deletePlaced : deleteSelection, 'Del', locked),
+    mod('Move', 'move', 'MV'), mod('Copy selection', 'copy', 'CO'), mod('Scale', 'scale', 'SC'), mod('Rotate', 'rotate', 'RO'), mod('Mirror', 'mirror', 'MI'), '-',
+    submenu('Group', [canvasRow('Group', groupSel, 'Ctrl+G', n < 2 ? 'Select two or more objects' : grouped && 'The selection is already one group'),
+      canvasRow('Ungroup', ungroupSel, 'Ctrl+Shift+G', !hasGroup ? 'Select a group first' : lay && A.oneItem(placedNow, selIdxs()) >= 0 && 'A part and its contour stay attached')]),
+    submenu('Draw Order', drawOrderRows(d, items, locked)), '-',
+    all,
     ['Select similar…', () => popMenu(e.clientX, e.clientY, similarItems(d))], ['Deselect all', deselectAll, 'Esc'], '-', ['Properties', () => setPtab('drawing'), 'Ctrl+1']]);
+}
+
+function drawOrderRows(d, items, locked) {
+  const list = d ? d.raw.entities : placedNow, picked = d ? [...d.sel] : items.map((x) => x.i), selected = new Set(picked);
+  const reason = locked || (d && picked.some((i) => list[i].type === 'IMAGE') && 'Pictures on drawings are painted under the linework');
+  return [[true, 'Bring to Front'], [false, 'Send to Back']].map(([front, label]) => {
+    const order = !reason && drawOrder(list.length, selected, front);
+    return canvasRow(label, () => changeDrawOrder(d, list, picked, order, label), null,
+      reason || (!order && `The selection is already at the ${front ? 'front' : 'back'}`));
+  });
+}
+
+function changeDrawOrder(d, list, picked, order, label) {
+  const at = new Map(order.map((i, k) => [i, k]));
+  if (d) {
+    const next = { entities: order.map((i) => list[i]), blocks: d.raw.blocks, sel: picked.map((i) => at.get(i)) };
+    if (!commit(d, next, label)) return;
+    note(label);
+    return;
+  }
+  const tab = curDoc(), lay = tab.lay, g = startGesture(tab, label), grid = list.findIndex((p) => p.src === 'loose');
+  const count = grid < 0 ? list.length : grid;
+  const bake = order.slice(0, count).some((i, k) => i !== k), firstGrid = lay.placed.length;
+  gMark(g);
+  if (bake) gLooseMany(g, [0]);
+  const start = bake ? 0 : count;
+  lay.placed = order.slice(start).map((i) => lay.placed[i < count ? firstGrid + list[i].i : list[i].i]);
+  selectMany(picked.map((i) => at.get(i)));
+  gCommit(g); update(); say(label, loosenedNote(g));
+}
+
+async function pasteCanvasMenu(x, y, rows) {
+  const menu = popMenu(x, y, rows);
+  if (clipboard || !rows[0][3]) return;
+  try {
+    const permission = await navigator.permissions.query({ name: 'clipboard-read' });
+    if (permission.state === 'prompt') return;
+    if (permission.state === 'granted' && (await navigator.clipboard.read()).some((item) => item.types.some((type) => type.startsWith('image/')))) return;
+  } catch { /* No readable system clipboard. */ }
+  if (ui.ctx !== menu || clipboard) return;
+  for (const row of menu.querySelectorAll('button')) {
+    row.disabled = true;
+    row.title = 'Copy an object or picture first';
+  }
 }
 
 // ---- Rulers and guides (TODO 38; mock-up R4c): mm rulers along the top and left of the canvas; guides are dragged out of them ----
@@ -4486,9 +4605,15 @@ function popMenu(x, y, items) {
   const m = h('div', { class: 'pop ctxmenu', role: 'menu', 'data-testid': 'ctx-menu' }, items.map((it) => {
     if (it instanceof HTMLElement) return it;
     if (it === '-') return h('div', { class: 'msep', role: 'separator' });
-    const [text, fn, hint, enabled, svg, title] = it;                 // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
+    const [text, fn, hint, enabled, svg, title, submenu] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
     const b = h('button', { class: 'mi', type: 'button', role: 'menuitem', disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, width: 1.5, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
-    b.addEventListener('click', (e) => { e.stopPropagation(); hideMenu(); fn(); });
+    if (submenu) b.setAttribute('aria-haspopup', 'menu');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const row = submenu && b.getBoundingClientRect();
+      hideMenu();
+      if (submenu) submenu(row.right, row.top); else fn();
+    });
     return b;
   }));
   document.body.append(m);
@@ -4520,9 +4645,14 @@ async function textMenu(x, y, box) {
   const ro = box.readOnly || box.disabled, has = box.selectionStart == null ? !!getSelection().toString() : box.selectionStart !== box.selectionEnd;   // a number box has no selectionStart
   const clip = await navigator.clipboard?.readText().catch(() => '');
   const run = (cmd, arg) => () => { box.focus(); document.execCommand(cmd, false, arg); };         // execCommand fires the same input event typing does
+  const cmd = box === ui.cmdUI?.input, recent = cmd ? ui.cmdUI.recent() : [];            // TODO 392b: the command line also gets Recent commands, Copy history and Options
+  let row;                                                                                // the Recent commands row: its submenu opens beside it
   const m = popMenu(x, y, [
+    ...(cmd ? [['Recent commands', () => popMenu(row.right, row.top, recent.map((name) => [name.toUpperCase(), () => ui.cmdUI.go(name)])), '›', recent.length > 0, null, recent.length ? undefined : 'No commands run yet'],
+      ['Copy history', () => ui.cmdUI.copyHistory()], ['Options…', showOptions], '-'] : []),
     ['Cut', run('cut'), 'Ctrl+X', has && !ro], ['Copy', run('copy'), 'Ctrl+C', has], ['Paste', run('insertText', clip), 'Ctrl+V', !!clip && !ro],
     '-', ['Select all', () => { box.focus(); box.select(); }, 'Ctrl+A', !!box.value]]);
+  if (cmd) row = m.querySelector('button').getBoundingClientRect();
   m.addEventListener('mousedown', (e) => e.preventDefault());                                        // the click keeps the box focused and its selection
 }
 
@@ -5796,6 +5926,7 @@ function commandBlocked(cmd) {
 /** A command of the table started by its name (typed in the bar, a history line, Space on the drawing). */
 function runCommand(cmd) {
   if (!cmd || commandBlocked(cmd)) return;
+  cancelSelectionArea();
   const n = cmd.name;
   if (DIM_OF[n]) { if (cmpDoc() && !cmpEdit()) return; if (dimTarget()) setDimType(DIM_OF[n]); else note('Dimensions work on a drawing tab or a layout: open one first'); }
   else if (DO[n]) DO[n]();
@@ -6197,6 +6328,7 @@ function applyHidden() {
 const canvasSize = () => { const r = ui.canvas.getBoundingClientRect(); return { w: Math.max(r.width, 1), h: Math.max(r.height, 1) }; };
 
 function applyView(gesture = false) {
+  if (selectionArea.open) cancelSelectionArea();       // the first corner is in screen pixels: a zoom or pan would move it in the drawing (391a)
   const { w, h: ch } = canvasSize();
   const step = G.rulerTicks(0, 0, view.scale, 16).major * view.scale;
   ui.gridDisplay.style.backgroundSize = `${step}px ${step}px`;
@@ -6317,23 +6449,18 @@ function paintOverlay(gesture = false) {
     let key = null;
     if (d?.lay) {
       if (!state.hidden.parts) {
-        const byPart = new Map(), liftedBy = new Map(), drag = pdrag?.moved ? pdrag.idxs : null, gripped = new Set(state.grip && state.grip.d.vlay === d ? gripShown(state.grip).map((e) => state.grip.d.at.get(state.grip.ents ? state.grip.ents.get(e) : state.grip.ent)) : []);       // the objects a grip drags are drawn by the overlay only
+        const drag = pdrag?.moved ? pdrag.idxs : null, gripped = new Set(state.grip && state.grip.d.vlay === d ? gripShown(state.grip).map((e) => state.grip.d.at.get(state.grip.ents ? state.grip.ents.get(e) : state.grip.ent)) : []);       // the objects a grip drags are drawn by the overlay only
+        const hiDim = gripDoc()?.layDim?.p;       // the selected dimension is drawn solid in the selection colour (TODO 345b3)
+        const mark = cssVar('--mark', '#c2410c'), selection = cssVar('--selection', '#4f46e5');
         for (const p of placedNow) {
           if (partHid(p) || p.src === 'loose' && gripped.has(p.i)) continue;
-          const to = p.src === 'loose' && drag?.includes(p.i) ? liftedBy : byPart;
-          if (!to.has(p.partId)) to.set(p.partId, []);
-          to.get(p.partId).push(p);
-        }
-        const hiDim = gripDoc()?.layDim?.p;       // the selected dimension is drawn solid in the selection colour, as on a drawing tab (TODO 345b3)
-        for (const [id, part] of Object.entries(d.lay.parts)) {
+          const part = d.lay.parts[p.partId], to = p.src === 'loose' && drag?.includes(p.i) ? lifted : calls;
           const fl = state.text.ed?.dim?.raw === part.raw ? state.text.ed.dim.fl : part.fl;
-          const slotsOf = (list) => list.map((p) => placedMat(part, p, state.sheetH));
-          for (const [list, to] of [[byPart.get(id) || [], calls], [liftedBy.get(id) || [], lifted]]) {
-            const on = list.filter((p) => !p.off && p !== hiDim), outside = list.filter((p) => p.off);          // a part off the sheet is drawn in the mark colour
-            if (on.length) to.push({ fl, off: part.off, factor: part.factor || 1, slots: slotsOf(on) });
-            if (outside.length) to.push({ fl, off: part.off, factor: part.factor || 1, slots: slotsOf(outside), tint: cssVar('--mark', '#c2410c') });
-            if (list.includes(hiDim) && !hiDim.off) to.push({ fl, off: part.off, factor: 1, slots: slotsOf([hiDim]), tint: cssVar('--selection', '#4f46e5') });
-          }
+          const tint = p.off ? mark : p === hiDim ? selection : undefined, factor = part.factor || 1;
+          const slot = placedMat(part, p, state.sheetH), prev = to.at(-1);
+          // Batch adjacent copies only, so an intervening part keeps its place in the paint order.
+          if (prev && prev.fl === fl && prev.off === part.off && prev.tint === tint && prev.factor === factor) prev.slots.push(slot);
+          else to.push({ fl, off: part.off, factor, slots: [slot], tint });
         }
       }
       key = layKey(base);
@@ -6700,7 +6827,7 @@ function attachCanvasEvents() {
     if (state.snapPreview || (ownMark && e.button === 0)) paintOverlay();
     altPick = false;
     if (!e.altKey && selectionCycle) { selectionCycle = null; renderCommand(); }
-    if (e.button !== 0 || !e.altKey || !['select', 'step'].includes(state.tool) || state.setlen || state.match || state.colourTool || state.zwin || state.grip || state.mod || state.entityDrag || e.target.closest('.zoombox, .jumboview, .contourpanel, .preflightpanel, input, textarea, button')) return;
+    if (e.button !== 0 || !e.altKey || selectionArea.open || !['select', 'step'].includes(state.tool) || state.setlen || state.match || state.colourTool || state.zwin || state.grip || state.mod || state.entityDrag || e.target.closest('.zoombox, .jumboview, .contourpanel, .preflightpanel, input, textarea, button')) return;
     altPick = true;
     suppressAltUp = true;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -6734,6 +6861,8 @@ function attachCanvasEvents() {
     }
   }, true);
   let pan = null, drag = null, lrub = null, lmod = null, wheelAt = 0;                        // lrub: a rubber band started on an empty bit of a layout's sheet
+  let areaPointer = null, areaUp = false;
+  const startArea = (e) => { selectionArea.down(e); areaPointer = e.pointerId; capture(c, e); };
   c.addEventListener('wheel', (e) => {
     e.preventDefault();
     const p = local(e);
@@ -6741,7 +6870,14 @@ function attachCanvasEvents() {
     wheelAt = e.timeStamp;
     zoomAt(Math.exp(-e.deltaY * 0.0015), p.x, p.y, true);
   }, { passive: false });
+  // TODO 390: a left click with an override waiting takes a point of that kind only: where the last hover found none, nothing is taken and the override stays; after the click it ends
   c.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !snapOne() || e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;       // the panels the main pointerdown skips take no point
+    snapOneTaken = false;
+    if (state.snapOne !== 'none' && snapLast === null) { e.stopImmediatePropagation(); e.preventDefault(); state.snapMiss = true; renderCommand(); }
+  }, true);
+  c.addEventListener('pointerdown', (e) => {
+    areaUp = false;
     if (e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;
     if (state.paste && e.button === 0) { e.preventDefault(); if (pasteMove(e)) placePaste(); return; }
     if (state.eatteditAsk && e.button === 0) { attributePick(e, true); e.preventDefault(); return; }
@@ -6752,7 +6888,11 @@ function attachCanvasEvents() {
     const rl = e.target.closest && e.target.closest('.ruler'), gh0 = e.target.closest && e.target.closest('[data-guide]');
     if (e.button === 0 && rl && !rl.classList.contains('corner')) { guideDown(e, rl.dataset.axis === 'top' ? 'y' : 'x', null); if (gdrag) { capture(c, e); } return; }
     if (e.button === 0 && gh0 && guideTarget() && (curLay() || state.tool === 'select') && !state.setlen && state.tool !== 'pan' && state.tool !== 'measure' && !guideTarget().s.guidesLock) { guideDown(e, gh0.dataset.axis, Number(gh0.dataset.guide)); if (gdrag) { capture(c, e); } return; }
-    if (e.button === 0 && cmpDoc() && cmpSelected(cmpDoc().cmp)?.visible === false && !['pan', 'measure'].includes(state.tool)) { cmpEdit(); return; }
+    if (e.button === 0 && e.pointerType === 'mouse' && selectionArea.open && selectionAreaDoc()) { startArea(e); return; }
+    if (e.button === 0 && cmpDoc() && cmpSelected(cmpDoc().cmp)?.visible === false && !['pan', 'measure'].includes(state.tool)) {
+      if (state.tool !== 'select' || activeCmd()) cmpEdit();
+      return;
+    }
     if (e.button === 0 && state.tool === 'select' && cmpDown(e)) return;
     if (e.button === 1 || (e.button === 0 && state.tool === 'pan')) {
       e.preventDefault();
@@ -6795,10 +6935,15 @@ function attachCanvasEvents() {
           const sel = new Set(d.sel);
           drag.move = state.entityDrag = { d, sel, raw: d.raw.entities, from: dragGrabPoint(d, drag.p, sel), copy: e.ctrlKey || e.metaKey };
         }
+        if (e.pointerType === 'mouse' && selectionAreaDoc() === d && !drag.dim && !drag.move && Ed.hitEntity(edIndex(d), ...drag.p, pickTol(d)) < 0) {
+          drag = null; startArea(e); return;
+        }
         capture(c, e);
       }
       if (curLay() && (state.tool === 'select' || state.tool === 'shape' || state.tool === 'step' || state.tool === 'contour' || (layModLive() && state.mod.stage === 'pick'))) {
+        const area = e.pointerType === 'mouse' && selectionAreaDoc();
         if (placedDown(e)) { if (state.tool === 'shape' && pdrag?.kind === 'move') pdrag = null; capture(c, e); }       // TODO 139a: the Shape tool picks objects, it does not move them
+        else if (area && !layEntityAt(e)) startArea(e);
         else if (!gh) { lrub = { x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, moved: false }; capture(c, e); }
       } else if (layModLive()) { lmod = { x: e.clientX, y: e.clientY, shift: e.shiftKey, moved: false }; lengthenDown(mdoc(curDoc()), lmod); capture(c, e); }
     }
@@ -6823,6 +6968,10 @@ function attachCanvasEvents() {
     if (state.drawingRotate?.drag) drawingRotateMove(e);
     if (lrub) { if (!lrub.moved && Math.hypot(e.clientX - lrub.x, e.clientY - lrub.y) > 4) lrub.moved = true; if (lrub.moved) showRubber(lrub, e); }
     const d = pointTarget();
+    if (e.pointerType === 'mouse' && (selectionArea.open || areaPointer === e.pointerId) && selectionAreaDoc()) {
+      const area = selectionArea.move(e);
+      if (area) showSelectionArea(area);
+    }
     if (state.penDrag) penDragMove(e);
     if (drawLive() && !state.penDrag?.moved) drawHoverAt(state.drawDoc, e.clientX, e.clientY, e.shiftKey, e.ctrlKey);
     if (d && modLive()) modHover(d, e.clientX, e.clientY, e.shiftKey);
@@ -6841,7 +6990,7 @@ function attachCanvasEvents() {
     else if (drag?.moved && drag.move) {
       if (state.entityDrag === drag.move) moveSelectionTo(drag.move, e);
     }
-    else if (drag && drag.moved && !picking) showRubber(drag, e);
+    else if (drag && drag.moved && !picking) showRubber(drag, e, e.pointerType === 'mouse' && !!selectionAreaDoc());
     const act = state.setlen || (state.tool === 'measure' ? state.meas : null);
     if (d && act && act.pts.length < 2) { act.hover = pickPoint(d, toDrawing(d, e.clientX, e.clientY), act.pts, e.shiftKey, true); paintOverlay(); }
     if (d && state.dim && dimTarget()) dimHover(d, toDrawing(d, e.clientX, e.clientY), e.shiftKey);
@@ -6869,6 +7018,19 @@ function attachCanvasEvents() {
     pan = null; c.classList.remove('panning');
   };
   c.addEventListener('pointerup', (e) => {
+    if (e.button === 0 && areaPointer === e.pointerId) {
+      areaPointer = null; areaUp = true;
+      const d = selectionAreaDoc(), area = d && selectionArea.up(e);
+      if (!d) cancelSelectionArea();
+      else if (selectionArea.open) showSelectionArea(selectionArea.move(e));
+      else ui.selectionArea.hidden = true;
+      if (area && d.lay) layoutBoxSelect(null, e, area);
+      else if (area) {
+        const drawingPoint = ([x, y]) => toDrawing(d, x, y);
+        boxSelect(d, drawingPoint(area.start), drawingPoint(area.end), area.add, area.crossing, { polygon: area.polygon?.map(drawingPoint) });
+      }
+      return;
+    }
     if (state.penDrag && e.button === 0) penDragEnd(e);
     if (gdrag) guideUp();
     if (state.sheetDrag && !state.sheetDrag.hot) sheetUp(e);
@@ -6920,17 +7082,18 @@ function attachCanvasEvents() {
       }
       else if (!editable()) { /* a layout tab: its placed parts are picked by the page itself (data-i) */ }
       else if (was.moved && state.tool === 'shape') shapeBox(d, was.p, p, e.shiftKey || was.shift);       // TODO 139a
-      else if (was.moved) boxSelect(d, was.p, p, e.shiftKey || was.shift, e.clientX < was.x);
+      else if (was.moved) boxSelect(d, was.p, p, e.shiftKey || was.shift, e.clientX < was.x);       // a press on an object falls back to the box (the lasso starts only on empty canvas)
       else clickSelect(d, was.p, e.shiftKey || was.shift || e.ctrlKey || e.metaKey);
     }
     end();
     state.entityDrag = null;
   });
-  c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
-  c.addEventListener('mousedown', (e) => { if (curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
-  c.addEventListener('dblclick', (e) => { if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e)) textDblClick(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
+  c.addEventListener('pointerup', (e) => { if (e.button === 0 && snapOneTaken) { snapOneTaken = false; snapOneEnd(); } });       // after the tool took its point (390)
+  c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (!areaUp && gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
+  c.addEventListener('mousedown', (e) => { if (areaPointer === null && curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
+  c.addEventListener('dblclick', (e) => { if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e)) textDblClick(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
   c.addEventListener('mousedown', (e) => { if (e.button === 0 && state.tool === 'text' && !e.target.closest('.texted, .zoombox, .contourpanel')) e.preventDefault(); });      // the click places a text: it must not take the focus from the box it opens
-  c.addEventListener('pointercancel', () => { if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
+  c.addEventListener('pointercancel', () => { cancelSelectionArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
   c.addEventListener('auxclick', (e) => e.preventDefault());
   c.addEventListener('contextmenu', (e) => {                       // right-click an outline on a drawing tab: Extract part… and the other things to do with it
     e.preventDefault();
@@ -6971,7 +7134,14 @@ function attachCanvasEvents() {
 }
 
 // ---- keeping the panels in step with the layout ----
+/** TODO 390: the status line, plus the one-shot snap override while one waits. */
 function renderCommand() {
+  if (selectionArea.open && !selectionAreaDoc()) cancelSelectionArea();
+  renderCommandBase();
+  const o = snapOne();
+  if (o) ui.hist.textContent += '   ' + (state.snapMiss ? `No ${SNAP_NAME[o]} snap here` : o === 'none' ? 'Next point: no snap' : 'Next point snaps to: ' + SNAP_NAME[o]);
+}
+function renderCommandBase() {
   if (state.distributeRect) { ui.hist.textContent = 'Command: DISTRIBUTE'; ui.prompt.textContent = activeCmd().prompt; return; }
   if (state.arrangePoint) { ui.hist.textContent = 'Command: ALIGN'; ui.prompt.textContent = activeCmd().prompt; return; }
   if (state.paste) { ui.hist.textContent = 'Command: PASTE'; ui.prompt.textContent = activeCmd().prompt; return; }
@@ -6982,11 +7152,11 @@ function renderCommand() {
   ui.cmdUI.status(cycling ? state.msg : '');
   measTagPlace();
   if (ui.modAsk) ui.modAsk.hidden = !((modLive() || layModLive()) && (state.mod.kind === 'mirror' && state.mod.stage === 'erase' || state.mod.kind === 'align' && state.mod.stage === 'scale'));
+  if (state.zwin) { ui.hist.textContent = 'Command: ZOOM   Window'; ui.prompt.textContent = 'Drag a box with the left button to zoom into it (Esc cancels):'; return; }
   const cm = cmpDoc();
   if (cm && state.tool === 'select' && !state.grip && !state.drawingRotate && !state.guideDrag) { cmpCommand(cm.cmp); return; }
   if (state.dsOpen) { ui.hist.textContent = 'Command: DIMSTYLE   Dimension style'; ui.prompt.textContent = 'Preset, arrow size, text height, decimals, gap, units and text position. OK applies, Esc cancels:'; return; }
   const t = TOOLS.find((x) => x.id === state.tool), lay = curLay(), ed = editable();
-  if (state.zwin) { ui.hist.textContent = 'Command: ZOOM   Window'; ui.prompt.textContent = 'Drag a box with the left button to zoom into it (Esc cancels):'; return; }
   if (state.colourTool && colourDoc() === state.colourTool.d) {
     const t = state.colourTool;
     ui.hist.textContent = 'Command: ' + t.kind.toUpperCase() + (state.msg ? '   ' + state.msg : '');
@@ -7012,6 +7182,7 @@ function renderCommand() {
   ui.hist.textContent = gd ? `Command: GUIDE   Dragging a ${gd.axis === 'y' ? 'horizontal' : 'vertical'} guide from the ${gd.axis === 'y' ? 'top' : 'left'} ruler (Esc cancels)` : rs ? `Command: ROTATE   Pivot: ${fmt(rp[0])}, ${fmt(rp[1])}` : (state.tool === 'select' || state.tool === 'step') && nSel > 1 ? `Command: SELECT   ${wholeGroup() ? `Group of ${nSel}` : `${nSel} parts selected`} (Shift-click adds or removes a part)` : state.tool === 'step' && lay
     ? `Command: STEP   Part: ${gp ? gp.name : '(none)'}   Gap X <5>: ${state.gapX}   Gap Y <5>: ${state.gapY}   Click a gap between rows or columns for extra room`
     : state.tool === 'contour' && (ed || lay) ? 'Command: CONTOUR   ' + contourCommandText()
+    : state.tool === 'select' && ed && !cmpDoc() ? 'Command: SELECT   Click an unselected object to select it or a selected object for rotate arrows. Shift / Ctrl toggles objects or adds an area. On empty canvas, drag a lasso or click two rectangle corners. Esc cancels the area or clears the selection. Right-click for Select connected / Extract part…'
     : state.tool === 'select' && ed ? 'Command: SELECT   Click an unselected object to select it; click a selected object for rotate arrows. To pick one, click empty space first or Shift+click the others away. Shift / Ctrl adds or removes, drag a box, Esc clears. Right-click: Select connected / Extract part…'
     : state.tool === 'dimension' && (ed || lay) ? 'Command: ' + dimTypeRow(state.dimType)[4]
     : state.tool === 'leader' && ed ? 'Command: LEADER'
@@ -7641,8 +7812,14 @@ function copySelection() {
   note(`Copied ${d.sel.size} drawing object${d.sel.size === 1 ? '' : 's'}`);
 }
 function cutSelection() {
-  if (!editable()?.sel.size) return;
-  copySelection(); deleteSelection();
+  if (curLay()) {
+    const items = selItems();
+    if (!items.length) return;
+    if (items.some((x) => x.p.lock)) { note(LOCKED); return; }
+    copySelection(); deletePlaced();
+  } else if (editable()?.sel.size) {
+    copySelection(); deleteSelection();
+  }
 }
 let copyMarker = '';       // the text the last in-app Ctrl+C put on the system clipboard (TODO 111c): that text there means the in-app objects are the latest copy
 function markCopy() {
@@ -7650,7 +7827,8 @@ function markCopy() {
   try { navigator.clipboard.writeText(copyMarker).catch((err) => console.warn('Copy: system clipboard not written', err)); } catch (err) { console.warn('Copy: system clipboard not written', err); }
 }
 /** Edit > Paste, the ribbon, Ctrl+Shift+V: read the system clipboard (a picture from another program?), else the in-app objects. Ctrl+V itself arrives as a `paste` event. */
-async function pasteSystem(inPlace) {
+async function pasteSystem(inPlace, source) {
+  const tab = curDoc();
   let image = null, text = '';
   try {
     for (const it of await navigator.clipboard.read()) {
@@ -7659,17 +7837,18 @@ async function pasteSystem(inPlace) {
       if (it.types.includes('text/plain')) text = await (await it.getType('text/plain')).text();
     }
   } catch { /* refused or empty: the in-app objects */ }
-  return pasteFrom(image, text, inPlace);
+  if (source && (curDoc() !== tab || editable() !== source)) { note('Paste: the source drawing changed, paste again'); return; }
+  return pasteFrom(image, text, inPlace, source);
 }
 function pasteSelection() { return pasteSystem(false); }
 function pasteInPlace() { return pasteSystem(true); }
-function pasteFrom(image, text, inPlace) {
+function pasteFrom(image, text, inPlace, source) {
   if (!ui.startScreen.hidden) { note('Open or start a drawing first'); return; }       // the Start screen: no paste behind it (as every other key there)
-  return pasteChoice(image, text, copyMarker) === 'picture' ? pastePicture(image) : pasteClipboard(inPlace);
+  return pasteChoice(image, text, copyMarker) === 'picture' ? pastePicture(image, source) : pasteClipboard(inPlace, clipboard, source);
 }
 /** A picture from another program: drawn to a canvas and stored as PNG (long side at most 4096 px), then follow paste like the objects: an IMAGE on a drawing or PDF sheet, a layout object on a layout (TODO 111c). */
-async function pastePicture(blob) {
-  let tab = curDoc();
+async function pastePicture(blob, source) {
+  const active = curDoc(), tab = source || active;
   if (tab?.cmp) { note('Pictures paste in Drawings and Layouts tabs'); return; }
   if (!tab || tab.model || tab.parked) { note('Paste: open a drawing or layout first'); return; }
   let bitmap;
@@ -7682,7 +7861,7 @@ async function pastePicture(blob) {
   canvas.width = canvas.height = 0;
   if (!isPng(px)) { note('Paste: could not read this picture'); return; }
   await preloadPictures([{ k: 'i', px }]);
-  if (tab !== curDoc()) { note('Paste: the tab changed, paste again'); return; }
+  if (active !== curDoc() || source && editable() !== source) { note('Paste: the tab changed, paste again'); return; }
   if (!tab.raw && !tab.lay) ensureScratch(tab);
   const d = tab.lay ? tab : editable(), r = ui.canvas.getBoundingClientRect();
   if (!d) { note('Paste: open a drawing or layout first'); return; }
@@ -7694,10 +7873,10 @@ async function pastePicture(blob) {
     if (!part) { note('Paste: could not put the picture on the sheet'); return; }
     return pasteClipboard(false, { parts: { [part.id]: part }, placed: [LD.objectPlacement(part)] });
   }
-  return pasteClipboard(false, { raw: { header: {}, layers: {}, ltypes: {}, blocks: {}, entities: [pic] }, factor: d.factor, name: 'Picture' });
+  return pasteClipboard(false, { raw: { header: {}, layers: {}, ltypes: {}, blocks: {}, entities: [pic] }, factor: d.factor, name: 'Picture' }, source);
 }
-async function pasteClipboard(inPlace, snap = clipboard) {
-  const d = cmpDoc() || editable() || curDoc();
+async function pasteClipboard(inPlace, snap = clipboard, source) {
+  const d = source || cmpDoc() || editable() || curDoc();
   if (!snap) { note('Nothing to paste: copy drawing objects first'); return; }
   if (!d) { note('Paste: open a drawing or layout first'); return; }       // the Start screen: Paste is always on now
   if (!d?.cmp && !d?.lay && !editable()) {
@@ -7939,41 +8118,58 @@ function pivotSnap(d, p, alt) {
   if (q[2]) { pivotHit = q; ui.canvas.dataset.pivotSnap = q[2]; }       // the test waits on this, not on canvas pixels
   return q;
 }
-const snapPoint = (d, p, skip = -1, extra = [], from = null) => {
+/** TODO 390: the one-shot snap override ('end', 'mid' ... or 'none') from the Shift+right-click menu: for the next point only, and only while a tool asks for one. */
+function snapOne() { if (state.snapOne && !toolAsks()) state.snapOne = null; return state.snapOne; }
+/** The snaps in effect: the override's one kind (even with SNAP off) or none at all, else the SNAP button and the ticked types. */
+const snapOnNow = () => { const o = snapOne(); return o ? o !== 'none' : state.snap; };
+const snapTypesNow = () => { const o = snapOne(); return o && o !== 'none' ? Object.fromEntries(Object.keys(SNAP_NAME).map((k) => [k, k === o])) : state.snapTypes; };
+function snapOneSet(o) { state.snapOne = o; state.snapMiss = false; snapLast = undefined; snapCycle = null; renderCommand(); paintOverlay(); }
+/** The override ends: the point was taken, Esc / Enter, or a tool command. */
+function snapOneEnd() { if (!state.snapOne) return; state.snapOne = null; state.snapMiss = false; snapCycle = null; renderCommand(); paintOverlay(); }
+let snapLast, snapOneTaken = false;       // snapLast: the last pick's snap kind (null = none, undefined = unknown); snapOneTaken: a click asked for a point while an override waited
+const snapPoint = (...a) => {
+  const q = snapPointAt(...a), ev = window.event?.type;
+  snapLast = q[2] || null;
+  if (state.snapMiss && q[2] === state.snapOne) { state.snapMiss = false; renderCommand(); }       // the hover found a snap of the override's kind: the "No ... snap here" goes
+  if (state.snapOne && (ev === 'pointerdown' || ev === 'pointerup')) snapOneTaken = true;
+  return q;
+};
+function snapPointAt(d, p, skip = -1, extra = [], from = null) {
   if (state.trk.d !== d) { trackClear(); state.trk.d = d; }
+  const on = snapOnNow(), types = snapTypesNow(), guides = on && !snapOne() && ribbon.guideSnap;          // guides are no snap kind: an override leaves them out
   const item = cmpEditingItem(d);
   if (item) {
     const mm = CMP.comparePoint(item, p), tol = 7 / view.scale;
-    const sn = state.snap && cmpDoc().cmp.items.filter((it) => it.visible).reduce((best, it) => {
-      const hit = it === item ? Ed.snapPick(edIndex(d), ...p, pickTol(d), state.snap, skip, state.snapTypes, extra, from) : null;
+    const sn = on && cmpDoc().cmp.items.filter((it) => it.visible).reduce((best, it) => {
+      const hit = it === item ? Ed.snapPick(edIndex(d), ...p, pickTol(d), on, skip, types, extra, from) : null;
       const candidate = it === item ? hit && { ...hit, x: hit.x * item.factor + item.offset[0], y: hit.y * item.factor + item.offset[1] } : cmpSnap(it, it.offset, mm);
-      return preferSnap(best, candidate, ...mm, tol, state.snapTypes);
+      return preferSnap(best, candidate, ...mm, tol, types);
     }, null);
     if (sn) return [...CMP.drawingPoint(item, [sn.x, sn.y]), sn.kind];
-    if (state.snap && ribbon.guideSnap) {
+    if (guides) {
       const hit = snapGuideBox([...mm, ...mm]);
       if (hit.hits.length) return [...CMP.drawingPoint(item, [mm[0] + hit.dx, mm[1] + hit.dy]), 'guide'];
     }
     return p.slice(0, 2);
   }
-  const ed = !d.lay && !d.cmp && edIndex(d), tol = pickTol(d), types = state.snapTypes;
-  let sn = d.cmp ? state.snap && d.cmp.items.filter((it) => it.visible).reduce((best, it) => preferSnap(best, cmpSnap(it, it.offset, p), ...p, tol, types), null) : d.lay ? state.snap && layoutSnap(d.lay.parts, snapPlaced(), state.sheetW, state.sheetH, ...p, tol, types, from, state)
-    : Ed.snapPick(ed, ...p, tol, state.snap, skip, types, extra, from);
-  if (state.snap && d.lay) for (const x of extra) sn = preferSnap(sn, x, ...p, tol, types);       // the tool's own points (a polyline's first point and vertices)
-  if (state.snap && ed) {
+  const ed = !d.lay && !d.cmp && edIndex(d), tol = pickTol(d);
+  let sn = d.cmp ? on && d.cmp.items.filter((it) => it.visible).reduce((best, it) => preferSnap(best, cmpSnap(it, it.offset, p), ...p, tol, types), null) : d.lay ? on && layoutSnap(d.lay.parts, snapPlaced(), state.sheetW, state.sheetH, ...p, tol, types, from, state)
+    : Ed.snapPick(ed, ...p, tol, on, skip, types, extra, from);
+  if (on && d.lay) for (const x of extra) sn = preferSnap(sn, x, ...p, tol, types);       // the tool's own points (a polyline's first point and vertices)
+  if (on && ed) {
     if (snapRef?.ed !== ed || snapRef && (!ed.vis[snapRef.piece.it] || (skip instanceof Set ? skip.has(ed.items[snapRef.piece.it].e) : ed.items[snapRef.piece.it].e === skip))) snapRef = null;
     const piece = Ed.snapReference(ed, ...p, tol, skip);
     snapWatch(piece ? { ed, piece } : null);
     if (snapRef && (!sn || sn.kind === 'near')) for (const candidate of lineSnaps(snapRef.piece, p, from)) sn = preferSnap(sn, candidate, ...p, tol, types);
   }
-  if (state.snap && d.lay) {
+  if (on && d.lay) {
     const placed = snapPlaced();
     if (snapRef?.d !== d || snapRef && (!placed.includes(snapRef.pl) || d.lay.parts[snapRef.pl.partId] !== snapRef.part)) snapRef = null;
     const ref = layoutReference(d.lay.parts, placed, ...p, tol);
     snapWatch(ref ? { ...ref, d } : null);
     if (snapRef && (!sn || sn.kind === 'near')) for (const candidate of lineSnaps(snapRef.piece, p, from)) sn = preferSnap(sn, candidate, ...p, tol, types);
   }
-  if (!d.lay && !sn && state.snap && ribbon.guideSnap) {
+  if (!d.lay && !sn && guides) {
     const f = d.factor || 1, hit = snapGuideBox([p[0] * f, p[1] * f, p[0] * f, p[1] * f]);
     if (hit.hits.length) sn = { x: p[0] + hit.dx / f, y: p[1] + hit.dy / f, kind: 'guide' };
   }
@@ -7981,20 +8177,20 @@ const snapPoint = (d, p, skip = -1, extra = [], from = null) => {
   if (snapCycle) {
     const same = snapCycle.d === d && snapCycle.ed === ed && snapCycle.skip === skip && snapCycle.from?.[0] === from?.[0] && snapCycle.from?.[1] === from?.[1];
     const hit = same && snapObjectCandidates(snapQuery, false);
-    if (state.snap && hit && hit.object === snapCycle.object && hit.e === snapCycle.e) sn = snapCycle.candidates[snapCycle.index];
+    if (on && hit && hit.object === snapCycle.object && hit.e === snapCycle.e) sn = snapCycle.candidates[snapCycle.index];
     else snapCycle = null;
   }
   return sn ? [sn.x, sn.y, sn.kind] : [p[0], p[1]];
-};
+}
 function snapObjectCandidates(q, candidates = true) {
-  const { d, ed, p, skip, from } = q, tol = pickTol(d), types = state.snapTypes;
+  const { d, ed, p, skip, from } = q, tol = pickTol(d), types = snapTypesNow();
   if (d.cmp) return null;
   if (d.lay) return layoutCandidates(d.lay.parts, snapPlaced(), state.sheetW, state.sheetH, ...p, tol, types, from, candidates, state);
   const e = Ed.snapObject(ed, ...p, tol, skip, types);
   return e < 0 ? null : { object: ed, e, candidates: candidates ? Ed.snapCandidates(ed, e, ...p, tol, types, from) : [] };
 }
 function snapTab(e) {
-  if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || state.orthoAsk || state.attdispAsk || state.eatteditAsk || !state.snap || !snapPointer || snapPointer.buttons && pdrag?.kind !== 'pivot' && state.drawingRotate?.drag?.kind !== 'pivot') return;
+  if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || state.orthoAsk || state.attdispAsk || state.eatteditAsk || !snapOnNow() || !snapPointer || snapPointer.buttons && pdrag?.kind !== 'pivot' && state.drawingRotate?.drag?.kind !== 'pivot') return;
   if (document.querySelector('.pop-back, .pdlg-back, dialog[open], [data-testid=ctx-menu], :popover-open')) return;
   if (e.target !== document.body && !ui.canvas.contains(e.target) || e.target.closest?.('input, textarea, select, button, a, [contenteditable=true]')) return;
   if (cursorDynamic() && DI.hasTyped(cursorInput())) return;
@@ -8112,10 +8308,10 @@ function drawingRotateOverlay(out) {
 
 /** The snap on the selected objects' own points near `point`: { x, y, kind } or null. It is the drag's grab and, before any press, the hover marker (TODO 340). */
 function ownSnap(d, point, sel) {
-  if (!state.snap) return null;
+  if (!snapOnNow()) return null;
   const ed = !d.lay && edIndex(d);
-  return d.lay ? placedSnap(d.lay.parts, [...sel].map((i) => placedNow[i]), ...point, pickTol(d), state.snapTypes)
-    : Ed.snapPick(ed, ...point, pickTol(d), state.snap, new Set(ed.shown.filter((i) => !sel.has(i))), state.snapTypes);
+  return d.lay ? placedSnap(d.lay.parts, [...sel].map((i) => placedNow[i]), ...point, pickTol(d), snapTypesNow())
+    : Ed.snapPick(ed, ...point, pickTol(d), snapOnNow(), new Set(ed.shown.filter((i) => !sel.has(i))), snapTypesNow());
 }
 function dragGrabPoint(d, point, sel) {
   const grab = ownSnap(d, point, sel);
@@ -8213,22 +8409,43 @@ function selectConnected(d) {
   if (next.has(last)) d.lastPick = last;
   note(`${next.size} ${next.size === 1 ? 'entity' : 'entities'} joined end to end selected`);
 }
-/** A dragged window or crossing box, chosen by the screen drag direction. */
-function boxSelect(d, a, b, add, crossing) {
+/** A window or crossing box or lasso, chosen by the screen direction. */
+function boxSelect(d, a, b, add, crossing, area = null) {
   add ||= state.mod?.kind === 'stretch' && state.mod.stage === 'pick';
-  const hit = (crossing ? Ed.crossBox : Ed.inBox)(edIndex(d), [a[0], a[1], b[0], b[1]]), free = (e) => !lockedEnt(d, e), got = new Set(hit);
-  const inside = [...selectionOf(d.raw.groups, hit.filter(free), crossing, free)], next = new Set(add ? d.sel : []);
+  const ed = edIndex(d), free = (e) => !lockedEnt(d, e);
+  const polygon = area?.polygon, eligible = (e) => free(e) && (!area || !!ed.byEnt[e]);
+  const hit = polygon ? Ed.inLasso(ed, polygon, crossing) : (crossing ? Ed.crossBox : Ed.inBox)(ed, [a[0], a[1], b[0], b[1]]);
+  const got = new Set(hit), inside = [...selectionOf(d.raw.groups, hit.filter(free), crossing, eligible)];
+  if (area && !inside.length) add = false;
+  const next = new Set(add ? d.sel : []);
   for (const e of inside) next.add(e);
-  setSel(d, next, stretchSelection(d.stretchSelection, add, crossing ? [] : inside, crossing ? { x0: a[0], y0: a[1], x1: b[0], y1: b[1] } : null));
+  const stretchBox = crossing ? (polygon ? { polygon } : { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }) : null;
+  setSel(d, next, stretchSelection(d.stretchSelection, add, stretchBox ? [] : inside, stretchBox));
   if (state.mod?.kind === 'stretch' && moveLocked(d, hit)) { state.mod.lockMessage = state.msg; return; }
   const held = d.raw.groups?.find((g) => g.selectable !== false && g.members.some((i) => !free(i)) && (crossing ? g.members.some((i) => got.has(i)) : g.members.every((i) => got.has(i))));       // a group with a member on a locked layer is not picked, as on a click
   if (held && moveLocked(d, held.members, 'pick')) return;
-  note(inside.length + (inside.length === 1 ? ' entity' : ' entities') + (crossing ? ' touching the box' : ' inside the box'));
+  note(inside.length + (inside.length === 1 ? ' entity' : ' entities') + (crossing ? ' touching the ' : ' inside the ') + (polygon ? 'lasso' : 'box'));
 }
-function showRubber(drag, e) {
+function selectionAreaDoc() {
+  return state.tool === 'select' && !state.dimHot && !activeCmd() ? curLay() ? curDoc() : editable() : null;
+}
+function showSelectionArea({ start, end, polygon, crossing }) {
+  const { left, top } = ui.canvas.getBoundingClientRect();
+  const points = polygon || [start, [end[0], start[1]], end, [start[0], end[1]]];
+  ui.selectionPath.setAttribute('d', 'M' + points.map(([x, y]) => (x - left) + ' ' + (y - top)).join('L') + 'Z');
+  ui.selectionArea.classList.toggle('crossing', crossing);
+  ui.selectionArea.hidden = false;
+}
+function cancelSelectionArea() {
+  if (!selectionArea.cancel()) return false;
+  ui.selectionArea.hidden = true;
+  return true;
+}
+function showRubber(drag, e, selection = false) {
   const r = ui.canvas.getBoundingClientRect(), x0 = Math.min(drag.x, e.clientX) - r.left, y0 = Math.min(drag.y, e.clientY) - r.top;
   const st = ui.rubber.style;
   ui.rubber.classList.toggle('crossing', !drag.zoom && e.clientX < drag.x);
+  ui.rubber.classList.toggle('selection-rubber', selection);
   st.left = x0 + 'px'; st.top = y0 + 'px'; st.width = Math.abs(e.clientX - drag.x) + 'px'; st.height = Math.abs(e.clientY - drag.y) + 'px';
   ui.rubber.hidden = false;
 }
@@ -9621,16 +9838,16 @@ function drawApply(r) {
   state.msg = r.msg || null; renderCommand(); paintOverlay();
 }
 /** Enter / Esc / right-click: the tool ends what it has (a line or polyline keeps it) and the acquired points go. */
-function drawFinish() { state.draw.cursorInput = null; trackClear(); state.draw.cont = contFrom(state.drawDoc); drawApply(DR.toolFinish(state.draw)); }
+function drawFinish() { state.draw.cursorInput = null; trackClear(); snapOneEnd(); state.draw.cont = contFrom(state.drawDoc); drawApply(DR.toolFinish(state.draw)); }
 /** Esc in the Pen: the whole path goes, nothing is made. */
 function drawCancel() { state.penDrag = null; state.draw.cursorInput = null; trackClear(); drawApply(DR.toolCancel(state.draw)); }
 const lastDrawn = new WeakMap();                                    // tab document → { shape (mm), live() }: the last shape drawn in it, where the Arc's Continue starts (347c)
 const contFrom = (d) => { const l = lastDrawn.get(d); return l && l.live() ? l.shape : null; };       // null once Undo or Erase took that shape out
 /** Shift+right-click while a tool asks for a point (TODO 72): Enter, Cancel, Close and Undo last point where they apply, then the snap types. → false when no such tool is on */
+const toolAsks = () => drawLive() || modLive() || (state.tool === 'measure' && !!measureTarget()) || (state.tool === 'dimension' && !!dimTarget());
 function toolMenu(e) {
   const T = drawLive() ? state.draw : null;
-  if (!T && !modLive() && !(state.tool === 'measure' && measureTarget()) && !(state.tool === 'dimension' && dimTarget())) return false;
-  const tick = (on, text) => (on ? '✓ ' : '  ') + text;
+  if (!toolAsks()) return false;
   const rows = [];
   if (T) {
     rows.push(['Enter', () => { state.msg = null; drawFinish(); }, 'Enter']);
@@ -9639,7 +9856,7 @@ function toolMenu(e) {
     if (T.kind === 'polyline' || T.kind === 'pen') rows.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
     rows.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
   } else rows.push(['Cancel', () => { setTool('select'); note('Cancelled'); }]);
-  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : [tick(state.snapTypes[kind], 'Snap: ' + SNAP_NAME[kind]), () => setSnapType(kind, !state.snapTypes[kind])])));
+  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : ['Snap: ' + SNAP_NAME[kind], () => snapOneSet(kind)])), ['Snap: None', () => snapOneSet('none')], '-', ['Snap settings...', () => document.getElementById('snap-types')?.showPopover()]);       // TODO 390: a pick is for the next point only; the ticked types stay
   popMenu(e.clientX, e.clientY, rows);
   return true;
 }
@@ -9681,7 +9898,7 @@ function drawCommit(d, kind, shapes) {
 function drawTyped(raw) {
   if (!drawLive()) return false;
   const T = state.draw, word = raw.trim().toLowerCase();
-  T.cursorInput = null;
+  T.cursorInput = null; snapOneEnd();       // a typed point, U or C ends a waiting snap override (390)
   if (word && !DR.toolBusy(T) && !DR.toolWords(T).has(word)) { const cmd = CB.resolve(word, 'draw', ownCommands); if (cmd && (TOOL_OF[cmd.name] || cmd.name) !== T.kind) { runCommand(cmd); return true; } }       // a command typed between two shapes
   state.msg = null; T.cont = contFrom(state.drawDoc);
   drawApply(DR.toolType(T, raw, drawingUnit()));
@@ -12099,6 +12316,14 @@ function textDblClick(e) {
   else if (hit >= 0 && ldrPseudo(d, hit)) ldrEdit(d, hit, ldrPseudo(d, hit).model);
 }
 
+/** Is a press on a placed part's own linework, also where its SVG hit path has none (Insert attribute text)? Then no selection area starts, as Drawings' hitEntity check (391a). */
+function layEntityAt(e) {
+  const d = curDoc(), point = toDrawing(d, e.clientX, e.clientY);
+  return !state.hidden.parts && placedNow.some((q) => {
+    const part = d.lay.parts[q.partId];
+    return part?.raw && !partHid(q) && Ed.hitEntity(partIndex(part), ...toPart(part, q, ...point), pickTol(d) / ((part.factor || 1) * (q.sc || 1))) >= 0;
+  });
+}
 /** Pick the top-level entity even on a locked layer, so the editor can explain the refusal. */
 function attributePick(e, command = false) {
   const d = dimTarget();
@@ -13181,6 +13406,7 @@ function editKey(e) {
     if (state.attdispAsk) { e.preventDefault(); state.attdispAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.orthoAsk) { e.preventDefault(); state.orthoAsk = false; ui.cmdUI.escape(); renderCommand(); return; }
     if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && e.target !== ui.jumboSwitch && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
+    if (cancelSelectionArea()) { e.preventDefault(); return; }
     if (ui.preflight && !ui.preflight.hidden && !activeCmd() && !ui.cmdUI.isOpen()) { closePreflight(); e.preventDefault(); return; }
     const wasOn = !!activeCmd(), shut = ui.cmdUI.escape();                 // Esc shuts the bar (and the history); a command that is on is cancelled too
     if (shut === 'drawer' || (shut === 'bar' && !wasOn)) return;
@@ -14702,7 +14928,7 @@ async function cmpCalc(c) {
 /** The Compare button also recalculates after an alignment or tolerance change. */
 async function cmpRun(d) { const done = cmpCalc(d.cmp); update(); await done; }
 /** A move or setting change marks the last result out of date, without calculating; a run still going is dropped. */
-function cmpMoved(d, refit = false) { const c = d.cmp; c.run = null; c.items = CMP.lineUpItems(c.items, c.mode); if (c.res) c.stale = true; update(refit && view.fitted); }
+function cmpMoved(d, refit = false) { cancelSelectionArea(); const c = d.cmp; c.run = null; c.items = CMP.lineUpItems(c.items, c.mode); if (c.res) c.stale = true; update(refit && view.fitted); }
 
 function cmpAdd(d, source, offset = null) {
   try {
@@ -15021,17 +15247,21 @@ function cmpWarm(c) {
 }
 /** The snap near sheet point p (mm) on a side drawn at offset o (follows the SNAP button): { x, y (mm), kind } or null. */
 function cmpSnap(sd, o, p) {
-  const f = sd.factor, sn = Ed.snapPick(cmpSnapEd(sd), (p[0] - o[0]) / f, (p[1] - o[1]) / f, 7 / (view.scale * f), state.snap, -1, state.snapTypes);
+  const f = sd.factor, sn = Ed.snapPick(cmpSnapEd(sd), (p[0] - o[0]) / f, (p[1] - o[1]) / f, 7 / (view.scale * f), snapOnNow(), -1, snapTypesNow());
   return sn && { x: sn.x * f + o[0], y: sn.y * f + o[1], kind: sn.kind };
 }
 /** Move the selected snapshot with the editor's snaps, without calculating differences. */
 function cmpDown(e) {
   const d = cmpDoc(), c = d && d.cmp, item = c && cmpSelected(c), ref = c && CMP.reference(c.items);
   if (!c || !item?.visible || !item.box) return false;
+  const p0 = sheetAt(e.clientX, e.clientY), m0 = [...item.offset], mode0 = c.mode;
+  if (e.pointerType === 'mouse' && !activeCmd()) {
+    const x = p0[0] - m0[0], y = p0[1] - m0[1], [x0, y0, x1, y1] = item.box, pad = 4 / view.scale;       // 4 px: the selection outline's pad (cmpBase), so a press on an edge line's end grabs the snapshot
+    if (x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad) return false;
+  }
   const source = editable(), p = source && toDrawing(source, e.clientX, e.clientY);
   if (source && (e.target.closest('[data-rot], [data-pivot]') || gripOn(source) && gripAt(source, e.clientX, e.clientY) || dimGrab(source, p)?.text)) return false;       // a press on the selected dimension's text moves it in its drawing (TODO 345a); on its line the snapshot moves, as before
   const target = ref === item ? c.items.find((x) => x !== item && x.checked && x.visible) : ref?.visible ? ref : null;
-  const p0 = sheetAt(e.clientX, e.clientY), m0 = [...item.offset], mode0 = c.mode;
   let grab, g;                        // looked up at the first move, so a click builds no snap index (150 000 entities: 350 ms, TODO 327)
   c.moving = true;
   let moved = false, manual = false, free = false, last = null;       // free: Alt was pressed in this drag, so this drop snaps to no object (guides stay)
@@ -15168,6 +15398,7 @@ async function init() {
   for (const type of ['keydown', 'keyup']) document.addEventListener(type, (e) => { if (e.key === 'Control') arcFlip(type === 'keydown'); });
   window.addEventListener('blur', () => arcFlip(false));
   document.addEventListener('keydown', snapTab, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Enter') snapOneEnd(); }, true);       // 390: Esc / Enter end a waiting snap override
   document.addEventListener('keydown', cursorKey, true);
   renderWorkArea();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { cssCache = null; renderWorkArea(); update(); });
