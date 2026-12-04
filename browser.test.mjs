@@ -13231,6 +13231,8 @@ try {
     await open();
     await tick('Plan B').check(); await tick('Plan C').check();
     for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    // no near rows (TODO 405): a timed search cut short on a slow runner lets one in as row 1, and a near row is never pinned first
+    await t('ap-tolerance').fill('0');
     await shows('ap-count', '4 print sizes');
     await run();
     await rows.nth(1).waitFor();
@@ -13293,7 +13295,7 @@ try {
     await shows('ap-part', '3 parts ticked');
     await shows('ap-count', 'This sheet, inside its own grippers (no jumbo set)');
     await t('ap-printL-max').fill('1');
-    await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2');
+    await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2'); await t('ap-tolerance').fill('0');
     await run();
     await becomes(() => rows.count(), 1);
     await becomes(async () => [await rows.nth(0).locator('button').textContent(), await rows.nth(0).locator('td').nth(1).textContent()], ['This sheet', '2 sets = 2 of each']);
