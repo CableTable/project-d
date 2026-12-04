@@ -175,16 +175,16 @@ export function mergeManyRows(rowLists, mode) {
 }
 
 /**
- * No time limit (TODO 406): where a worker's angle descent starts. starts: the angles as drawn (the first of degs) and each part at its least-box angle;
- * every second worker takes them the other way round, and the part order (which part's angle goes first) begins one part later per two workers,
- * so no two workers search alike. parts: largest first; degs: the angles a part may take.
+ * No time limit (TODO 406): where a worker's angle descent starts: start (the angles as drawn, the first of degs, or each part at its least-box angle,
+ * alternating by worker) and order (which part's angle goes first, one part later per two workers), so no two workers search alike. parts: largest first; degs: the angles a part may take.
  */
 export function descentStarts(parts, degs, worker = 0) {
   const box = (p, d) => { const [x0, y0, x1, y1] = polyBox(polyAt(p.poly, d)); return (x1 - x0) * (y1 - y0); };
   const starts = [parts.map(() => degs[0]), parts.map((p) => degs.reduce((a, d) => (box(p, d) < box(p, a) - 1e-6 ? d : a)))];
-  if (worker & 1) starts.reverse();
-  const shift = (worker >> 1) % parts.length;
-  return { starts, order: parts.map((_, i) => (i + shift) % parts.length) };
+  // one (start, order) pair per worker; when the drawn angles are already the least-box angles the two starts are the same, so only the order tells workers apart
+  const same = starts[0].join() === starts[1].join();
+  const shift = (same ? worker : worker >> 1) % parts.length;
+  return { start: starts[same ? 0 : worker & 1], order: parts.map((_, i) => (i + shift) % parts.length) };
 }
 
 /** Give each size all its legal clearance pairs before moving on. Tolerance runs once per size after that. */
@@ -376,10 +376,9 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
       }
       return { cur, row: curRow };
     };
-    const { starts, order } = descentStarts(largest, degs, input.worker), tried = [];
-    for (const start of starts) if (!hard()) tried.push(yield* descend(start, order));
-    if (!tried.length) return best;
-    const { cur } = tried.reduce((a, b) => (b.row && beats(b.row, a.row) ? b : a), tried[0]);
+    const { start, order } = descentStarts(largest, degs, input.worker);
+    if (hard()) return best;
+    const { cur } = yield* descend([...start], order);
     // settled: the best angles stay, each try a new order of the parts (the seed keeps growing, so a later round never replays an earlier one)
     for (const seed of manySeeds(input.worker, input.workers)) {
       if (hard()) break;

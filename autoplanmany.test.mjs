@@ -221,12 +221,14 @@ test('TODO 406: No time limit starts from the 5 s Run: its first round is never 
 test('TODO 406: with several workers No time limit gives each a different start: the angles as drawn or least box, and the part order', () => {
   const bar = (id, deg) => ({ id, poly: polyAt([[0, 0], [90, 0], [90, 10], [0, 10]], deg, 0, 0) });
   const parts = [bar('a', 30), bar('b', 60), bar('c', 100), bar('d', 20)], degs = Array.from({ length: 180 }, (_, i) => i);
-  const key = (w) => { const { starts, order } = descentStarts(parts, degs, w); return JSON.stringify([starts[0], order]); };
-  assert.equal(new Set([0, 1, 2, 3].map(key)).size, 4);
-  const { starts } = descentStarts(parts, degs, 0);
+  const key = (w, ps = parts) => { const { start, order } = descentStarts(ps, degs, w); return JSON.stringify([start, order]); };
+  assert.equal(new Set([0, 1, 2, 3].map((w) => key(w))).size, 4);
+  // drawn angles already least-box (level bars): the two starts are equal, the workers still differ
+  assert.equal(new Set([0, 1].map((w) => key(w, [bar('a', 0), bar('b', 0)]))).size, 2);
   const area = (p, d) => { const [x0, y0, x1, y1] = polyBox(polyAt(p.poly, d)); return (x1 - x0) * (y1 - y0); };
-  assert.deepEqual(starts[0], [0, 0, 0, 0], 'worker 0 starts from the drawn angles');
-  assert.ok(starts[1].every((d, i) => area(parts[i], d) < 901 && area(parts[i], 0) > 1000), 'the other start lays each bar level (box 900): ' + starts[1]);
+  assert.deepEqual(descentStarts(parts, degs, 0).start, [0, 0, 0, 0], 'worker 0 starts from the drawn angles');
+  const { start } = descentStarts(parts, degs, 1);
+  assert.ok(start.every((d, i) => area(parts[i], d) < 901 && area(parts[i], 0) > 1000), 'the other start lays each bar level (box 900): ' + start);
   // each worker really runs: worker 1 of 2 returns rows from its own start
   const input = { parts: parts.slice(0, 2), mode: 'sets', maxSets: 1, rotations: 'free', rollW: 20, gap: 2, grip: 3, printL: { min: 0, max: 30 }, printW: { min: 0, max: 20 }, noLimit: true };
   let t = 0, stopNow = false, rows = [];
