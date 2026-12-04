@@ -1,13 +1,13 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
 import { printSizeFits } from './autoplan.js';
-import { packSteps, compact, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, MAX_PIECES } from './nest.js';
+import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
 
 // ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
 export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
 const TOP = 10, MAX_TRIES = 300;
-const DROPS = 4, BEAM = 8, REFINE = [5, 2, 1];      // No time limit (TODO 398): the 403 packer's drop spacing (mm) and beam width; the angle steps round the best
+const DROPS = 4, BEAM = 8, STAGES = [[180, 15], [10, 5], [4, 2], [2, 1]];      // No time limit (TODO 398): the 403 packer's drop spacing (mm) and beam width; the angle descent's stages [span, step] round a part's best angle
 // shortcut: the packer takes whole degrees (nest.js packSteps), so the 0.5° step of the brief is left out
 const THIN = 0.05, GREEDY_TURNS = Array.from({ length: 24 }, (_, i) => i * 15);
 const division = (side, n) => Math.floor(side / n * 100 + 1e-6) / 100;   // cm, cut down to 0.01 as printsize.js fitDivision
@@ -174,6 +174,19 @@ export function mergeManyRows(rowLists, mode) {
   return tableRows(normal, near);
 }
 
+/**
+ * No time limit (TODO 406): where a worker's angle descent starts. starts: the angles as drawn (the first of degs) and each part at its least-box angle;
+ * every second worker takes them the other way round, and the part order (which part's angle goes first) begins one part later per two workers,
+ * so no two workers search alike. parts: largest first; degs: the angles a part may take.
+ */
+export function descentStarts(parts, degs, worker = 0) {
+  const box = (p, d) => { const [x0, y0, x1, y1] = polyBox(polyAt(p.poly, d)); return (x1 - x0) * (y1 - y0); };
+  const starts = [parts.map(() => degs[0]), parts.map((p) => degs.reduce((a, d) => (box(p, d) < box(p, a) - 1e-6 ? d : a)))];
+  if (worker & 1) starts.reverse();
+  const shift = (worker >> 1) % parts.length;
+  return { starts, order: parts.map((_, i) => (i + shift) % parts.length) };
+}
+
 /** Give each size all its legal clearance pairs before moving on. Tolerance runs once per size after that. */
 export function manyJobs(sizes, passes, nearPass, { noLimit, worker = 0, workers = 1 } = {}) {
   const jobs = sizes.flatMap((size, i) => passes.map((pass) => ({ size, i, pass })));
@@ -258,7 +271,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
   const { gap, grip, rotations, mode, parts } = input, better = order(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
-  const largest = [...parts].sort((a, b) => polyArea(b.poly) - polyArea(a.poly));    // the packer's own order (a stable sort)
+  const largest = [...parts].sort((a, b) => largerFirst(polyArea(a.poly), polyArea(b.poly)));    // the packer's own order (a stable sort)
   const free = rotations === 'free', degs = free ? Array.from({ length: 180 }, (_, i) => i) : rotations;
   const goes = (p) => degs.some((d) => { const [x0, y0, x1, y1] = polyBox(polyAt(p.poly, d)); return x1 - x0 <= area.w + 1e-6 && y1 - y0 <= area.h + 1e-6; });
   if (!parts.every(goes)) return null;
@@ -279,7 +292,10 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
   // Two thinned edges can each move by THIN. Leave room for clear()'s epsilon and the rounded placement.
   const clearGap = parts.some((p) => p.packed) ? Math.max(0, +gap || 0) + 2 * THIN + 0.000003 : undefined;
   let dirty = false;
-  const keep = (next) => { if (next.total && (!best || better(next, best) < 0)) { best = next; dirty = true; found?.(best); } };
+  const topOf = (r) => Math.max(...r.placements.map((pl) => polyBox(placedPoly(parts, pl))[3]));
+  // No time limit: a row also beats an equal one with a lower top edge (a roll's length counts in 0.5 cm: the angle descent and the settling need the finer step, TODO 406)
+  const beats = (r, base) => !base || better(r, base) < 0 || (input.noLimit && better(r, base) === 0 && topOf(r) < topOf(base) - 1e-6);
+  const keep = (next) => { if (next.total && beats(next, best)) { best = next; dirty = true; found?.(best); } };
   // `more` (No time limit): { seed, pack, tries }. Returns the best row of this try alone, null when it has none.
   const attempt = (angles, cut, more) => {
     const turn = { rotations: free ? 'all' : rotations, angles, fixed, clearGap, cutHit, ...more };
@@ -289,7 +305,35 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     else { const r = packSets(largest, area, gap, input.maxSets, turn, more?.pack.cut || cut); got(row(r.placements, r.sets)); }     // a beam pack is one step: only a stop cuts it
     return local;
   };
+  // The 5 s Run's search of this size: `budget` ms. The set turns (Best fit: 90°, half of it) go first and are never cut before they have a row, except by the Run's cap.
+  // No time limit runs it first and goes on from its best (TODO 406); only a Stop cuts it short there.
+  const stopped = input.noLimit ? hard : () => false;
+  const quick = () => {
+    const start = now(), first = start + (free ? budget / 2 : budget), until = Math.min(end, start + budget);
+    attempt(null, () => { const c = now() >= end || stopped() || (!!best && now() >= first); if (c && cutHit) cutHit.on = true; return c; });     // Sets keeps its whole sets when cut
+    if (free) {
+      // Greedy orders take at most the random tries' half. Random angles use the remaining time.
+      const greedyUntil = Math.min(until, now() + budget / 2), greedyCut = () => stopped() || now() >= greedyUntil;
+      const seen = new Set(), rnd = mulberry32(1), variants = lru();
+      const maxSets = mode === 'sets' ? input.maxSets || Infinity : null;
+      for (let seed = 0; seed < MAX_TRIES && !greedyCut(); seed++) {
+        const indices = largest.map((_, i) => i);
+        if (seed) for (let i = indices.length - 1; i > 0; i--) {
+          const j = Math.floor(rnd() * (i + 1));
+          [indices[i], indices[j]] = [indices[j], indices[i]];
+        }
+        const key = indices.join(',');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const r = packGreedy(largest, indices, maxSets, { area, gap, fixed, clearGap, variants }, greedyCut);
+        keep(row(r.placements, r.sets));
+      }
+      const cut = () => stopped() || now() >= until;
+      for (let seed = 1; !cut(); seed++) attempt(freeTry(seed, parts.length).angles, cut);
+    }
+  };
   if (input.noLimit) {
+    quick();
     // Rounds: this runs until the slice (ms, set by the caller each round) is over, then settles (compacts the best found) and pauses.
     const cutSlice = () => hard() || ((shareSlice || !!best) && now() >= slice.end);
     const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard };
@@ -306,25 +350,36 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
       if (now() >= slice.end) { settle(); yield; }
       return r;
     };
-    // each part's angle in turn: the sweep (Best fit: every 15°, Angle step: its own angles), then Best fit's smaller steps round the best; passes until none helps
-    const sweep = free ? GREEDY_TURNS : degs, cur = largest.map(() => sweep[0]);
-    let curRow = yield* look(cur);
-    const test = function* (p, a) {
-      const next = cur.map((v, i) => (i === p ? a : v));
-      if (seen.has(next.join()) || hard()) return false;
-      const r = yield* look(next);
-      if (!r || (curRow && better(r, curRow) >= 0)) return false;
-      cur[p] = a;
-      curRow = r;
-      return true;
-    };
-    for (let moved = true; moved && !hard();) {
-      moved = false;
-      for (let p = 0; p < cur.length; p++) {
-        for (const a of sweep) moved = (yield* test(p, a)) || moved;
-        if (free) for (const d of REFINE) for (const s of [-d, d]) moved = (yield* test(p, (cur[p] + s + 360) % 360)) || moved;
+    // one part's angle at a time: the sweep (Best fit: 15° steps round its best angle, Angle step: its own angles), then Best fit's smaller steps round the best;
+    // passes until none helps. Returns { cur (the angles), row }
+    const sweep = free ? GREEDY_TURNS : degs;
+    const descend = function* (cur, order) {
+      let curRow = yield* look(cur);
+      const test = function* (p, a) {
+        const next = cur.map((v, i) => (i === p ? a : v));
+        if (seen.has(next.join()) || hard()) return false;
+        const r = yield* look(next);
+        if (!r || !beats(r, curRow)) return false;
+        cur[p] = a;
+        curRow = r;
+        return true;
+      };
+      for (const [span, step] of free ? STAGES : [[0, 1]]) {
+        const ks = [];
+        for (let k = -span; k <= span; k += step) if (k) ks.push(k);
+        for (let moved = true; moved && !hard();) {
+          moved = false;
+          for (const p of order) {
+            for (const k of free ? ks : sweep) moved = (yield* test(p, free ? (cur[p] + k + 360) % 360 : k)) || moved;      // free: round the part's best so far
+          }
+        }
       }
-    }
+      return { cur, row: curRow };
+    };
+    const { starts, order } = descentStarts(largest, degs, input.worker), tried = [];
+    for (const start of starts) if (!hard()) tried.push(yield* descend(start, order));
+    if (!tried.length) return best;
+    const { cur } = tried.reduce((a, b) => (b.row && beats(b.row, a.row) ? b : a), tried[0]);
     // settled: the best angles stay, each try a new order of the parts (the seed keeps growing, so a later round never replays an earlier one)
     for (const seed of manySeeds(input.worker, input.workers)) {
       if (hard()) break;
@@ -332,29 +387,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     }
     return best;
   }
-  // `budget` ms a size. The set turns (Best fit: 90°, half of it) go first and are never cut before they have a row, except by the Run's cap
-  const start = now(), first = start + (free ? budget / 2 : budget), until = Math.min(end, start + budget);
-  attempt(null, () => { const c = now() >= end || (!!best && now() >= first); if (c && cutHit) cutHit.on = true; return c; });     // Sets keeps its whole sets when cut
-  if (free) {
-    // Greedy orders take at most the random tries' half. Random angles use the remaining time.
-    const greedyUntil = Math.min(until, now() + budget / 2), greedyCut = () => now() >= greedyUntil;
-    const seen = new Set(), rnd = mulberry32(1), variants = lru();
-    const maxSets = mode === 'sets' ? input.maxSets || Infinity : null;
-    for (let seed = 0; seed < MAX_TRIES && !greedyCut(); seed++) {
-      const indices = largest.map((_, i) => i);
-      if (seed) for (let i = indices.length - 1; i > 0; i--) {
-        const j = Math.floor(rnd() * (i + 1));
-        [indices[i], indices[j]] = [indices[j], indices[i]];
-      }
-      const key = indices.join(',');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const r = packGreedy(largest, indices, maxSets, { area, gap, fixed, clearGap, variants }, greedyCut);
-      keep(row(r.placements, r.sets));
-    }
-    const cut = () => now() >= until;
-    for (let seed = 1; !cut(); seed++) attempt(freeTry(seed, parts.length).angles, cut);
-  }
+  quick();
   return best;
 }
 
