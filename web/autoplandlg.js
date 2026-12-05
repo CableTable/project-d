@@ -136,7 +136,7 @@ const stripSettings = (s) => {
   const grip = tidy(s.grip);
   return { sheetW: upMm(s.w), sheetH: upMm(s.h), gripTop: grip, gripRight: grip, gripBottom: grip, gripLeft: grip, gapX: tidy(s.gapX), gapY: tidy(s.gapY),
     fit: false, rows: s.rows, cols: s.cols, extraRows: extra(s.extraRows), extraCols: extra(s.extraCols), rotate: '0',
-    ...(s.offset !== undefined && { gridOffset: s.offset }) };     // the search lays the part as it is
+    ...(s.offset !== undefined && { gridOffset: s.offset, ...(['cols', 'rows'].includes(s.gridPair) && { gridPair: s.gridPair }) }) };
 };
 
 /** One print sheet and grid, whichever way it is turned on the jumbo. */
@@ -273,6 +273,10 @@ export function manyCells(mode, row, names, perSet = []) {
 /** The typed fields → autoplan.js's input and how many combinations it is. base: part and jumbo. RangeError with the reason. */
 export function autoPlanInput(base, typed, perSet = 1) {
   const input = { ...base, ...contourOffset(typed), multi: typed.multi, tolerance: toleranceOf(typed) };
+  if (input.offset !== undefined) {
+    const rotations = typed.mode === 'fill' ? rotationsOf(typed) : [];
+    input.turnedPairs = rotations === 'free' || rotations.includes(180);
+  }
   for (const [key] of RANGES) {
     if (input.offset !== undefined && (key === 'gapX' || key === 'gapY')) continue;
     input[key] = { min: num(typed[key].min), max: num(typed[key].max), step: num(typed[key].step) };

@@ -1,10 +1,10 @@
 // printsize.js — pure: the Print layout "Sheet size" box (no DOM) — printsize.test.mjs.
 // Print sheet and jumbo sizes in cm; part, gap and gripper in mm; areas in cm².
-import { extraMap, TOL } from './layout.js';
+import { extraMap, gridGapTotal, TOL } from './layout.js';
 
 /** One side of the print sheet: both grippers + ups × part + (ups − 1) × gap + the extra gaps between those ups (mm in, cm out). */
 export function needCm(ups, part, gap, grips, extra = []) {
-  let mm = grips[0] + grips[1] + ups * part + (ups - 1) * gap;
+  let mm = grips[0] + grips[1] + ups * part + gridGapTotal(gap, ups);
   for (const [after, e] of extraMap(extra)) if (after < ups) mm += e;
   return mm / 10;
 }

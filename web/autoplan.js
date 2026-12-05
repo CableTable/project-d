@@ -2,7 +2,7 @@
 // Part, gaps, grippers and extra gaps in mm; jumbo, roll, print sheet and stripStep (split's cut points) in cm; areas in cm².
 // printsize.js is the only size maths.
 import { needCm, sheetPlans, rollPlans, roundUpHalf } from './printsize.js';
-import { contourGridGaps } from './layout.js';
+import { contourGridGaps, contourPairGaps } from './layout.js';
 
 const RANGES = { upsAcross: 'Ups across', upsAlong: 'Ups along', gapX: 'Gap X', gapY: 'Gap Y', grip: 'Grippers', extraX: 'Extra gap X', extraY: 'Extra gap Y' };
 const TOP = 10;
@@ -183,7 +183,7 @@ export function printSizeFits(w, h, L, W) {
  * The top 10 plans for the jumbo sheet and for the roll: { sheet, roll }.
  * input: partL, partW (mm); upsAcross, upsAlong, gapX, gapY, grip (all four sides), extraX, extraY (optional) each { min, max, step };
  * jumboL + jumboW and / or rollW (cm); partArea (cm², optional). Contour spacing takes offset (mm) and outline instead of the gap ranges.
- * printL, printW (optional, printSizeFits), perSet (default 1), and maxUps (optional, ups on one print sheet) do not change countCombos.
+ * printL, printW (optional, printSizeFits), perSet (default 1), maxUps (optional, ups on one print sheet) and turnedPairs do not change countCombos.
  * Every print size is also tried cut both ways (bothWays), kept only with more sheets than the plain cut. multi: strips may also hold
  * different print sizes, strips (per side, default 2), stripStep (cm between the places a side may be cut, default 5, above 0).
  * A cut plan's strips add up to the side it cuts.
@@ -196,7 +196,8 @@ export function printSizeFits(w, h, L, W) {
 function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, progress }) {
   const { partL, partW, partArea = partL * partW / 100, jumboL, jumboW, rollW, printL, printW, maxUps = Infinity, perSet = 1 } = input;
   const fits = (p) => printSizeFits(p.w, p.h, printL, printW);
-  const { offset, outline } = input;
+  const { offset, outline, turnedPairs = perSet === 1 } = input;
+  const contour = offset !== undefined && outline?.length >= 3;
   const pitches = new Map();
 
   const lists = { sheet: new Map(), roll: new Map() };
@@ -217,48 +218,63 @@ function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, 
     let rest = i;
     for (const r of ranges) { c[r.key] = r.min + (rest % r.n) * r.step; rest = Math.floor(rest / r.n); }
     const { upsAcross: cols, upsAlong: rows, gapX, gapY, grip } = c;
-    // the one extra gap per axis goes after the middle column / row
-    const extra = (ups, mm) => (mm > 0 && ups > 1 ? [{ after: Math.floor(ups / 2), mm }] : []);
-    const extraCols = extra(cols, c.extraX), extraRows = extra(rows, c.extraY);
-    const set = { cols, rows, gapX, gapY, grip, extraCols, extraRows, ...(offset !== undefined && { offset }) };
-    let gx = gapX, gy = gapY;
-    if (offset !== undefined && outline?.length >= 3) {
-      const key = JSON.stringify([extraCols, extraRows]);
-      if (!pitches.has(key)) pitches.set(key, contourGridGaps(outline, partL, partW, offset, extraCols, extraRows));
-      [gx, gy] = pitches.get(key);
-    }
     const ups = cols * rows - (cols * rows % perSet);
-    const o = { needW: needCm(cols, partL, gx, [grip, grip], extraCols), needH: needCm(rows, partW, gy, [grip, grip], extraRows), perSheet: ups, partArea };
+    const grids = [];
+    if (ups >= 1 && ups <= maxUps) {
+      const axes = [null];
+      if (contour && turnedPairs && cols > 1) axes.push('cols');
+      if (contour && turnedPairs && rows > 1) axes.push('rows');
+      for (const gridPair of axes) {
+        // Keep the extra gap near the middle, at a pair boundary when there is one.
+        const extra = (n, mm, paired) => {
+          const after = paired ? 2 * Math.floor((n + 1) / 4) : Math.floor(n / 2);
+          return mm > 0 && after > 0 && after < n ? [{ after, mm }] : [];
+        };
+        const extraCols = extra(cols, c.extraX, gridPair === 'cols'), extraRows = extra(rows, c.extraY, gridPair === 'rows');
+        const set = { cols, rows, gapX, gapY, grip, extraCols, extraRows, ...(offset !== undefined && { offset }), ...(gridPair && { gridPair }) };
+        let gx = gapX, gy = gapY;
+        if (contour) {
+          const key = JSON.stringify([gridPair, extraCols, extraRows]);
+          if (!pitches.has(key)) pitches.set(key, gridPair
+            ? contourPairGaps(outline, partL, partW, offset, gridPair, extraCols, extraRows)
+            : contourGridGaps(outline, partL, partW, offset, extraCols, extraRows));
+          [gx, gy] = pitches.get(key);
+        }
+        const needW = needCm(cols, partL, gx, [grip, grip], extraCols), needH = needCm(rows, partW, gy, [grip, grip], extraRows);
+        grids.push({ set, o: { needW, needH, perSheet: ups, partArea } });
+      }
+    }
     for (let j = 0; j < pieces.length; j++, done++) {
       if (done % 1000 === 0) {
         if (stop?.()) { stopped = true; break search; }
         progress?.(done, total, top);
       }
-      if (ups < 1 || ups > maxUps) continue;
       const piece = pieces[j], roll = piece.kind === 'roll';
-      const plans = roll ? rollPlans({ ...o, rollW: piece.W }) : sheetPlans({ ...o, jumboL: piece.L, jumboW: piece.W });
-      if (!piece.side) {
-        // on a roll both sides of the print sheet run along it in one strip or the other, so both are cut lengths (0.5 cm)
-        const w = roll ? roundUpHalf(o.needW) : o.needW, h = roll ? roundUpHalf(o.needH) : o.needH;
-        const cut = fits({ w, h }) && bothWays(roll ? 0 : piece.L, piece.W, w, h);
-        const plain = Math.max(0, ...plans.map((p) => (roll ? p.n * 100 / p.along : p.sheets)));
-        if (cut && cut.score > plain + 1e-6) {
+      for (const { set, o } of grids) {
+        const plans = roll ? rollPlans({ ...o, rollW: piece.W }) : sheetPlans({ ...o, jumboL: piece.L, jumboW: piece.W });
+        if (!piece.side) {
+          // on a roll both sides of the print sheet run along it in one strip or the other, so both are cut lengths (0.5 cm)
+          const w = roll ? roundUpHalf(o.needW) : o.needW, h = roll ? roundUpHalf(o.needH) : o.needH;
+          const cut = fits({ w, h }) && bothWays(roll ? 0 : piece.L, piece.W, w, h);
+          const plain = Math.max(0, ...plans.map((p) => (roll ? p.n * 100 / p.along : p.sheets)));
+          if (cut && cut.score > plain + 1e-6) {
+            keep(found[j], {
+              rate: cut.score * o.perSheet,
+              used: roll ? cut.strips.reduce((a, s) => a + s.n * (s.turned ? h : w), 0) : cut.score * w * h,
+              sizes: [sizeKey({ w, h })], side: cut.side,
+              strips: cut.strips.map(({ rate, ...s }) => ({ ...set, ...s, w, h, parts: (s.sheets ?? s.n) * o.perSheet })),
+            }, roll);
+          }
+        }
+        for (const { best: _, ...p } of plans) {
+          if (!fits(p)) continue;
+          const size = piece.side && { size: piece.side === 'L' ? piece.L : piece.W };
           keep(found[j], {
-            rate: cut.score * o.perSheet,
-            used: roll ? cut.strips.reduce((a, s) => a + s.n * (s.turned ? h : w), 0) : cut.score * w * h,
-            sizes: [sizeKey({ w, h })], side: cut.side,
-            strips: cut.strips.map(({ rate, ...s }) => ({ ...set, ...s, w, h, parts: (s.sheets ?? s.n) * o.perSheet })),
+            rate: roll ? p.parts / p.along * 100 : p.parts,
+            used: roll ? piece.W - p.unused : piece.L * piece.W - p.waste,
+            sizes: [sizeKey(p)], side: piece.side, strips: [{ ...size, ...set, ...p }],
           }, roll);
         }
-      }
-      for (const { best: _, ...p } of plans) {
-        if (!fits(p)) continue;
-        const size = piece.side && { size: piece.side === 'L' ? piece.L : piece.W };
-        keep(found[j], {
-          rate: roll ? p.parts / p.along * 100 : p.parts,
-          used: roll ? piece.W - p.unused : piece.L * piece.W - p.waste,
-          sizes: [sizeKey(p)], side: piece.side, strips: [{ ...size, ...set, ...p }],
-        });
       }
     }
   }

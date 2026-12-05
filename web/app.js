@@ -2539,6 +2539,7 @@ function applyAutoPlan(d, set, part) {
   if (part && d.lay.s.gridPart !== part.id) { d.lay.parts[part.id] ||= { ...part }; d.lay.s.gridPart = part.id; }
   delete d.lay.s.gridPerSet;
   delete d.lay.s.gridOffset;
+  delete d.lay.s.gridPair;
   Object.assign(d.lay.s, set);
   if (set.stripCut) d.jumboKind = set.stripCut.kind;     // the Jumbo view shows the jumbo that was cut
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
@@ -2562,6 +2563,7 @@ function applyAllStrips(d, [first, ...rest], part) {
     const from = d.lay, id = from.s.gridPart;
     Object.assign(t.lay, { placed: [], grids: {}, parts: id ? { [id]: { ...from.parts[id] } } : {} });
     t.lay.s = { ...structuredClone(from.s), ...set };
+    if (!set.gridPair) delete t.lay.s.gridPair;
     t.jumboKind = d.jumboKind;
     t.dirty = true;
     return name;
@@ -3082,7 +3084,11 @@ function titleBlockCommand() {
 const takesGrid = (lay) => !lay.s.gridPart && !lay.placed.some((p) => !lay.parts[p.partId]?.obj);
 /** After a step-and-repeat setting changed (its undo step already pushed): a selected copy's applied grid is laid again at once. */
 function settingChanged(key) {
-  if (key === 'gapX' || key === 'gapY') delete (gridEdit() || curLay().s).gridOffset;
+  if (key === 'gapX' || key === 'gapY') {
+    const s = gridEdit() || curLay().s;
+    delete s.gridOffset;
+    delete s.gridPair;
+  }
   if (GRID_KEYS.includes(key) && gridEdit()) { const lay = curLay(), cur = lay.placed[placedNow[state.sel].i]; relayShown(lay, cur.gid, cur); }
   else { touch(); update(); }
 }
@@ -3145,6 +3151,7 @@ function clearLiveGrid(lay) {
   lay.s.gridPart = null;
   delete lay.s.gridPerSet;
   delete lay.s.gridOffset;
+  delete lay.s.gridPair;
 }
 /** Packed placements onto the layout, selected; a part not on it yet is copied from `partOf(id)`. Returns how many. */
 function addPacked(lay, placements, partOf) {
@@ -3175,6 +3182,7 @@ function nextSheet(d, res, left) {
   const t = freshLayout(baseName(d.name) + ' next sheet');
   t.lay.s = { ...lay.s, gridPart: null, guides: (lay.s.guides || []).map((g) => ({ ...g })), extraRows: lay.s.extraRows.map((e) => ({ ...e })), extraCols: lay.s.extraCols.map((e) => ({ ...e })) };
   delete t.lay.s.gridOffset;
+  delete t.lay.s.gridPair;
   for (const id of Object.keys(left)) if (left[id] > 0 && lay.parts[id]) t.lay.parts[id] = { ...lay.parts[id] };
   state.panel = 'main';
   addTab(t, false);
@@ -3228,6 +3236,7 @@ function layRestore(d, st, dirty = true) {
   if ('bl' in st) d.balloons = st.bl;
   if ('tb' in st) d.titleBlock = st.tb;
   delete d.lay.s.gridOffset;
+  delete d.lay.s.gridPair;
   d.lay.placed = st.placed; d.lay.parts = st.parts; if (st.layers) d.lay.layers = st.layers; if (st.grids) d.lay.grids = st.grids; Object.assign(d.lay.s, structuredClone(st.s));       // every setting (grippers, gaps, rows, marks, grid part, guides) comes back with the parts
   if (st.renamed) {       // a layer rename (or its Undo / Redo): the current layer, Layers + Add names and hidden objects follow
     const [a, b] = st.renamed;

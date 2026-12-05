@@ -14006,6 +14006,49 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 414: Auto plan ranks the turned-pair grid first and previews and applies the half turns', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Turned pairs'), doc = newDoc(4);
+    const outline = [[0, 34], [8, 58.18], [45, 58.18], [48, 40], [62, 28], [81, 23],
+      [100, 28], [112, 41], [114, 58.18], [204.2, 57], [140, 5], [38, 0], [31, 14]];
+    addEntities(doc, [dxfPoly(outline, { closed: true })]);
+    made.parts.a = makePart('a', 'Notched wedge', doc, 1);
+    Object.assign(made.s, { gridPart: 'a', jumboL: 38, jumboW: 30.5, rollW: 61, gripTop: 15, gripRight: 15, gripBottom: 15, gripLeft: 15 });
+    const name = 'ap-turned-pairs.dxf';
+    await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made)), 'latin1') });
+    await waitTab(page, name);
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), preview = t('ap-preview'), open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    await open();
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
+    await open();
+    await t('ap-spacing-contour').click();
+    await t('ap-turns-free').click();
+    for (const [key, value] of [['upsAcross-max', '5'], ['upsAlong-max', '5'], ['printL-max', '40'], ['printW-min', '30.5'], ['printW-max', '30.5']]) {
+      await t(`ap-${key}`).fill(value);
+    }
+    await preview.evaluate((canvas) => {
+      const ctx = canvas.getContext('2d'), rotate = ctx.rotate.bind(ctx), reset = ctx.resetTransform.bind(ctx);
+      ctx.resetTransform = () => { canvas.dataset.halfTurns = '0'; reset(); };
+      ctx.rotate = (angle) => { if (angle === Math.PI) canvas.dataset.halfTurns = String(+canvas.dataset.halfTurns + 1); rotate(angle); };
+    });
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'));
+    const row = t('ap-table').locator('tbody tr[data-kind]').first();
+    await row.getByText('38.0 × 30.5', { exact: true }).waitFor();
+    await row.getByText('2 × 4 (8)', { exact: true }).waitFor();
+    await becomes(() => preview.getAttribute('data-half-turns'), '4');
+    await row.getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const save = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    const saved = await save();
+    assert.deepEqual(placedAll(saved).map((p) => p.rot), [0, 180, 0, 180, 0, 180, 0, 180]);
+    await page.keyboard.press('Control+z');
+    assert.equal((await save()).s.gridPair, undefined);
+    await closeTabs(/./);
+  });
+
   await step('TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too', async () => {
     await closeTabs(/./);
     const small = newDoc(4);

@@ -113,6 +113,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Contour offset**: An Auto plan spacing choice that sets the minimum distance between outside contours, in mm. Where: `DECISIONS.md`, Auto plan contour offset spacing (TODO 409).
 
+**Turned pair**: A plain part beside a copy turned 180° so their outlines can nest. Auto plan tries pairs along columns or rows in one-part Fill with Contour offset. Where: `DECISIONS.md`, Auto plan turned pairs (TODO 414).
+
 **Near row**: An amber-marked Auto plan result from the separate pass with reduced gap or grippers. The **Tolerance** sets the largest permitted reduction in mm. Where: `rook-hq/runs64/grill-405.md` (TODO 405).
 
 **Set**: In Auto plan, the ticked parts, each repeated by its **count in a set** (default 1). **Sets placed** counts whole sets. Where: `rook-hq/runs64/grill-394.md` (TODO 394).
