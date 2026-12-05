@@ -1,6 +1,6 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
-import { beforeFirst, keepScrapBand, printSizeFits, rankByScrap, scrapPercent } from './autoplan.js';
+import { beforeFirst, keepUtilisationBand, printSizeFits, rankByUtilisation, scrapPercent, utilisationPercent, utilisationWinner } from './autoplan.js';
 import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, clear, beamCache as newBeamCache, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
 import { rankedSearch, rankedOutlines, RANKED_PIECES } from './autoplanranked.js';
@@ -169,18 +169,17 @@ function packGreedy(parts, indices, maxSets, job, cut) {
 // The packer searches for more pieces (whole sets in Sets mode) on the size it is trying.
 const packingOrder = (mode) => (a, b) => (mode === 'sets' ? b.sets - a.sets : b.total - a.total) || r6(a.scrapPct) - r6(b.scrapPct);
 
-const order = (a, b) => b.total - a.total || r6(b.rate) - r6(a.rate);
+const order = (a, b) => b.total - a.total || r6(b.rate) - r6(a.rate) || a.scrapPct - b.scrapPct;
 const clearancesOrder = (a, b) => order(a, b) || b.grip - a.grip || b.gap - a.gap;
 const sizeKey = (row) => row.kind === 'roll' ? `roll ${row.w}` : `${row.kind} ${row.w} ${row.h}`;
-const bandWinner = (band, compare) => band?.reduce((first, row) => compare(row, first) < 0 ? row : first);
 
 function ranked(rows, compare) {
   const bySize = new Map();
   for (const row of rows) {
     const key = sizeKey(row);
-    bySize.set(key, keepScrapBand(bySize.get(key) || [], row, compare));
+    bySize.set(key, keepUtilisationBand(bySize.get(key) || [], row, compare));
   }
-  return rankByScrap(Array.from(bySize.values(), (band) => bandWinner(band, compare)), compare);
+  return rankByUtilisation(Array.from(bySize.values(), (band) => utilisationWinner(band, compare)), compare);
 }
 
 function tableRows(normal, near) {
@@ -313,7 +312,10 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     const sheets = across * count(input.jumboW, h);
     const stock = kind === 'roll' ? { rate: total * across * 100 / h, unusedPct: Math.max(0, 1 - across * w / input.rollW) * 100 }
       : kind === 'sheet' ? { rate: sheets * total, waste: Math.max(0, input.jumboL * input.jumboW - sheets * w * h) } : { rate: total };
-    return { kind, w, h, gap, grip, counts, total, sets, scrapPct: scrapPercent(w * h * 100, used), ...stock,
+    const printArea = w * h * 100;
+    const printedShare = kind === 'roll' ? 1 - stock.unusedPct / 100 : kind === 'sheet' ? 1 - stock.waste / (input.jumboL * input.jumboW) : 1;
+    return { kind, w, h, gap, grip, counts, total, sets, utilPct: utilisationPercent(printArea, used) * printedShare,
+      scrapPct: scrapPercent(printArea, used), ...stock,
       placements: placements.map(({ partId, x, y, rot }) => ({ partId, x: r6(x), y: r6(y), rot })) };
   };
   let best = null;
@@ -452,7 +454,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
  * No jumbo: sheet { w, h (cm), area (mm, where parts may go), fixed: [poly in sheet mm] (kept clear of) } is the only size, kind 'this';
  * grip and the size limits are not used.
- * A row: { kind, w, h (cm), gap, grip, counts (as parts), total, sets, scrapPct, rate, placements: [{ partId, x, y (mm), rot }] }
+ * A row: { kind, w, h (cm), gap, grip, counts (as parts), total, sets, utilPct, scrapPct, rate, placements: [{ partId, x, y (mm), rot }] }
  * and waste (cm²) on sheets or unusedPct on rolls.
  * progress(done, total, rows) after each clearance pair and print size; candidates sends the bands for the page to merge.
  * stop() true ends the search with what was found, as does a Run at `cap` ms.
@@ -501,9 +503,9 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
     if (!(r && r.total >= (input.minParts || 0) && (!(input.maxParts > 0) || r.total <= input.maxParts) && fits(r.w, r.h))) return;
     const previous = pass.bySize.get(i) || [];
     const compare = pass.bySize === legal ? clearancesOrder : order;
-    const band = keepScrapBand(previous, r, compare);
+    const band = keepUtilisationBand(previous, r, compare);
     if (band === previous) {
-      const tie = previous.findIndex((p) => p.scrapPct === r.scrapPct && compare(p, r) === 0);
+      const tie = previous.findIndex((p) => p.utilPct === r.utilPct && p.scrapPct === r.scrapPct && compare(p, r) === 0);
       if (tie === -1) return;
       pass.bySize.set(i, previous.map((p, j) => j === tie ? r : p));
     } else pass.bySize.set(i, band);
@@ -543,7 +545,7 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
       // TODO 410e: worker 0 only, once: the ranked-start job on the roll's full width, from the best legal row there; it keeps its ranked list from round to round
       if (round.n > 1 && !led) {
         const at = sizes.findIndex((s) => s.kind === 'roll' && s.w === division(input.rollW, 1)), counts = rankedCounts(input);
-        const current = () => bandWinner(legal.get(at), clearancesOrder), row = current();
+        const current = () => utilisationWinner(legal.get(at), clearancesOrder), row = current();
         if (counts && row && made.has(row)) {
           led = true;
           const { pass } = made.get(row), { budget, variants } = pass;

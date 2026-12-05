@@ -56,7 +56,7 @@ test('TODO 386: a 123 cm roll prefers three 41 cm lanes; 82.5 + 40.5 gains 1.3% 
   assert.deepEqual(equal.strips.map((s) => [s.n, s.w, s.h]), [[3, 41, 27.5]]);
   close(equal.perMetre, 300 / 27.5);
   close(unequal.perMetre, 300 / 40.5 + 100 / 27.5);
-  assert.deepEqual(planCells('roll', unequal, equal)[5], ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
+  assert.deepEqual(planCells('roll', unequal, equal)[6], ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
 });
 
 test('TODO 386 fix 3: with ups 1-3 and 1-10 the 82.5 + 40.5 row still shows below the 10 equal rows', () => {
@@ -67,7 +67,7 @@ test('TODO 386 fix 3: with ups 1-3 and 1-10 the 82.5 + 40.5 row still shows belo
     assert.ok(roll.slice(0, at).every((p) => !p.side) && roll.slice(at).every((p) => p.side), `ups 1-${max}: unequal rows not below the equal ones`);
     assert.equal(roll.filter((p) => !p.side).length, 10);
     close(roll[at].perMetre, 300 / 40.5 + 100 / 27.5);
-    assert.equal(planCells('roll', roll[at], roll[0])[5][2], '+1.3 %');
+    assert.equal(planCells('roll', roll[at], roll[0])[6][2], '+1.3 %');
   }
 });
 
@@ -77,8 +77,8 @@ test('TODO 386: an unequal multi cut keeps its own row when an equal cut has the
   assert.equal(keyOf(roll[0]), keyOf(roll[2]));
   assert.ok(roll[1].perMetre < roll[2].perMetre);
   const cells = planCells('roll', roll[2], roll[0]);
-  assert.deepEqual(cells[1], ['10.0 × 10.0', 'Lanes 10 + 40 cm']);
-  assert.ok(!cells[5].some((line) => line.startsWith('+')));
+  assert.deepEqual(cells[2], ['10.0 × 10.0', 'Lanes 10 + 40 cm']);
+  assert.ok(!cells[6].some((line) => line.startsWith('+')));
 });
 
 test('TODO 374: 100 x 200 at 60 x 40 cuts into 60 and 40 cm strips of the same size, 5 + 3 = 8 sheets (plain: 6)', () => {
@@ -115,7 +115,7 @@ test('the extra gap goes after the middle column / row; one up has none', () => 
   assert.deepEqual([at(1, 1).extraCols, at(1, 1).extraRows], [[], []]);
 });
 
-test('sheet ranking: within a scrap band more parts per print sheet come first', () => {
+test('sheet ranking: within a utilisation band more parts per print sheet come first', () => {
   const { sheet, roll } = autoPlan({ partL: 110, partW: 200, upsAcross: r(1, 9, 8), upsAlong: r(1), gapX: r(0), gapY: r(0), grip: r(0), jumboL: 100, jumboW: 20 });
   assert.deepEqual(roll, []);
   assert.deepEqual(sheet.map((p) => [p.parts, p.strips[0].w, p.strips[0].h]), [[9, 100, 20], [9, 11.11, 20], [5, 20, 20]]);
@@ -148,11 +148,10 @@ test('both lists: the 10 best print sizes of every combination, one plan per siz
       assert.deepEqual(round([got]), round([all[kind].get(keyOf(p))]), kind);
     }
     const area = 215 * 24.76 / 100;
-    const lowestPlain = Math.min(...Array.from(all[kind], ([s, [ups]]) => {
-      const [w, h] = s.split('x').map(Number);
-      return 100 * (1 - area * ups / (w * h));
-    }));
-    assert.ok(list[0].scrapPct <= lowestPlain + 1 + 1e-6, `${kind}: the first row is in the lowest scrap band`);
+    const eligible = kind === 'roll' ? list.filter((p) => !p.strips.some((s) => s.size !== p.strips[0].size)) : list;
+    const stockArea = kind === 'sheet' ? 123 * 42 : 74 * 100;
+    const highestPlain = Math.max(...Array.from(all[kind].values(), ([, rate]) => rate * area / stockArea * 100));
+    assert.ok(eligible[0].utilPct >= highestPlain - 1 - 1e-6, `${kind}: the first row is in the highest utilisation band`);
   }
 });
 
@@ -172,6 +171,7 @@ test('multi off: one print size a plan; multi on: up to `strips` strips, each it
       assert.equal(p.sizes, new Set(p.strips.map(sizeOf)).size);
       const printed = p.strips.reduce((a, s) => a + s.w * s.h * (kind === 'sheet' ? s.sheets : s.n * 100 / s.along), 0);
       close(p.scrapPct, 100 * (1 - (p.parts ?? p.perMetre) * 215 * 24.76 / 100 / printed), 'scrap is weighted by printed area');
+      close(p.utilPct, (p.parts ?? p.perMetre) * 215 * 24.76 / (kind === 'sheet' ? 123 * 42 : 74 * 100), 'utilisation uses the whole jumbo or roll');
       if (!p.side) continue;
       assert.equal(p.strips.length, 2, 'strips per side is 2 by default');
       const side = kind === 'roll' ? 74 : p.side === 'L' ? 123 : 42;

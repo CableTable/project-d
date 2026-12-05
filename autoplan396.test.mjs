@@ -42,11 +42,11 @@ test('TODO 396: Angle step 90 keeps the same placements as a6a6050 with the new 
   }, { now: () => 0 });
   assert.deepEqual(rows, [
     {
-      kind: 'roll', w: 9, h: 11, gap: 5, grip: 5, counts: [1, 1], total: 2, sets: 1, scrapPct: 57.695757575757575, rate: 200 / 11, unusedPct: 0,
+      kind: 'roll', w: 9, h: 11, gap: 5, grip: 5, counts: [1, 1], total: 2, sets: 1, utilPct: 42.304242424242425, scrapPct: 57.695757575757575, rate: 200 / 11, unusedPct: 0,
       placements: [{ partId: 'bar', x: 35, y: 5, rot: 90 }, { partId: 'curve', x: 40, y: 5, rot: 0 }],
     },
     {
-      kind: 'sheet', w: 16, h: 9, gap: 5, grip: 5, counts: [1, 1], total: 2, sets: 1, scrapPct: 70.91583333333332, rate: 2, waste: 0,
+      kind: 'sheet', w: 16, h: 9, gap: 5, grip: 5, counts: [1, 1], total: 2, sets: 1, utilPct: 29.08416666666667, scrapPct: 70.91583333333332, rate: 2, waste: 0,
       placements: [{ partId: 'bar', x: 5, y: 5, rot: 0 }, { partId: 'curve', x: 110, y: 5, rot: 0 }],
     },
   ]);

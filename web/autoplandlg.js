@@ -65,7 +65,7 @@ export function autoPlanRun(saved) {
     && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && [s.size, s.sheets, s.n, s.along, s.nL, s.nW].every((v) => v === undefined || from(v)) && extra(s.extraCols) && extra(s.extraRows);
   const rows = (a, max, keys) => list(a, max, (p) => keys.every((k) => from(p[k])) && (p.near === undefined || p.near === true)
     && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
-  if (!saved || !rows(saved.sheet, 10, ['parts', 'waste', 'scrapPct']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct', 'scrapPct'])) return null;
+  if (!saved || !rows(saved.sheet, 10, ['parts', 'waste', 'utilPct', 'scrapPct']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct', 'utilPct', 'scrapPct'])) return null;
   const { base, sheet, roll, on, partId, perSet } = saved;
   return { base, ...(typeof partId === 'string' && { partId }), ...(validPerSet(perSet) && { perSet }), sheet, roll, on,
     pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
@@ -80,7 +80,7 @@ export function autoPlanManyRun(saved) {
   const list = (a, max, ok) => Array.isArray(a) && a.length <= max && a.every((x) => !!x && ok(x));
   if (!saved || !list(saved.parts, MAX_PIECES, (p) => typeof p.id === 'string' && from(p.w) && from(p.h))) return null;
   const { base, parts, mode, names, gap, grip, rows, on, perSet, offset } = saved, ids = new Set(parts.map((p) => p.id));
-  const row = (r) => ['sheet', 'roll', 'this'].includes(r.kind) && from(r.w, 0.1) && from(r.h, 0.1) && [r.total, r.sets, r.scrapPct].every((v) => from(v))
+  const row = (r) => ['sheet', 'roll', 'this'].includes(r.kind) && from(r.w, 0.1) && from(r.h, 0.1) && [r.total, r.sets, r.utilPct, r.scrapPct].every((v) => from(v))
     && (r.kind === 'this' || from(r.kind === 'roll' ? r.unusedPct : r.waste))
     && [r.gap, r.grip].every((v) => v === undefined || from(v))
     && (r.near === undefined || (!!r.near && from(r.near.gap) && Array.isArray(r.near.grips)
@@ -264,6 +264,7 @@ export function manyCells(mode, row, names, perSet = []) {
   const sizeCell = row.kind === 'this' ? ['This sheet', `${size(row.w)} × ${size(row.h)}`] : [`${size(row.w)} × ${size(row.h)}`, row.kind === 'roll' ? 'Roll' : 'Sheet'];
   if (row.gap !== undefined && row.grip !== undefined) sizeCell.push(`gap ${row.gap}, gripper ${row.grip} mm`);
   return [
+    [percent(row.utilPct)],
     sizeCell,
     mode === 'sets' ? [summary] : [`${row.total} part${row.total === 1 ? '' : 's'}`, each],
     [percent(row.scrapPct)],
@@ -338,6 +339,7 @@ export function planCells(kind, plan, bestEqual, perSet = 1) {
     }
   }
   return [
+    [percent(plan.utilPct)],
     [kind === 'roll' ? 'Roll' : 'Sheet'],
     printSizes,
     lines((s) => {
@@ -353,8 +355,8 @@ export function planCells(kind, plan, bestEqual, perSet = 1) {
   ];
 }
 
-const gridHeads = (unused) => ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', unused, 'Scrap %'];
-const manyHeads = (mode, unused) => ['Print size, cm', mode === 'sets' ? 'Sets placed' : 'Parts placed', ...(unused ? [unused] : []), 'Scrap %'];
+const gridHeads = (unused) => ['Utilisation %', 'Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', unused, 'Scrap %'];
+const manyHeads = (mode, unused) => ['Utilisation %', 'Print size, cm', mode === 'sets' ? 'Sets placed' : 'Parts placed', ...(unused ? [unused] : []), 'Scrap %'];
 
 /** Fit the row's sheet (mm) or its Jumbo view (cm) inside the canvas. Placements and outlines are in mm, y up. */
 function drawPlanPreview(canvas, scene) {
@@ -677,6 +679,7 @@ export function openAutoPlan(cfg) {
         text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
           : `${size(w)} × ${size(ht)} cm · ${ups} ups`;
         const metrics = row || plan;
+        text += ` · Utilisation ${percent(metrics.utilPct)}`;
         if (kind !== 'this') text += ` · ${unusedLabel(kind)} ${unusedText(kind, metrics)}`;
         text += ` · Scrap ${percent(metrics.scrapPct)}`;
         if (row) {
@@ -785,7 +788,7 @@ export function openAutoPlan(cfg) {
   function searching() {
     if (last.round == null) return `Searching… ${last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100)} %`;
     const [top] = last.rows, s = Math.max(0, Math.round((Date.now() - last.foundAt) / 1000)), two = (v) => String(v).padStart(2, '0');
-    return `Round ${last.round} · ${top ? `best Scrap ${percent(top.scrapPct)} on ${n(top.w)} × ${n(top.h)} cm · found ${two(Math.floor(s / 60))}:${two(s % 60)} ago` : 'no layout yet'}`;
+    return `Round ${last.round} · ${top ? `best Utilisation ${percent(top.utilPct)} on ${n(top.w)} × ${n(top.h)} cm · found ${two(Math.floor(s / 60))}:${two(s % 60)} ago` : 'no layout yet'}`;
   }
 
   function paint() {
@@ -798,9 +801,8 @@ export function openAutoPlan(cfg) {
     if (endless) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', String(pct));
     if (pool) showStatus(searching());
     if (last.rows) { paintMany(); return; }
-    // the first cell is a button for the keyboard; its click reaches the row's
+    // The Jumbo cell has the row's Apply button, or individual buttons for different strips.
     const btn = (text, more) => h('button', { class: 'btn sm', type: 'button', disabled: !!pool, ...more }, text);
-    // strips that differ: a button each in the first cell, and the row itself applies nothing
     // shortcut: "on layout" is the row applied last, not read back from the layout (Undo or typed values leave the mark)
     let pinned = null;                                          // that row goes first, the rest keep their rank order
     const bestEqual = last.roll.find((plan) => !unequalLanes(plan));
@@ -815,9 +817,9 @@ export function openAutoPlan(cfg) {
       const cells = planCells(kind, plan, bestEqual, last.perSet);
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
         : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
-        cells.map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))),
-          i === 1 && plan.near && nearMark(Math.min(...plan.strips.map((s) => s.gapX)), Math.min(...plan.strips.map((s) => s.grip))),
-          !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
+        cells.map((cell, i) => h('td', null, cell.map((t) => (i === 1 ? mark(t) : h('div', null, t))),
+          i === 2 && plan.near && nearMark(Math.min(...plan.strips.map((s) => s.gapX)), Math.min(...plan.strips.map((s) => s.grip))),
+          i === 1 && here && h('span', { class: 'aponl' }, '✓ on layout'))));
       previewRows.set(tr, { kind, plan, off });
       if (here) { tr.classList.add('on'); if (!plan.near) pinned = tr; }
       return tr;
@@ -841,7 +843,7 @@ export function openAutoPlan(cfg) {
     none.textContent = pool ? 'Searching…' : 'No plan found.';
   }
 
-  /** The many-part rows; the first cell's button is for the keyboard, its click reaches the row's. */
+  /** The print size button applies the row from the keyboard. */
   function paintMany() {
     const keyOf = (r) => `${r.kind} ${r.w} ${r.h}${r.near ? ' near' : ''}`;
     const focused = body.contains(document.activeElement) ? document.activeElement.closest('tr')?.dataset.key : null;
@@ -850,8 +852,9 @@ export function openAutoPlan(cfg) {
     const rows = last.rows.map((row, i) => {
       const key = keyOf(row), here = last.on === i;
       const settings = { ...row, gap: row.gap ?? last.gap, grip: row.grip ?? (row.kind === 'this' ? cfg.grip : last.grip) };
-      const [sizeCell, placed, scrap, names] = manyCells(last.mode, settings, last.names, last.perSet);
+      const [utilisation, sizeCell, placed, scrap, names] = manyCells(last.mode, settings, last.names, last.perSet);
       const tr = h('tr', { 'data-kind': row.kind, 'data-key': key, ...(locked ? { class: 'apoff' } : { title: 'Apply this plan to the layout', onclick: () => applyMany(i) }) },
+        h('td', null, utilisation[0]),
         h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!pool || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]),
           row.near ? nearMark(row.near.gap, Math.min(...row.near.grips)) : h('div', { class: 'lbl' }, sizeCell[2]),
           here && h('span', { class: 'aponl' }, '✓ on layout')),

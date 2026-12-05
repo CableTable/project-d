@@ -69,6 +69,16 @@ test('TODO 373b: divisions are the sides / 1..16 inside the limits, biggest firs
   assert.deepEqual(divisions({ rollW: 40 })[0], { kind: 'roll', w: 40, h: 40 });
 });
 
+test('TODO 413: many-sizes utilisation includes the unused jumbo or roll', () => {
+  const input = { parts: [box('a', 10, 10), box('b', 10, 10)], mode: 'sets', maxSets: 1, rotations: [0] };
+  const [sheet] = run({ ...input, jumboL: 20.23, jumboW: 5.2, printL: { min: 4, max: 6 }, printW: { min: 4, max: 6 } }, { now: () => 0 });
+  const [roll] = run({ ...input, jumboL: 0, rollW: 15.2, printL: { max: 5 }, printW: { max: 5 } }, { now: () => 0 });
+  assert.ok(sheet.waste > 0);
+  assert.ok(roll.unusedPct > 0);
+  assert.ok(Math.abs(sheet.utilPct - sheet.rate / (20.23 * 5.2) * 100) < 1e-9);
+  assert.ok(Math.abs(roll.utilPct - roll.rate / (15.2 * 100) * 100) < 1e-9);
+});
+
 test('TODO 373b: Fill searches the count combinations: at least one of each, the most parts; limits on all parts only drop the row', () => {
   const [row] = run({});
   // a second 80 mm square would cost more 30 mm squares than it adds, so one: no set is repeated
@@ -126,12 +136,12 @@ test('TODO 394: Sets pack five parts with the third twice and stop at Max sets',
   assert.deepEqual(run({ ...input, parts: [{ ...parts[0], perSet: 1000 }, ...parts.slice(1)] }), []);
 });
 
-test('TODO 373b: the first plan is in the lowest scrap band; progress per size; stop keeps what was found', () => {
+test('TODO 373b: the first plan is in the highest utilisation band; progress per size; stop keeps what was found', () => {
   const seen = [], input = { printL: undefined, printW: undefined, parts: [box('a', 40, 40), box('b', 30, 30)] };
   const rows = run(input, { progress: (done, total) => seen.push([done, total]) });
   assert.ok(rows.length > 1 && rows.length <= 10);
   assert.ok(rows.every((r) => r.counts.every((c) => c > 0)));
-  assert.ok(rows[0].scrapPct <= Math.min(...rows.map((r) => r.scrapPct)) + 1);
+  assert.ok(rows[0].utilPct >= Math.max(...rows.map((r) => r.utilPct)) - 1);
   assert.deepEqual(seen.at(-1), [seen.length, seen.length]);
   let n = 0;
   assert.equal(run(input, { stop: () => n++ >= 1 }).length, 1);

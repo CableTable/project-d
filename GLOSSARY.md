@@ -113,6 +113,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Scrap %**: The percentage of the print sheet not occupied by parts, including the area taken by gaps and grippers. For a cut into strips, the areas of its print sheets and parts are summed before calculating the percentage.
 
+**Utilisation %**: The percentage of the jumbo sheet or a metre of roll covered by parts. For This sheet, it is the percentage of the print sheet covered by parts.
+
 **Jumbo unused**: The jumbo sheet area outside its print sheets, in cm².
 
 **Roll unused %**: The percentage of the roll width outside its print sheets.

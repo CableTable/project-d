@@ -1119,7 +1119,7 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable th, .aptable td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: top; }
 .aptable th { font-weight: 600; position: sticky; top: -12px; background: var(--panel); }
 .aptable :is(th, td):last-child { white-space: nowrap; }
-.aptable td:first-child, .aptable td:nth-child(2) { text-align: left; }
+.aptable td:nth-child(2), .aptable td:nth-child(3) { text-align: left; }
 .aptable tbody tr { cursor: pointer; }
 .aptable tbody tr.apstrips, .aptable tbody tr.apoff { cursor: default; }
 .aptable tbody tr.apoff:not(.on):hover td { background: none; }

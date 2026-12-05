@@ -13,14 +13,14 @@ const TOL = 0.001;   // cm (0.01 mm): a size this far over still counts as fitti
 // Auto plan ranking shared by grid plans and packed print sizes.
 const BAND = 1 + 1e-9;
 
-export function rankByScrap(plans, compare, group = () => 0) {
+export function rankByUtilisation(plans, compare, group = () => 0) {
   const sorted = Array.from(plans, (plan, i) => ({ plan, i, group: group(plan) }));
-  sorted.sort((a, b) => a.group - b.group || a.plan.scrapPct - b.plan.scrapPct);
+  sorted.sort((a, b) => a.group - b.group || b.plan.utilPct - a.plan.utilPct);
   const ranked = [];
   for (let i = 0; i < sorted.length;) {
-    const first = sorted[i], limit = first.plan.scrapPct + BAND;
+    const first = sorted[i], limit = first.plan.utilPct - BAND;
     let end = i + 1;
-    while (end < sorted.length && sorted[end].group === first.group && sorted[end].plan.scrapPct <= limit) end++;
+    while (end < sorted.length && sorted[end].group === first.group && sorted[end].plan.utilPct >= limit) end++;
     const band = sorted.slice(i, end).sort((a, b) => compare(a.plan, b.plan) || a.i - b.i);
     for (const { plan } of band) ranked.push(plan);
     i = end;
@@ -28,20 +28,23 @@ export function rankByScrap(plans, compare, group = () => 0) {
   return ranked;
 }
 
-// Keep the candidates that could still win this key if a lower band start arrives later.
-export function keepScrapBand(rows, plan, compare) {
-  const limit = Math.min(plan.scrapPct, ...rows.map((r) => r.scrapPct)) + BAND;
-  if (plan.scrapPct > limit || rows.some((r) => r.scrapPct <= plan.scrapPct && compare(r, plan) <= 0)) return rows;
-  return [...rows.filter((r) => r.scrapPct <= limit && !(plan.scrapPct <= r.scrapPct && compare(plan, r) < 0)), plan];
+// Keep the candidates that could still win this key if a higher band start arrives later.
+export function keepUtilisationBand(rows, plan, compare) {
+  const limit = Math.max(plan.utilPct, ...rows.map((r) => r.utilPct)) - BAND;
+  if (plan.utilPct < limit || rows.some((r) => r.utilPct >= plan.utilPct && compare(r, plan) <= 0)) return rows;
+  return [...rows.filter((r) => r.utilPct >= limit && !(plan.utilPct >= r.utilPct && compare(plan, r) < 0)), plan];
 }
 
+export const utilisationWinner = (band, compare) => band?.reduce((best, plan) => compare(plan, best) < 0 ? plan : best);
+
 export function beforeFirst(plans, first, compare, group) {
-  if (!first) return rankByScrap(plans, compare, group);
-  const ranked = rankByScrap([first, ...plans], compare, group);
+  if (!first) return rankByUtilisation(plans, compare, group);
+  const ranked = rankByUtilisation([first, ...plans], compare, group);
   return ranked.slice(0, ranked.indexOf(first));
 }
 
-export const scrapPercent = (sheetArea, partArea) => Math.max(0, 100 - partArea / sheetArea * 100);
+export const utilisationPercent = (stockArea, partArea) => stockArea > 0 ? partArea / stockArea * 100 : 0;
+export const scrapPercent = (sheetArea, partArea) => sheetArea > 0 ? Math.max(0, 100 - utilisationPercent(sheetArea, partArea)) : 0;
 
 const bad = (message) => { throw new RangeError(message); };
 
@@ -186,19 +189,20 @@ export function unequalLanes({ strips }) {
 
 const rateOf = (p) => round(p.rate ?? p.parts ?? p.perMetre);
 const sizesOf = (p) => p.sizes.length ?? p.sizes;
-const compare = (a, b) => b.partsPerSheet - a.partsPerSheet || rateOf(b) - rateOf(a) || sizesOf(a) - sizesOf(b) || a.strips.length - b.strips.length;
+const compare = (a, b) => b.partsPerSheet - a.partsPerSheet || rateOf(b) - rateOf(a) || sizesOf(a) - sizesOf(b)
+  || a.strips.length - b.strips.length || a.scrapPct - b.scrapPct;
 const laneGroup = (p) => Number(!!p.unequal);
 
 function keep(map, plan, roll = false) {
   if (roll && unequalLanes(plan)) plan.unequal = true;
   const key = plan.sizes.join(' ') + (plan.unequal ? ' lanes' : '');
-  map.set(key, keepScrapBand(map.get(key) || [], plan, compare));
+  map.set(key, keepUtilisationBand(map.get(key) || [], plan, compare));
 }
 
-const winners = (map) => Array.from(map.values(), (band) => band.reduce((best, plan) => compare(plan, best) < 0 ? plan : best));
+const winners = (map) => Array.from(map.values(), (band) => utilisationWinner(band, compare));
 
 function best(map, count) {
-  return rankByScrap(winners(map), compare, laneGroup).slice(0, count);
+  return rankByUtilisation(winners(map), compare, laneGroup).slice(0, count);
 }
 const sizeKey = (p) => [p.w, p.h].sort((a, b) => a - b).map((v) => v.toFixed(3)).join('x');   // either turn
 
@@ -216,7 +220,7 @@ export function printSizeFits(w, h, L, W) {
  * Every print size is also tried cut both ways (bothWays), kept only with more sheets than the plain cut. multi: strips may also hold
  * different print sizes, strips (per side, default 2), stripStep (cm between the places a side may be cut, default 5, above 0).
  * A cut plan's strips add up to the side it cuts.
- * A plan: sheet { parts, waste } or roll { perMetre, unusedPct }, scrapPct, partsPerSheet, sizes (print sizes), side ('L' / 'W' cut into strips, or null) and
+ * A plan: sheet { parts, waste } or roll { perMetre, unusedPct }, utilPct, scrapPct, partsPerSheet, sizes (print sizes), side ('L' / 'W' cut into strips, or null) and
  * strips: [{ size (strip cm, cut only), cols, rows, gapX, gapY, grip, extraCols, extraRows, ...its printsize.js plan }]
  * (that plan's percentages are of its own strip).
  * stop() true ends the search with what was found so far; progress(done, total, top) counts as countCombos does,
@@ -234,20 +238,22 @@ function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, 
   const found = pieces.map((piece) => (piece.side ? new Map() : lists[piece.kind]));   // a whole jumbo's plans go straight to its list
   // The extra unequal rows must beat the best equal row on the print metrics alone.
   const rollRows = () => {
-    const plans = winners(lists.roll), ranked = rankByScrap(plans, compare, laneGroup);
+    const plans = winners(lists.roll), ranked = rankByUtilisation(plans, compare, laneGroup);
     if (all) return ranked;
     const rows = ranked.slice(0, TOP), first = rows[0];
     const better = first && !first.unequal ? beforeFirst(plans.filter((p) => p.unequal), first, compare) : [];
     return [...rows, ...better.filter((p) => !rows.includes(p)).slice(0, ROLL_TOP - TOP)];
   };
-  const metrics = ({ sizes, side, strips, scrapPct, partsPerSheet }) => ({ sizes: sizes.length, side, strips, scrapPct, partsPerSheet });
+  const metrics = ({ sizes, side, strips, utilPct, scrapPct, partsPerSheet }) => ({ sizes: sizes.length, side, strips, utilPct, scrapPct, partsPerSheet });
   const top = () => ({
     sheet: best(lists.sheet, all ? Infinity : TOP).map((p) => ({ parts: p.rate, waste: Math.max(0, jumboL * jumboW - p.used), ...metrics(p) })),
     roll: rollRows().map((p) => ({ perMetre: p.rate, unusedPct: Math.max(0, rollW - p.used) / rollW * 100, ...metrics(p) })),
   });
-  const save = (map, plan, roll) => {
-    plan.scrapPct = scrapPercent(plan.printArea, plan.rate * partArea);
-    keep(map, plan, roll);
+  const save = (map, plan, kind, groupLanes = false) => {
+    const area = plan.rate * partArea;
+    plan.utilPct = utilisationPercent(kind === 'roll' ? rollW * 100 : jumboL * jumboW, area);
+    plan.scrapPct = scrapPercent(plan.printArea, area);
+    keep(map, plan, groupLanes);
   };
   let done = 0, stopped = false;
   search: for (let i = 0; i < combos; i++) {
@@ -301,7 +307,7 @@ function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, 
               used: roll ? cut.strips.reduce((a, s) => a + s.n * (s.turned ? h : w), 0) : cut.score * w * h,
               sizes: [sizeKey({ w, h })], side: cut.side,
               strips: cut.strips.map(({ rate, ...s }) => ({ ...set, ...s, w, h, parts: (s.sheets ?? s.n) * o.perSheet })),
-            }, roll);
+            }, piece.kind, roll);
           }
         }
         for (const { best: _, ...p } of plans) {
@@ -312,7 +318,7 @@ function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, 
             printArea: (roll ? p.n * 100 / p.along : p.sheets) * p.w * p.h, partsPerSheet: o.perSheet,
             used: roll ? piece.W - p.unused : piece.L * piece.W - p.waste,
             sizes: [sizeKey(p)], side: piece.side, strips: [{ ...size, ...set, ...p }],
-          }, roll);
+          }, piece.kind, roll);
         }
       }
     }
@@ -339,7 +345,7 @@ function gridPass(input, { ranges, pieces, cuts, combos, total, most }, { stop, 
           }
           const partsPerSheet = [...ups.values()].reduce((sum, n) => sum + n, 0) / ups.size;
           save(next, { rate: a.rate + b.rate, used: a.used + b.used, printArea: a.printArea + b.printArea,
-            sizes: [...ups.keys()].sort(), partsPerSheet, side, strips });
+            sizes: [...ups.keys()].sort(), partsPerSheet, side, strips }, kind);
         }
       }
       partial = best(next, TOP + most);

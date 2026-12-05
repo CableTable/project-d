@@ -35,6 +35,7 @@ test('TODO 414: turned pairs put eight ups on 38 × 30.5 and beat the plain roll
   assert.ok(jumbo?.parts >= 8, `jumbo parts on 38 × 30.5: ${jumbo?.parts ?? 0}`);
   assert.equal(sheet[0], jumbo, 'TODO 413: the turned-pair 8-up still ranks first on the jumbo');
   assert.ok(Math.abs(jumbo.scrapPct - (100 - 8 * polyArea(outline) / (38 * 30.5))) < 1e-9, 'scrap uses the area inside the outline');
+  assert.equal(jumbo.utilPct.toFixed(1), '46.8', 'utilisation uses the area inside the outline');
   const row = roll.find(on38), old = roll.findIndex(({ strips: [s] }) => s.w === 23.5 && s.h === 15.25 && s.cols * s.rows === 2);
   assert.ok(row?.perMetre >= 42.1 && old > roll.indexOf(row));
   const plain = plan({ turns: 'all', turnStep: '70' });

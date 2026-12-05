@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlanMany, manyJobs, manySeeds, mergeManyRows, shuffleCombo } from './web/autoplanmany.js';
 
-const row = (id, w, total, scrapPct, more) => ({ id, kind: 'sheet', w, h: 10, total, sets: total, scrapPct, rate: total, gap: 5, grip: 15, ...more });
+const row = (id, w, total, scrapPct, more) => ({ id, kind: 'sheet', w, h: 10, total, sets: total, utilPct: 100 - scrapPct, scrapPct, rate: total, gap: 5, grip: 15, ...more });
 const near = { gap: 4.9, grips: [15, 15, 15, 15] };
 
 test('TODO 402: merge ranks worker rows, keeps only qualifying near rows and breaks ties by worker', () => {

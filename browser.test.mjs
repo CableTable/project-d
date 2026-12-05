@@ -8033,7 +8033,7 @@ try {
       await p.evaluate(() => { delete document.documentElement.dataset.theme; });
       await q('ap-list').locator('.nrow', { hasText: 'Plan A' }).locator('input').check();
       await q('ap-run').click(); await p.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
-      await q('ap-table').locator('tbody tr[data-kind=sheet]').first().locator('td').nth(5).click();
+      await q('ap-table').locator('tbody tr[data-kind=sheet]').first().locator('td').nth(6).click();
       await q('ap-dialog').waitFor({ state: 'detached' });
       await says('cmd-prompt', /Auto plan: sheet /);
       await p.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 0);
@@ -12532,12 +12532,17 @@ try {
     assert.ok(await rows('sheet') > 0 && await rows('sheet') <= 10, 'Sheet rows');
     assert.ok(await rows('roll') > 0 && await rows('roll') <= 10, 'Roll rows');
     const first = await t('ap-table').locator('tbody tr').first().locator('td').allTextContents();
-    assert.equal(first[0], 'Sheet');
-    assert.match(first[5], /^\d+ per jumbo(\d+ = \d+ \+ \d+ sheets)?$/);     // TODO 374: the best row may be a strip cut
-    assert.deepEqual((await t('ap-table').locator('thead th').allTextContents()).slice(-2), ['Jumbo unused / Roll unused %', 'Scrap %']);
-    assert.match(first[6], /^\d+ cm²$/);
-    assert.match(first[7], /^\d+\.\d %$/);
-    await becomes(async () => /^\d+\.\d %$/.test(await t('ap-table').locator('tbody tr[data-kind=roll]').first().locator('td').nth(6).textContent()), true);
+    assert.equal(first[1], 'Sheet');
+    assert.match(first[6], /^\d+ per jumbo(\d+ = \d+ \+ \d+ sheets)?$/);     // TODO 374: the best row may be a strip cut
+    const heads = await t('ap-table').locator('thead th').allTextContents();
+    assert.equal(heads[0], 'Utilisation %');
+    assert.deepEqual(heads.slice(-2), ['Jumbo unused / Roll unused %', 'Scrap %']);
+    assert.match(first[0], /^\d+\.\d %$/);
+    assert.match(first[7], /^\d+ cm²$/);
+    assert.match(first[8], /^\d+\.\d %$/);
+    const rollCells = t('ap-table').locator('tbody tr[data-kind=roll]').first().locator('td');
+    await becomes(async () => /^\d+\.\d %$/.test(await rollCells.nth(0).textContent()), true);
+    await becomes(async () => /^\d+\.\d %$/.test(await rollCells.nth(7).textContent()), true);
     await t('ap-table').locator('tbody tr[data-kind=roll] td').filter({ hasText: /^[\d.]+ per m$/ }).first().waitFor();
     for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
       await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -12607,10 +12612,10 @@ try {
     await type({ upsAcross: '2', upsAlong: '3', gapX: '7', gapY: '9', grip: '12' });
     await run();
     const cells = await sheetRows.first().locator('td').allTextContents();
-    assert.deepEqual(cells.slice(2, 5), ['2 × 3 (6)', '7 × 9', '12']);
-    await sheetRows.first().locator('td').nth(5).click();
+    assert.deepEqual(cells.slice(3, 6), ['2 × 3 (6)', '7 × 9', '12']);
+    await sheetRows.first().locator('td').nth(6).click();
     await dlg.waitFor({ state: 'detached' });
-    const [w, ht] = cells[1].split(' × ').map((v) => String(Number(v)));
+    const [w, ht] = cells[2].split(' × ').map((v) => String(Number(v)));
     assert.deepEqual(await panel(), { sheetW: w, sheetH: ht, gripTop: '12', gripRight: '12', gripBottom: '12', gripLeft: '12', gapX: '7', gapY: '9', rows: '3', cols: '2', fit: false, rotate: '0' });
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.screenshot({ path: `${shotDir}/todo364e2-applied.png` });
@@ -12632,9 +12637,9 @@ try {
     await t('ap-multi').check(); await run();
     const uneven = sheetRows.filter({ hasText: /x\d+ \+ / }).first();
     await uneven.waitFor();
-    const sizes = (await uneven.locator('td').nth(1).locator('div').allTextContents())[0].split(' + ').map((v) => v.split(' x')[0].split('x').join(' × '));
+    const sizes = (await uneven.locator('td').nth(2).locator('div').allTextContents())[0].split(' + ').map((v) => v.split(' x')[0].split('x').join(' × '));
     assert.notEqual(sizes[0], sizes[1]);
-    await uneven.locator('td').nth(2).click();     // the row itself applies nothing
+    await uneven.locator('td').nth(3).click();     // the row itself applies nothing
     assert.equal(await dlg.count(), 1);
     assert.deepEqual(await panel(), before);
     for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
@@ -12715,7 +12720,7 @@ try {
     await run();
     await sheetRows.first().filter({ hasText: '8 per jumbo' }).filter({ hasText: '8 = 5 + 3 sheets' }).waitFor();
     await looks('dialog');
-    await sheetRows.first().locator('td').nth(5).click();
+    await sheetRows.first().locator('td').nth(6).click();
     await dlg.waitFor({ state: 'detached' });
     await jumboView.check();
     await becomes(() => strips.count(), 2);
@@ -12743,7 +12748,7 @@ try {
     await becomes(() => dlg.getByRole('button', { name: /^Apply strip / }).count(), 0);
     await t('ap-multi').check();
     const uneven = sheetRows.filter({ has: page.getByRole('button', { name: 'Apply all strips' }) }).first();
-    await uneven.locator('td').nth(1).filter({ hasText: / \+ / }).waitFor();
+    await uneven.locator('td').nth(2).filter({ hasText: / \+ / }).waitFor();
     await all.first().click();
     await dlg.waitFor({ state: 'detached' });
     const names = () => page.locator('.dtab .tname').allTextContents();
@@ -12781,7 +12786,7 @@ try {
     const fill = async (values) => {
       for (const [key, value] of Object.entries(values)) { await t(`ap-${key}-min`).fill(value); await t(`ap-${key}-max`).fill(value); }
     };
-    const lines = (row, col) => rows.nth(row).locator('td').nth(col).locator('div').allTextContents();
+    const lines = (row, col) => rows.nth(row).locator('td').nth(col + 1).locator('div').allTextContents();
     // fix 3: the default ups ranges (1-10) give 10 equal rows; the better unequal row still shows, below them
     await fill({ gapX: '0', gapY: '0', grip: '0' });
     await t('ap-run').click();
@@ -12887,7 +12892,7 @@ try {
     await shows('ap-printL-max', '30');
     await t('ap-printW-max').fill('30');
     await run();
-    const sizes = (await cells(2)).map((c) => c.split(' × ').map(Number));
+    const sizes = (await cells(3)).map((c) => c.split(' × ').map(Number));
     assert.ok(sizes.length > 0 && sizes.every(([w, ht]) => w <= 30 && ht <= 30), JSON.stringify(sizes));
     await looks('1-ticked');
 
@@ -12897,7 +12902,7 @@ try {
     await shows('ap-maxSets', '1');
     await becomes(() => ap('Decrease Max sets').isDisabled(), true);
     await run();
-    await becomes(async () => [...new Set(await cells(3))], ['1 × 1 (1)']);
+    await becomes(async () => [...new Set(await cells(4))], ['1 × 1 (1)']);
     await t('ap-turns-all').click();
 
     // two or more: one Ups row, no strips, the one-part rows go
@@ -12920,14 +12925,14 @@ try {
 
     // back to A: its rows again. B alone: A's rows are not shown (a click would apply them to A); B's own run applied makes B the grid part, one Undo
     await tick('Plan A').check();
-    await becomes(async () => [...new Set(await cells(3))], ['1 × 1 (1)']);
+    await becomes(async () => [...new Set(await cells(4))], ['1 × 1 (1)']);
     await becomes(() => t('ap-stale').isVisible(), false);
     await becomes(() => t('ap-multi').isDisabled(), false);
     await tick('Plan A').uncheck(); await tick('Plan B').check();
     await becomes(async () => [await t('ap-stale').isVisible(), await t('ap-table').isVisible()], [true, false]);
     await t('ap-mode-fill').click();
     await run();
-    await t('ap-table').locator('tbody tr[data-kind]').first().locator('td').nth(5).click();
+    await t('ap-table').locator('tbody tr[data-kind]').first().locator('td').nth(6).click();
     await dlg.waitFor({ state: 'detached' });
     const gridPart = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text)).s.gridPart;
     assert.equal(await gridPart(), 'b');
@@ -13018,7 +13023,7 @@ try {
     await becomes(async () => (await rows.count()) > 0, true, 'Stop keeps the rows');
     await becomes(async () => Number(await dlg.getByRole('progressbar').getAttribute('aria-valuenow')) < 100, true, 'stopped mid-run');
 
-    // Fill, angle step 90: every part on each row, scrap ranking, sizes inside the range
+    // Fill, angle step 90: every part on each row, utilisation ranking, sizes inside the range
     await t('ap-turns-all').click();
     await becomes(() => step.inputValue(), '90');
     // angle step 100: what the search is given
@@ -13028,17 +13033,17 @@ try {
     await becomes(() => page.evaluate(() => window.apTurns), [0, 100, 200, 300]);
     await step.fill('90');
     await run();
-    await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Jumbo unused / Roll unused %', 'Scrap %']);
-    const printSizes = () => rows.locator('td:first-child button').allTextContents();
+    await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Utilisation %', 'Print size, cm', 'Parts placed', 'Jumbo unused / Roll unused %', 'Scrap %']);
+    const printSizes = () => rows.locator('td:nth-child(2) button').allTextContents();
     await becomes(async () => (await printSizes()).length > 1 && (await printSizes()).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
-    await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
+    await becomes(async () => (await cells(3)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
     // a near row may beat the best legal row and sits second (DECISIONS 405), so only legal rows are checked; a slow runner finds near rows
     await becomes(async () => {
       const keys = await rows.evaluateAll((r) => r.map((x) => x.dataset.key));
-      const scrap = (await cells(4)).map(parseFloat).filter((_, i) => !keys[i].endsWith(' near'));
-      return scrap[0] <= Math.min(...scrap) + 1.01;
-    }, true, 'the first legal row is in the lowest scrap band');
-    await becomes(async () => (await cells(4)).every((c) => /^\d+\.\d %$/.test(c)), true);
+      const utilisation = (await cells(1)).map(parseFloat).filter((_, i) => !keys[i].endsWith(' near'));
+      return utilisation[0] >= Math.max(...utilisation) - 1.01;
+    }, true, 'the first legal row is in the highest utilisation band');
+    for (const i of [1, 5]) await becomes(async () => (await cells(i)).every((c) => /^\d+\.\d %$/.test(c)), true);
 
     await rows.nth(1).scrollIntoViewIfNeeded();
     await looks('fill');
@@ -13046,10 +13051,10 @@ try {
     // Sets: whole sets, Max sets 1 is one of each; the limit on all parts only drops rows
     await t('ap-mode-sets').click();
     await run();
-    await becomes(async () => (await cells(2)).every((c) => /^(\d+) sets? = \1 of each$/.test(c)), true);
+    await becomes(async () => (await cells(3)).every((c) => /^(\d+) sets? = \1 of each$/.test(c)), true);
     await t('ap-maxSets').fill('1');
     await run();
-    await becomes(async () => [...new Set(await cells(2))], ['1 set = 1 of each']);
+    await becomes(async () => [...new Set(await cells(3))], ['1 set = 1 of each']);
     await t('ap-upsAll-max').fill('2');
     await run();
     await shows('ap-none', 'No plan found.');
@@ -13075,7 +13080,7 @@ try {
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const rows = t('ap-table').locator('tbody tr[data-kind]');
     const status = () => t('ap-status').textContent();
-    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Scrap \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Utilisation \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
     const looks = async (what) => {
       for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
         await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -13220,7 +13225,7 @@ try {
     const dlg = t('ap-dialog'), chip = t('plan-chip'), rows = t('ap-table').locator('tbody tr[data-kind]');
     const tabOf = (name) => page.locator('.tabs .dtab:not([aria-label])', { hasText: name }).first();
     const secs = async () => { const m = /^Auto plan (\d+):(\d\d)/.exec(await chip.textContent()); return m ? +m[1] * 60 + +m[2] : -1; };
-    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Scrap \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Utilisation \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
     const entities = async () => Number((await t('entities').textContent()).replace(/\D+/g, ''));
     const startRun = async () => {
       await typeCmd('autoplan'); await dlg.waitFor();
@@ -13279,7 +13284,7 @@ try {
       assert.ok(await rows.count() > 0);
       // Apply with another drawing in front (the tab is clicked under the backdrop): nothing is applied, the note says where to go
       await tabOf('plan-other').dispatchEvent('click'); await waitTab(page, 'plan-other.dxf');
-      await rows.first().locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' });
+      await rows.first().locator('td').nth(3).click(); await dlg.waitFor({ state: 'detached' });
       assert.equal(await said(/Switch back to plan-min\.dxf to apply/), 'Switch back to plan-min.dxf to apply');
       await tabOf('plan-min').click(); await waitTab(page, 'plan-min.dxf');
       // parts edited while minimised: Apply refuses, the window stays
@@ -13292,7 +13297,7 @@ try {
       assert.notEqual(await placed(), had, 'the placed parts were deleted');
       await chip.click(); await dlg.waitFor();
       await t('ap-stop').click(); await becomes(() => t('ap-status').textContent(), 'Stopped');
-      await rows.first().locator('td').nth(2).click();
+      await rows.first().locator('td').nth(3).click();
       await becomes(() => t('ap-warn').textContent(), 'Parts changed since the run started; run again');
       assert.equal(await dlg.count(), 1, 'the dialog stays open');
       // closing the drawing that owns a minimised run stops it, with a note
@@ -13329,7 +13334,7 @@ try {
     const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const run = async () => { await t('ap-run').click(); await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 }); };
-    const clickRow = async (i) => { await rows.nth(i).locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' }); };
+    const clickRow = async (i) => { await rows.nth(i).locator('td').nth(3).click(); await dlg.waitFor({ state: 'detached' }); };
     const saved = async () => { const { text } = await downloaded(() => page.keyboard.press('Control+s')); return { text, lay: layoutFromRaw(readDxf(text)) }; };
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
     // want is mm; the boxes read cm (TODO 369)
@@ -13397,7 +13402,7 @@ try {
     await shows('ap-part', '2 parts ticked');
     await shows('ap-stale', 'Part or jumbo changed since this plan: run again');
     await becomes(async () => [await stale.isVisible(), await rows.nth(1).locator('button').isDisabled()], [true, true]);
-    await rows.nth(1).locator('td').nth(2).click();
+    await rows.nth(1).locator('td').nth(3).click();
     await becomes(() => dlg.count(), 1);
     await tick('Plan C').check();
     await becomes(async () => [await stale.isVisible(), await rows.nth(1).locator('button').isDisabled()], [false, false]);
@@ -13418,7 +13423,7 @@ try {
     await t('ap-mode-sets').click(); await t('ap-maxSets').fill('2'); await t('ap-tolerance').fill('0');
     await run();
     await becomes(() => rows.count(), 1);
-    await becomes(async () => [await rows.nth(0).locator('button').textContent(), await rows.nth(0).locator('td').nth(1).textContent()], ['This sheet', '2 sets = 2 of each']);
+    await becomes(async () => [await rows.nth(0).locator('button').textContent(), await rows.nth(0).locator('td').nth(2).textContent()], ['This sheet', '2 sets = 2 of each']);
     await looks('this-dialog');
     await clickRow(0);
     const here = (await saved()).lay;
@@ -13516,7 +13521,7 @@ try {
     }
     await t('ap-gapX-min').fill('0'); await t('ap-gapY-min').fill('0'); await t('ap-grip-min').fill('0');
     await run();
-    const placedCell = row.locator('td').nth(1);
+    const placedCell = row.locator('td').nth(2);
     await becomes(() => placedCell.textContent(), '2 sets (12 parts)');
     await becomes(async () => /Set part 3 4/.test(await placedCell.getAttribute('title')), true);
     await row.locator('button').click();
@@ -13548,7 +13553,7 @@ try {
       await t(`ap-${key}-min`).fill('3'); await t(`ap-${key}-max`).fill('3');
     }
     await run();
-    const ups = row.locator('td').nth(2);
+    const ups = row.locator('td').nth(3);
     await becomes(() => ups.textContent(), '3 × 3 (8) = 4 sets');
     await shut();
     await open();
@@ -13603,7 +13608,7 @@ try {
     await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
     await becomes(() => mark.textContent(), 'Near · gap 4.93 mm, gripper 14.90 mm');
     await mark.hover();
-    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Jumbo unused 0 cm² · Scrap 41.9 %');
+    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Utilisation 58.1 % · Jumbo unused 0 cm² · Scrap 41.9 %');
 
     const theme = await page.locator('html').getAttribute('data-theme');
     mkdirSync('shots-405', { recursive: true });
@@ -13778,11 +13783,12 @@ try {
     }
     const open = t('autoplan'), dlg = t('ap-dialog'), canvas = t('ap-preview'), caption = t('ap-preview-caption');
     const text = () => caption.textContent({ timeout: 1500 });
-    const rows = t('ap-table').locator('tbody tr[data-kind]'), cell = (row) => rows.nth(row).locator('td').nth(1);
+    const rows = t('ap-table').locator('tbody tr[data-kind]'), cell = (row) => rows.nth(row).locator('td').nth(2);
     const printSize = (row) => cell(row).locator('div').first().textContent();
     const checkSize = (value) => becomes(async () => (await text()).split(' · ')[0], `${value} cm`, `preview for ${value}`);
     const pixels = () => canvas.evaluate((el) => el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v));
     await open.click();
+    await t('ap-tolerance').fill('0'); // Compare two legal print sizes.
     await t('ap-run').click();
     await becomes(() => t('ap-status').textContent(), 'Done', 'run complete');
     assert.equal(await canvas.count(), 1, 'Run has a preview canvas');
@@ -13814,7 +13820,7 @@ try {
     await becomes(async () => (await text()).startsWith('Jumbo sheet 123 × 42 cm · '), true, 'Jumbo caption');
     await becomes(pixels, true, 'Jumbo cut draws pixels');
     await cell(1).hover();
-    const split = await rows.nth(1).locator('td').nth(5).locator('div').nth(1).textContent();
+    const split = await rows.nth(1).locator('td').nth(6).locator('div').nth(1).textContent();
     const [, total, a, b] = /^(\d+) = (\d+) \+ (\d+) sheets$/.exec(split);
     assert.equal(+total, +a + +b, 'both strips in the first ranked row');
     await becomes(async () => (await text()).split(' · ')[1], `${total} sheets`, 'the Jumbo preview draws both strips');
@@ -13881,10 +13887,10 @@ try {
     await field('jumboL').fill('123'); await field('jumboW').fill('42'); await field('rollW').fill('100'); await field('rollW').blur();
     const old = await downloaded(() => page.keyboard.press('Control+s'));     // no run in it
     const panel = () => page.evaluate(() => ['sheetW', 'sheetH', 'gripTop', 'gapX', 'gapY', 'rows', 'cols'].map((k) => document.querySelector(`[data-key=${k}]`).value));
-    const rowTexts = () => t('ap-table').locator('tbody tr[data-kind]').evaluateAll((trs) => trs.map((r) => [r.dataset.kind, ...[...r.cells].slice(1).map((c) => c.textContent)].join('|')));
+    const rowTexts = () => t('ap-table').locator('tbody tr[data-kind]').evaluateAll((trs) => trs.map((r) => [r.dataset.kind, ...[...r.cells].filter((_, i) => i !== 1).map((c) => c.textContent)].join('|')));
     const openDlg = async () => { await open.click(); await dlg.waitFor(); };
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
-    const apply = async (n) => { await t('ap-table').locator('tbody tr[data-kind]').nth(n).locator('td').nth(5).click(); await dlg.waitFor({ state: 'detached' }); };
+    const apply = async (n) => { await t('ap-table').locator('tbody tr[data-kind]').nth(n).locator('td').nth(6).click(); await dlg.waitFor({ state: 'detached' }); };
     // the row on top is the marked one, then the "Other plans" line, then the others in the run's order
     const pinned = async (ranked, n, what) => {
       assert.deepEqual(await rowTexts(), [ranked[n], ...ranked.filter((_, i) => i !== n)], what);
