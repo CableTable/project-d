@@ -71,8 +71,8 @@ test('TODO 410a: 405, 406 and Ronin legal rows and placements match the base', (
     const rows = autoPlanMany({ ...input, mode: 'sets', maxSets: 1 }, { budget, now: () => (time += tick), stop: () => stop,
       progress: (done, total, current, info) => { if (info?.round > 1) stop = true; else first = current; } });
     const legal = (input.noLimit ? first : rows).filter((row) => !row.near);
-    assert.deepEqual(legal.map(({ w, h, waste, placements }) =>
-      [w, h, waste, placements.map(({ partId, x, y, rot }) => [partId, x, y, rot])]), expected, name);
+    assert.deepEqual(legal.map(({ w, h, scrapPct, placements }) =>
+      [w, h, scrapPct, placements.map(({ partId, x, y, rot }) => [partId, x, y, rot])]), expected, name);
     for (const row of legal) {
       const placed = row.placements.map(({ partId, x, y, rot }) => polyAt(input.parts.find((p) => p.id === partId).poly, rot, x, y));
       for (const [i, a] of placed.entries()) for (const b of placed.slice(i + 1)) checkPair(a, b, input.gap);

@@ -5,7 +5,7 @@ import { h } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, mergeManyRows, searchClearances, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
-import { polyBox, MAX_PIECES } from './nest.js';
+import { polyArea, polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
 import { placements } from './apply.js';
 import { planJumbo } from './printsize.js';
@@ -65,7 +65,7 @@ export function autoPlanRun(saved) {
     && [s.cols, s.rows].every((v) => Number.isInteger(v) && v >= 1) && [s.size, s.sheets, s.n, s.along, s.nL, s.nW].every((v) => v === undefined || from(v)) && extra(s.extraCols) && extra(s.extraRows);
   const rows = (a, max, keys) => list(a, max, (p) => keys.every((k) => from(p[k])) && (p.near === undefined || p.near === true)
     && [null, 'L', 'W'].includes(p.side) && list(p.strips, 4, strip) && p.strips.length > 0);
-  if (!saved || !rows(saved.sheet, 10, ['parts', 'waste']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct'])) return null;
+  if (!saved || !rows(saved.sheet, 10, ['parts', 'waste', 'scrapPct']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct', 'scrapPct'])) return null;
   const { base, sheet, roll, on, partId, perSet } = saved;
   return { base, ...(typeof partId === 'string' && { partId }), ...(validPerSet(perSet) && { perSet }), sheet, roll, on,
     pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
@@ -80,7 +80,8 @@ export function autoPlanManyRun(saved) {
   const list = (a, max, ok) => Array.isArray(a) && a.length <= max && a.every((x) => !!x && ok(x));
   if (!saved || !list(saved.parts, MAX_PIECES, (p) => typeof p.id === 'string' && from(p.w) && from(p.h))) return null;
   const { base, parts, mode, names, gap, grip, rows, on, perSet, offset } = saved, ids = new Set(parts.map((p) => p.id));
-  const row = (r) => ['sheet', 'roll', 'this'].includes(r.kind) && from(r.w, 0.1) && from(r.h, 0.1) && [r.total, r.sets, r.waste].every((v) => from(v))
+  const row = (r) => ['sheet', 'roll', 'this'].includes(r.kind) && from(r.w, 0.1) && from(r.h, 0.1) && [r.total, r.sets, r.scrapPct].every((v) => from(v))
+    && (r.kind === 'this' || from(r.kind === 'roll' ? r.unusedPct : r.waste))
     && [r.gap, r.grip].every((v) => v === undefined || from(v))
     && (r.near === undefined || (!!r.near && from(r.near.gap) && Array.isArray(r.near.grips)
       && r.near.grips.length === 4 && r.near.grips.every((v) => from(v))))
@@ -265,7 +266,7 @@ export function manyCells(mode, row, names, perSet = []) {
   return [
     sizeCell,
     mode === 'sets' ? [summary] : [`${row.total} part${row.total === 1 ? '' : 's'}`, each],
-    [`${size(row.waste)} %`],
+    [percent(row.scrapPct)],
     names.map((name, i) => `${name} ${row.counts[i]}`).join(', '),
   ];
 }
@@ -299,6 +300,10 @@ export function autoPlanInput(base, typed, perSet = 1) {
 }
 
 const size = (v) => v.toFixed(1);
+const percent = (v) => `${size(v)} %`;
+const unusedLabel = (kind) => kind === 'roll' ? 'Roll unused %' : 'Jumbo unused';
+const unusedText = (kind, row) => kind === 'roll' ? percent(row.unusedPct) : `${Math.round(row.waste)} cm²`;
+const unusedHead = (kinds) => ['sheet', 'roll'].filter((kind) => kinds.includes(kind)).map(unusedLabel).join(' / ');
 const round2 = (v) => Math.round(v * 100) / 100;
 const n = (v) => String(round2(v));
 const nearMark = (gap, grip) => h('span', { class: 'apnear', 'data-testid': 'ap-near' }, `Near · gap ${gap.toFixed(2)} mm, gripper ${grip.toFixed(2)} mm`);
@@ -343,12 +348,13 @@ export function planCells(kind, plan, bestEqual, perSet = 1) {
       : `Contour offset ${s.offset}${s.extraCols.length || s.extraRows.length ? ` (X${gap(s.extraCols)}, Y${gap(s.extraRows)})` : ''}`),
     lines((s) => n(s.grip)),
     parts,
-    [kind === 'roll' ? `${size(plan.unusedPct)} %` : `${Math.round(plan.waste)} cm²`],
+    [unusedText(kind, plan)],
+    [percent(plan.scrapPct)],
   ];
 }
 
-const HEADS = ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', 'Wastage'];
-const manyHeads = (mode) => ['Print size, cm', mode === 'sets' ? 'Sets placed' : 'Parts placed', 'Wastage'];
+const gridHeads = (unused) => ['Jumbo', 'Print size, cm', 'Ups', 'Gaps X × Y, mm', 'Grippers, mm', 'Parts', unused, 'Scrap %'];
+const manyHeads = (mode, unused) => ['Print size, cm', mode === 'sets' ? 'Sets placed' : 'Parts placed', ...(unused ? [unused] : []), 'Scrap %'];
 
 /** Fit the row's sheet (mm) or its Jumbo view (cm) inside the canvas. Placements and outlines are in mm, y up. */
 function drawPlanPreview(canvas, scene) {
@@ -599,7 +605,9 @@ export function openAutoPlan(cfg) {
   body.addEventListener('focusin', () => updatePreview());
   body.addEventListener('focusout', (e) => updatePreview(e.relatedTarget));
   const headRow = h('tr');
-  const setHeads = (names) => headRow.replaceChildren(...names.map((t) => h('th', { scope: 'col' }, t)));
+  const setHeads = (names) => {
+    if (headRow.textContent !== names.join('')) headRow.replaceChildren(...names.map((t) => h('th', { scope: 'col' }, t)));
+  };
   const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true }, h('thead', null, headRow), body);
   const none = h('span', { class: 'lbl', 'data-testid': 'ap-none' }, 'Press Run to search.');
   const stale = h('span', { class: 'apstale', 'data-testid': 'ap-stale', hidden: true });
@@ -643,7 +651,7 @@ export function openAutoPlan(cfg) {
     legend.replaceChildren();
     let text = 'Run to see a layout';
     if (entry && !entry.off) {
-      const { kind, plan, row, waste } = entry;
+      const { kind, plan, row } = entry;
       let set;
       try { set = row ? manySettings(last, row) : planSettings(plan, 0, last.perSet); } catch { text = 'Too many ups to draw'; }
       if (set !== undefined) {
@@ -667,7 +675,10 @@ export function openAutoPlan(cfg) {
         const area = set?.gripTop === undefined ? cfg.grippers : usableArea({ ...set, sheetW: wMm, sheetH: hMm });
         previewScene = { w: wMm, h: hMm, area, placed, outlines, jumbo };
         text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
-          : `${size(w)} × ${size(ht)} cm · ${ups} ups · Wastage ${waste}`;
+          : `${size(w)} × ${size(ht)} cm · ${ups} ups`;
+        const metrics = row || plan;
+        if (kind !== 'this') text += ` · ${unusedLabel(kind)} ${unusedText(kind, metrics)}`;
+        text += ` · Scrap ${percent(metrics.scrapPct)}`;
         if (row) {
           legend.hidden = false;
           legend.replaceChildren(...chosen.map((p) => h('span', { title: p.name },
@@ -756,7 +767,6 @@ export function openAutoPlan(cfg) {
     stale.textContent = note;
     stale.hidden = !note;
     if (other) last = null;                                     // another part's rows are not shown: a click would apply them to it
-    setHeads(many ? manyHeads(last?.mode || typed.mode) : HEADS);
     body.replaceChildren();
     table.hidden = true;
     none.hidden = false;
@@ -775,7 +785,7 @@ export function openAutoPlan(cfg) {
   function searching() {
     if (last.round == null) return `Searching… ${last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100)} %`;
     const [top] = last.rows, s = Math.max(0, Math.round((Date.now() - last.foundAt) / 1000)), two = (v) => String(v).padStart(2, '0');
-    return `Round ${last.round} · ${top ? `best ${top.waste.toFixed(1)}% on ${n(top.w)} × ${n(top.h)} cm · found ${two(Math.floor(s / 60))}:${two(s % 60)} ago` : 'no layout yet'}`;
+    return `Round ${last.round} · ${top ? `best Scrap ${percent(top.scrapPct)} on ${n(top.w)} × ${n(top.h)} cm · found ${two(Math.floor(s / 60))}:${two(s % 60)} ago` : 'no layout yet'}`;
   }
 
   function paint() {
@@ -808,11 +818,13 @@ export function openAutoPlan(cfg) {
         cells.map((cell, i) => h('td', null, cell.map((t) => (i ? h('div', null, t) : mark(t))),
           i === 1 && plan.near && nearMark(Math.min(...plan.strips.map((s) => s.gapX)), Math.min(...plan.strips.map((s) => s.grip))),
           !i && here && h('span', { class: 'aponl' }, '✓ on layout'))));
-      previewRows.set(tr, { kind, plan, off, waste: cells[6][0] });
+      previewRows.set(tr, { kind, plan, off });
       if (here) { tr.classList.add('on'); if (!plan.near) pinned = tr; }
       return tr;
     }));
-    fill(rows, pinned, HEADS.length);
+    const heads = gridHeads(unusedHead(['sheet', 'roll'].filter((kind) => last[kind].length)));
+    setHeads(heads);
+    fill(rows, pinned, heads.length);
   }
 
   /** The row on the layout goes first, the rest keep their rank order. */
@@ -833,22 +845,26 @@ export function openAutoPlan(cfg) {
   function paintMany() {
     const keyOf = (r) => `${r.kind} ${r.w} ${r.h}${r.near ? ' near' : ''}`;
     const focused = body.contains(document.activeElement) ? document.activeElement.closest('tr')?.dataset.key : null;
+    const unused = unusedHead(last.rows.map((row) => row.kind));
     let pinned = null;
     const rows = last.rows.map((row, i) => {
       const key = keyOf(row), here = last.on === i;
       const settings = { ...row, gap: row.gap ?? last.gap, grip: row.grip ?? (row.kind === 'this' ? cfg.grip : last.grip) };
-      const [sizeCell, placed, waste, names] = manyCells(last.mode, settings, last.names, last.perSet);
+      const [sizeCell, placed, scrap, names] = manyCells(last.mode, settings, last.names, last.perSet);
       const tr = h('tr', { 'data-kind': row.kind, 'data-key': key, ...(locked ? { class: 'apoff' } : { title: 'Apply this plan to the layout', onclick: () => applyMany(i) }) },
         h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!pool || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]),
           row.near ? nearMark(row.near.gap, Math.min(...row.near.grips)) : h('div', { class: 'lbl' }, sizeCell[2]),
           here && h('span', { class: 'aponl' }, '✓ on layout')),
         h('td', { title: names }, placed.map((t) => h('div', null, t))),
-        h('td', null, waste[0]));
-      previewRows.set(tr, { kind: row.kind, row, off: locked, waste: waste[0] });
+        unused && h('td', null, row.kind !== 'this' ? unusedText(row.kind, row) : ''),
+        h('td', null, scrap[0]));
+      previewRows.set(tr, { kind: row.kind, row, off: locked });
       if (here) { tr.classList.add('on'); if (!row.near) pinned = tr; }
       return tr;
     });
-    fill(rows, pinned, manyHeads(last.mode).length);
+    const heads = manyHeads(last.mode, unused);
+    setHeads(heads);
+    fill(rows, pinned, heads.length);
     rows.find((tr) => tr.dataset.key === focused)?.querySelector('button').focus();
   }
 
@@ -961,10 +977,12 @@ export function openAutoPlan(cfg) {
       ...(ready.input.offset !== undefined && { offset: ready.input.offset }) };
     let input = ready.input;
     if (many) {
-      setHeads(manyHeads(many.mode));
       try { input = { ...input, parts: chosen.map((p, i) => ({ id: p.id, poly: p.outline(), perSet: perSet?.[i] })) }; } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     } else if (input.offset !== undefined) {
-      try { input = { ...input, outline: part.outline() }; } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
+      try {
+        const outline = part.outline(), area = outline.length >= 3 && polyArea(outline) / 100;
+        input = { ...input, outline, partArea: area || input.partArea };
+      } catch (err) { status.textContent = 'Auto plan failed: ' + err.message; return; }
     }
     const active = pool = [], posts = Array(workers).fill(null);
     let finished = 0, capped = false, allTried = true;
@@ -975,7 +993,7 @@ export function openAutoPlan(cfg) {
         if (!many) last = { ...m, perSet: perSet?.[0] };
         else {
           posts[k] = m;
-          const rows = mergeManyRows(posts.map((p) => p?.rows || []), many.mode);
+          const rows = mergeManyRows(posts.map((p) => p?.rows || []));
           const done = posts.reduce((sum, p) => sum + (p?.done ?? 0), 0);
           const total = posts.reduce((sum, p) => sum + (p?.total ?? 0), 0);
           const pending = posts.includes(null);

@@ -12534,6 +12534,10 @@ try {
     const first = await t('ap-table').locator('tbody tr').first().locator('td').allTextContents();
     assert.equal(first[0], 'Sheet');
     assert.match(first[5], /^\d+ per jumbo(\d+ = \d+ \+ \d+ sheets)?$/);     // TODO 374: the best row may be a strip cut
+    assert.deepEqual((await t('ap-table').locator('thead th').allTextContents()).slice(-2), ['Jumbo unused / Roll unused %', 'Scrap %']);
+    assert.match(first[6], /^\d+ cm²$/);
+    assert.match(first[7], /^\d+\.\d %$/);
+    await becomes(async () => /^\d+\.\d %$/.test(await t('ap-table').locator('tbody tr[data-kind=roll]').first().locator('td').nth(6).textContent()), true);
     await t('ap-table').locator('tbody tr[data-kind=roll] td').filter({ hasText: /^[\d.]+ per m$/ }).first().waitFor();
     for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
       await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -13014,7 +13018,7 @@ try {
     await becomes(async () => (await rows.count()) > 0, true, 'Stop keeps the rows');
     await becomes(async () => Number(await dlg.getByRole('progressbar').getAttribute('aria-valuenow')) < 100, true, 'stopped mid-run');
 
-    // Fill, angle step 90: every part on each row, most parts first, sizes inside the range
+    // Fill, angle step 90: every part on each row, scrap ranking, sizes inside the range
     await t('ap-turns-all').click();
     await becomes(() => step.inputValue(), '90');
     // angle step 100: what the search is given
@@ -13024,13 +13028,17 @@ try {
     await becomes(() => page.evaluate(() => window.apTurns), [0, 100, 200, 300]);
     await step.fill('90');
     await run();
-    await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Wastage']);
+    await becomes(() => t('ap-table').locator('thead th').allTextContents(), ['Print size, cm', 'Parts placed', 'Jumbo unused / Roll unused %', 'Scrap %']);
     const printSizes = () => rows.locator('td:first-child button').allTextContents();
     await becomes(async () => (await printSizes()).length > 1 && (await printSizes()).every((c) => c.match(/[\d.]+/g).every((v) => Number(v) >= 20 && Number(v) <= 30)), true);
     await becomes(async () => (await cells(2)).every((c) => /^\d+ parts[1-9]\d* \+ [1-9]\d* \+ [1-9]\d*$/.test(c)), true);
     // a near row may beat the best legal row and sits second (DECISIONS 405), so only legal rows are checked; a slow runner finds near rows
-    await becomes(async () => { const keys = await rows.evaluateAll((r) => r.map((x) => x.dataset.key)), n = (await cells(2)).map((c) => parseInt(c, 10)).filter((_, i) => !keys[i].endsWith(' near')); return n.every((v, i) => !i || n[i - 1] >= v); }, true, 'most parts first');
-    await becomes(async () => (await cells(3)).every((c) => /^[\d.]+ %$/.test(c)), true);
+    await becomes(async () => {
+      const keys = await rows.evaluateAll((r) => r.map((x) => x.dataset.key));
+      const scrap = (await cells(4)).map(parseFloat).filter((_, i) => !keys[i].endsWith(' near'));
+      return scrap[0] <= Math.min(...scrap) + 1.01;
+    }, true, 'the first legal row is in the lowest scrap band');
+    await becomes(async () => (await cells(4)).every((c) => /^\d+\.\d %$/.test(c)), true);
 
     await rows.nth(1).scrollIntoViewIfNeeded();
     await looks('fill');
@@ -13067,7 +13075,7 @@ try {
     const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
     const rows = t('ap-table').locator('tbody tr[data-kind]');
     const status = () => t('ap-status').textContent();
-    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Scrap \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
     const looks = async (what) => {
       for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
         await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
@@ -13212,7 +13220,7 @@ try {
     const dlg = t('ap-dialog'), chip = t('plan-chip'), rows = t('ap-table').locator('tbody tr[data-kind]');
     const tabOf = (name) => page.locator('.tabs .dtab:not([aria-label])', { hasText: name }).first();
     const secs = async () => { const m = /^Auto plan (\d+):(\d\d)/.exec(await chip.textContent()); return m ? +m[1] * 60 + +m[2] : -1; };
-    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Scrap \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
     const entities = async () => Number((await t('entities').textContent()).replace(/\D+/g, ''));
     const startRun = async () => {
       await typeCmd('autoplan'); await dlg.waitFor();
@@ -13595,7 +13603,7 @@ try {
     await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
     await becomes(() => mark.textContent(), 'Near · gap 4.93 mm, gripper 14.90 mm');
     await mark.hover();
-    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Wastage 41.9 %');
+    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Jumbo unused 0 cm² · Scrap 41.9 %');
 
     const theme = await page.locator('html').getAttribute('data-theme');
     mkdirSync('shots-405', { recursive: true });
@@ -13806,7 +13814,10 @@ try {
     await becomes(async () => (await text()).startsWith('Jumbo sheet 123 × 42 cm · '), true, 'Jumbo caption');
     await becomes(pixels, true, 'Jumbo cut draws pixels');
     await cell(1).hover();
-    await becomes(text, 'Jumbo sheet 123 × 42 cm · 23 sheets', 'both strips in the first ranked row');
+    const split = await rows.nth(1).locator('td').nth(5).locator('div').nth(1).textContent();
+    const [, total, a, b] = /^(\d+) = (\d+) \+ (\d+) sheets$/.exec(split);
+    assert.equal(+total, +a + +b, 'both strips in the first ranked row');
+    await becomes(async () => (await text()).split(' · ')[1], `${total} sheets`, 'the Jumbo preview draws both strips');
     await shot('shots-395/395-preview-dark.png');
     await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
     await page.keyboard.press('Escape');

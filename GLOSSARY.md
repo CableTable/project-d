@@ -109,7 +109,13 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Material**: A named stock the user keeps on this PC, holding its Jumbo sheet size, its Jumbo roll width, or both, picked when a layout is started. Where: `rook-hq/runs63/grill-377.md` (TODO 377).
 
-**Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
+**Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for print sizes on a Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d), `rook-hq/runs67/grill-413.md` (TODO 413).
+
+**Scrap %**: The percentage of the print sheet not occupied by parts, including the area taken by gaps and grippers. For a cut into strips, the areas of its print sheets and parts are summed before calculating the percentage.
+
+**Jumbo unused**: The jumbo sheet area outside its print sheets, in cm².
+
+**Roll unused %**: The percentage of the roll width outside its print sheets.
 
 **Contour offset**: An Auto plan spacing choice that sets the minimum distance between outside contours, in mm. Where: `DECISIONS.md`, Auto plan contour offset spacing (TODO 409).
 

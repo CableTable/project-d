@@ -45,7 +45,7 @@ test("planCells: the engine's own sheet and roll plans; strips of different size
   const { input } = autoPlanInput(BASE, typed({ upsAcross: r(2), upsAlong: r(8), extraY: r(7) }));
   const { sheet, roll } = autoPlan(input);
   const s = planCells('sheet', sheet[0]), ro = planCells('roll', roll[0]);
-  assert.equal(s.length, 7);
+  assert.equal(s.length, 8);
   assert.deepEqual([s[0], s[2], s[3], s[4]], [['Sheet'], ['2 × 8 (16)'], ['8 × 8 + 7'], ['15']]);
   const ups = (cols, rows) => planCells('sheet', { ...sheet[0], strips: [{ ...sheet[0].strips[0], cols, rows }] })[2];
   assert.deepEqual([ups(3, 4), ups(1, 1)], [['3 × 4 (12)'], ['1 × 1 (1)']]);
@@ -54,6 +54,7 @@ test("planCells: the engine's own sheet and roll plans; strips of different size
   assert.deepEqual(ro[0], ['Roll']);
   assert.match(ro[5][0], /^\d+(?:\.\d{1,2})? per m$/);
   assert.match(ro[6][0], /^\d+\.\d %$/);
+  for (const cells of [s, ro]) assert.match(cells[7][0], /^\d+\.\d %$/);
 
   const cut = autoPlan({ ...input, multi: true, strips: 2, stripStep: 5 }).sheet.find((p) => p.sizes === 2);
   const c = planCells('sheet', cut);
@@ -154,6 +155,8 @@ test('TODO 372: the run is saved with the layout and read back; an old file or a
   assert.equal(autoPlanRun(undefined), null);                    // a layout from before
   const broken = (change) => { const copy = JSON.parse(JSON.stringify(run)); change(copy); return autoPlanRun(copy); };
   assert.equal(broken((c) => { delete c.roll; }), null);
+  assert.equal(broken((c) => { delete c.sheet[0].scrapPct; }), null);
+  assert.equal(broken((c) => { delete c.roll[0].scrapPct; }), null);
   assert.equal(broken((c) => { c.sheet[0] = null; }), null);
   assert.equal(broken((c) => { c.sheet[0].strips = []; }), null);
   assert.equal(broken((c) => { c.sheet[0].strips[0].w = 'wide'; }), null);
@@ -201,7 +204,7 @@ test('TODO 373a: print size ranges and Max sets go to the search; blank = no lim
 });
 
 test('TODO 394: Sets rows show the saved count in a set and one-part ups round down', () => {
-  const row = { kind: 'sheet', w: 20, h: 10, counts: [2, 2, 4, 2, 2], total: 12, sets: 2, waste: 10 };
+  const row = { kind: 'sheet', w: 20, h: 10, counts: [2, 2, 4, 2, 2], total: 12, sets: 2, waste: 0, scrapPct: 10 };
   const names = ['A', 'B', 'C', 'D', 'E'];
   assert.deepEqual(manyCells('sets', row, names, [1, 1, 2, 1, 1]).slice(1), [['2 sets (12 parts)'], ['10.0 %'], 'A 2, B 2, C 4, D 2, E 2']);
   assert.deepEqual(manyCells('sets', row, names, [1, 1, 1, 1, 1])[1], ['2 sets = 2 of each']);
@@ -268,7 +271,7 @@ test('TODO 373b: the typed fields for several parts: gap and gripper ranges, the
   bad({ upsAll: { min: '5', max: '4' } }, 'Ups (all parts): min is more than max');
   bad({ grip: r(-1) }, 'Grippers: give a min of 0 or more');
   for (const turnStep of ['0', '181', '1.5', '']) bad({ turnStep }, 'Angle step: a whole number of degrees from 1 to 180');
-  const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, waste: 13.46 };
+  const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, scrapPct: 13.46 };
   assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
   assert.deepEqual(manyCells('sets', row, ['A', 'B'])[1], ['4 sets = 4 of each']);
   assert.deepEqual(manyCells('fill', { ...row, kind: 'this', w: 100, h: 70 }, ['A', 'B'])[0], ['This sheet', '100.0 × 70.0']);
@@ -290,7 +293,7 @@ test('TODO 373c: a print size row sets the sheet (cm to mm), grippers and gap; T
 });
 
 test('TODO 373c: a many-part run is saved with the layout with every placement and read back; a damaged one gives none', () => {
-  const row = { kind: 'sheet', w: 30, h: 21, counts: [1, 1], total: 2, sets: 0, waste: 41.5, placements: [{ partId: 'a', x: 10, y: 10, rot: 0 }, { partId: 'b', x: 120, y: -3.5, rot: 217 }] };
+  const row = { kind: 'sheet', w: 30, h: 21, counts: [1, 1], total: 2, sets: 0, waste: 126, scrapPct: 41.5, placements: [{ partId: 'a', x: 10, y: 10, rot: 0 }, { partId: 'b', x: 120, y: -3.5, rot: 217 }] };
   const run = { base: { jumboL: 123, jumboW: 42, rollW: 0 }, parts: [{ id: 'a', w: 100, h: 60 }, { id: 'b', w: 50, h: 40 }], mode: 'fill', names: ['Plan A', '<b>'], gap: 3, grip: 10,
     rows: [row], pct: 100, status: 'Done', on: 0, latest: true };
   const lay = newLayout('L');
@@ -298,6 +301,7 @@ test('TODO 373c: a many-part run is saved with the layout with every placement a
   assert.deepEqual(autoPlanManyRun(layoutFromRaw(readDxf(writeDxf(layoutRaw(lay))), 'L').autoPlan.many), run);
   assert.equal(autoPlanManyRun(undefined), null);
   const broken = (change) => { const copy = JSON.parse(JSON.stringify(run)); change(copy); return autoPlanManyRun(copy); };
+  assert.equal(broken((c) => { delete c.rows[0].scrapPct; }), null);
   for (const change of [(c) => { delete c.rows; }, (c) => { c.rows = Array(11).fill(row); }, (c) => { c.rows[0] = null; }, (c) => { c.rows[0].kind = '<b>'; }, (c) => { c.rows[0].w = 0; },
     (c) => { c.rows[0].counts = [1]; }, (c) => { c.rows[0].placements[0].partId = 'z'; }, (c) => { c.rows[0].placements[1].x = 'left'; }, (c) => { c.rows[0].placements[1] = null; },
     (c) => { c.parts[0].w = -1; }, (c) => { c.names = ['a']; }, (c) => { c.mode = 'x'; }, (c) => { delete c.base; }, (c) => { c.gap = -1; }]) assert.equal(broken(change), null, String(change));

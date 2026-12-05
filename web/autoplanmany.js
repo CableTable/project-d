@@ -1,6 +1,6 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
-import { printSizeFits } from './autoplan.js';
+import { beforeFirst, keepScrapBand, printSizeFits, rankByScrap, scrapPercent } from './autoplan.js';
 import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, clear, beamCache as newBeamCache, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
 import { rankedSearch, rankedOutlines, RANKED_PIECES } from './autoplanranked.js';
@@ -166,31 +166,32 @@ function packGreedy(parts, indices, maxSets, job, cut) {
   return { placements: placements.slice(0, setsMode ? sets * batch : placed >= batch ? placed : 0), sets };
 }
 
-// Fill: most parts, least wastage. Sets: most sets, least wastage. Below 0: a first.
-const order = (mode) => (a, b) => (mode === 'sets' ? b.sets - a.sets : b.total - a.total) || r6(a.waste) - r6(b.waste);
+// The packer searches for more pieces (whole sets in Sets mode) on the size it is trying.
+const packingOrder = (mode) => (a, b) => (mode === 'sets' ? b.sets - a.sets : b.total - a.total) || r6(a.scrapPct) - r6(b.scrapPct);
 
-const clearancesOrder = (score) => (a, b) => score(a, b) || b.grip - a.grip || b.gap - a.gap;
+const order = (a, b) => b.total - a.total || r6(b.rate) - r6(a.rate);
+const clearancesOrder = (a, b) => order(a, b) || b.grip - a.grip || b.gap - a.gap;
+const sizeKey = (row) => row.kind === 'roll' ? `roll ${row.w}` : `${row.kind} ${row.w} ${row.h}`;
+const bandWinner = (band, compare) => band?.reduce((first, row) => compare(row, first) < 0 ? row : first);
 
-function ranked(rows, better) {
-  const seen = new Set();
-  return [...rows].sort(better).filter((row) => {
-    // A roll job's final length can differ across passes and workers.
-    const key = row.kind === 'roll' ? `roll ${row.w}` : `${row.kind} ${row.w} ${row.h}`;
-    return !seen.has(key) && seen.add(key);
-  }).slice(0, TOP);
+function ranked(rows, compare) {
+  const bySize = new Map();
+  for (const row of rows) {
+    const key = sizeKey(row);
+    bySize.set(key, keepScrapBand(bySize.get(key) || [], row, compare));
+  }
+  return rankByScrap(Array.from(bySize.values(), (band) => bandWinner(band, compare)), compare);
 }
-
-const qualifyingNear = (misses, first, score) => misses.filter((row) => !first || score(row, first) < 0);
 
 function tableRows(normal, near) {
   return [...normal.slice(0, 1), ...near, ...normal.slice(1)].slice(0, TOP);
 }
 
-/** Each worker's top legal and near candidates, with the lists in worker order. */
-export function mergeManyRows(rowLists, mode) {
-  const rows = rowLists.flat(), score = order(mode);
-  const normal = ranked(rows.filter((r) => !r.near), clearancesOrder(score));
-  const near = qualifyingNear(ranked(rows.filter((r) => r.near), score), normal[0], score);
+/** Rank the worker candidates together so every print size uses the same band starts. */
+export function mergeManyRows(rowLists) {
+  const rows = rowLists.flat();
+  const normal = ranked(rows.filter((r) => !r.near), clearancesOrder);
+  const near = beforeFirst(ranked(rows.filter((r) => r.near), order), normal[0], order);
   return tableRows(normal, near);
 }
 
@@ -290,7 +291,7 @@ function nearSettings(row, input, near) {
 
 /** The best of one print size (a row), or null when one of each part does not go on it. end: when the whole Run is over (now()'s clock). */
 function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice, beamCache, fine, lead }) {
-  const { gap, grip, rotations, mode, parts } = input, better = order(mode);
+  const { gap, grip, rotations, mode, parts } = input, better = packingOrder(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
   const largest = [...parts].sort((a, b) => largerFirst(polyArea(a.poly), polyArea(b.poly)));    // the packer's own order (a stable sort)
@@ -306,7 +307,13 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
       h = Math.min(size.h, roundUpHalf((top + grip) / 10));
     }
     const used = parts.reduce((s, p, i) => s + counts[i] * polyArea(p.poly), 0);
-    return { kind: size.kind, w: size.w, h, gap, grip, counts, total: placements.length, sets, waste: Math.max(0, 100 - used / (size.w * h * 100) * 100),
+    const { kind, w } = size, total = placements.length;
+    const count = (stock, size) => Math.min(16, Math.floor((stock + 1e-6) / size));
+    const across = count(kind === 'roll' ? input.rollW : input.jumboL, w);
+    const sheets = across * count(input.jumboW, h);
+    const stock = kind === 'roll' ? { rate: total * across * 100 / h, unusedPct: Math.max(0, 1 - across * w / input.rollW) * 100 }
+      : kind === 'sheet' ? { rate: sheets * total, waste: Math.max(0, input.jumboL * input.jumboW - sheets * w * h) } : { rate: total };
+    return { kind, w, h, gap, grip, counts, total, sets, scrapPct: scrapPercent(w * h * 100, used), ...stock,
       placements: placements.map(({ partId, x, y, rot }) => ({ partId, x: r6(x), y: r6(y), rot })) };
   };
   let best = null;
@@ -445,13 +452,13 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
  * No jumbo: sheet { w, h (cm), area (mm, where parts may go), fixed: [poly in sheet mm] (kept clear of) } is the only size, kind 'this';
  * grip and the size limits are not used.
- * A row: { kind, w, h (cm), gap, grip, counts (as parts), total, sets, waste (% of the print sheet), placements: [{ partId, x, y (mm), rot }] }.
- * progress(done, total, rows) after each clearance pair and print size; candidates sends the two top lists for the page to merge.
+ * A row: { kind, w, h (cm), gap, grip, counts (as parts), total, sets, scrapPct, rate, placements: [{ partId, x, y (mm), rot }] }
+ * and waste (cm²) on sheets or unusedPct on rolls.
+ * progress(done, total, rows) after each clearance pair and print size; candidates sends the bands for the page to merge.
  * stop() true ends the search with what was found, as does a Run at `cap` ms.
  */
 export function autoPlanMany(input, { stop, progress, allTried, candidates = false, now = Date.now, budget = input.rotations === 'free' || input.noLimit ? BUDGET : STEP_BUDGET, cap = input.noLimit ? Infinity : CAP } = {}) {
-  const { sheet, noLimit } = input, score = order(input.mode);
-  const better = clearancesOrder(score);
+  const { sheet, noLimit } = input;
   if (input.mode === 'sets' && input.parts.reduce((sum, p) => sum + (p.perSet ?? 1), 0) > MAX_PIECES) {
     progress?.(0, 0, []);
     return [];
@@ -477,8 +484,10 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   const nearPass = near && passOf(near, close, budget);
   const measured = new WeakMap();
   const rows = (lists = false) => {
-    const normal = ranked(legal.values(), better);
-    const misses = qualifyingNear(ranked(close.values(), score), normal[0], score).map((r) => {
+    const legalRows = [...legal.values()].flat(), nearRows = [...close.values()].flat();
+    const normal = lists ? legalRows : ranked(legalRows, clearancesOrder);
+    const contenders = lists ? nearRows : beforeFirst(ranked(nearRows, order), normal[0], order).slice(0, TOP);
+    const misses = contenders.map((r) => {
       if (!measured.has(r)) {
         const settings = nearSettings(r, minimum, near);
         measured.set(r, { ...r, gap: settings.gap, grip: Math.min(...settings.grips), near: settings });
@@ -490,13 +499,18 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   let foundAt = now(), top = null;
   const store = (pass, i, r) => {
     if (!(r && r.total >= (input.minParts || 0) && (!(input.maxParts > 0) || r.total <= input.maxParts) && fits(r.w, r.h))) return;
-    const previous = pass.bySize.get(i);
-    if (previous && better(r, previous) > 0) return;
-    pass.bySize.set(i, r);
+    const previous = pass.bySize.get(i) || [];
+    const compare = pass.bySize === legal ? clearancesOrder : order;
+    const band = keepScrapBand(previous, r, compare);
+    if (band === previous) {
+      const tie = previous.findIndex((p) => p.scrapPct === r.scrapPct && compare(p, r) === 0);
+      if (tie === -1) return;
+      pass.bySize.set(i, previous.map((p, j) => j === tie ? r : p));
+    } else pass.bySize.set(i, band);
     made.set(r, { pass, i });
     if (noLimit && !candidates) {
       const first = rows()[0];
-      if (!top || better(first, top) < 0) foundAt = now();
+      if (first && (!top || beforeFirst([first], top, clearancesOrder).length)) foundAt = now();
       top = first;
     }
     return true;
@@ -513,13 +527,11 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
     // A slice per size and clearance pair in each round; each search goes on where it paused.
     for (round.n = 1; ; round.n++) {
       // Use the previous round's best legal size so every job in this round uses the same leader.
-      let bestSize, bestRow, bestSlice = 0;
-      for (const [i, row] of legal) {
-        if (!bestRow || better(row, bestRow) < 0) { bestSize = i; bestRow = row; }
-      }
+      const [bestRow] = ranked([...legal.values()].flat(), clearancesOrder), bestSize = made.get(bestRow)?.i;
+      let bestSlice = 0;
       // TODO 410d, Best fit only (Angle step keeps its own angles): from round 2 a fine job on the best legal row and on the best near row, once per set of angles
       if (round.n > 1 && input.rotations === 'free') {
-        const nearBest = qualifyingNear(ranked(close.values(), score).slice(0, 1), bestRow, score);
+        const nearBest = beforeFirst(ranked([...close.values()].flat(), order), bestRow, order).slice(0, 1);
         for (const row of [bestRow, ...nearBest]) {
           const key = row && `${made.get(row)?.i}|${row.gap}|${row.grip}|${row.placements.map((pl) => pl.rot)}`;
           if (!row || !made.has(row) || fined.has(key)) continue;
@@ -530,11 +542,12 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
       }
       // TODO 410e: worker 0 only, once: the ranked-start job on the roll's full width, from the best legal row there; it keeps its ranked list from round to round
       if (round.n > 1 && !led) {
-        const at = sizes.findIndex((s) => s.kind === 'roll' && s.w === division(input.rollW, 1)), counts = rankedCounts(input), row = legal.get(at);
+        const at = sizes.findIndex((s) => s.kind === 'roll' && s.w === division(input.rollW, 1)), counts = rankedCounts(input);
+        const current = () => bandWinner(legal.get(at), clearancesOrder), row = current();
         if (counts && row && made.has(row)) {
           led = true;
           const { pass } = made.get(row), { budget, variants } = pass;
-          fines.push({ pass, i: at, gen: plan(pass.job, sizes[at], { ...ctx, budget, variants, lead: { row, counts, current: () => legal.get(at) }, found: (r) => { store(pass, at, r); post(total); } }) });
+          fines.push({ pass, i: at, gen: plan(pass.job, sizes[at], { ...ctx, budget, variants, lead: { row, counts, current }, found: (r) => { store(pass, at, r); post(total); } }) });
         }
       }
       if (bestRow) {
