@@ -16191,7 +16191,7 @@ try {
       const noGhost = () => p.waitForFunction(() => +document.querySelector('[data-testid=drawing]').dataset.preview === 0);
       const follow = async () => {
         await move(70, 110); await key('Control+v');
-        await p.waitForFunction(() => /follows the cursor[,.] [Cc]lick to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+        await p.waitForFunction(() => /follows the cursor\. Click to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
         await move(140.2, 140.2);
         await p.waitForFunction(() => +document.querySelector('[data-testid=drawing]').dataset.preview > 0).catch(async (err) => {
           throw new Error(`${err.message}; prompt ${await q('cmd-prompt').textContent()}; preview ${await q('drawing').getAttribute('data-preview')}; errors ${errors.join('; ')}`);
@@ -16303,7 +16303,7 @@ try {
       const move = async (x, y) => { const a = await atPoint(x, y); await p.mouse.move(a.x, a.y); };
       const follow = async () => {
         await move(70, 90); await p.keyboard.press('Control+v');
-        await p.waitForFunction(() => /follows the cursor[,.] [Cc]lick to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+        await p.waitForFunction(() => /follows the cursor\. Click to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
         await p.waitForFunction(() => +document.querySelector('[data-testid=drawing]').dataset.preview > 0);
       };
       const noGhost = () => p.waitForFunction(() => +document.querySelector('[data-testid=drawing]').dataset.preview === 0 && !document.querySelector('.alignment-guide')).catch(async (err) => {
@@ -16408,7 +16408,7 @@ try {
         let at = await point();
         await p.mouse.move(at.x, at.y); await p.keyboard.press('Control+v');
         await p.waitForFunction(() => /Paste:/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
-        assert.match(await q('cmd-prompt').textContent(), /follows the cursor[,.] [Cc]lick to place/, 'Ctrl+V must accept a never-touched blank tab');
+        assert.match(await q('cmd-prompt').textContent(), /follows the cursor\. Click to place/, 'Ctrl+V must accept a never-touched blank tab');
         await p.waitForFunction(() => +document.querySelector('[data-testid=drawing]').dataset.preview > 0);
         at = await point(); await p.mouse.move(at.x, at.y);
         return at;
@@ -16489,7 +16489,7 @@ try {
         return { x: b.x + x * sc, y: b.y + (+sheet.getAttribute('height') - y) * sc };
       }, [x, y]);
       const move = async (x, y) => { const a = await atPoint(x, y); await p.mouse.move(a.x, a.y); };
-      const follow = async () => { await move(70, 90); await p.keyboard.press('Control+v'); await p.waitForFunction(() => /follows the cursor[,.] [Cc]lick to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent)); };
+      const follow = async () => { await move(70, 90); await p.keyboard.press('Control+v'); await p.waitForFunction(() => /follows the cursor\. Click to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent)); };
       const noGhost = () => p.waitForFunction(() => +document.querySelector('[data-testid=drawing]').dataset.preview === 0);
       const source = newDoc(1); addEntities(source, dxfLine(1, 2, 3, 4));
       await q('picker').setInputFiles({ name: '211a inches.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(source)) });
@@ -16598,7 +16598,7 @@ try {
         const before = await saveDoc(), n = before.entities.length;
         const home = await atPoint(0, 0), start = await atPoint(70, 90);
         await p.mouse.move(start.x, start.y); await p.keyboard.press('Control+v');
-        await p.waitForFunction(() => /follows the cursor[,.] [Cc]lick to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+        await p.waitForFunction(() => /follows the cursor\. Click to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
         await p.mouse.down({ button: 'middle' }); await p.mouse.move(start.x + 40, start.y + 25, { steps: 4 }); await p.mouse.up({ button: 'middle' });
         const panned = await atPoint(0, 0);
         assert.ok(Math.abs(panned.x - home.x - 40) < 1.5 && Math.abs(panned.y - home.y - 25) < 1.5, `${pdf ? 'PDF' : 'drawing'}: the view panned during follow paste: ${home.x},${home.y} -> ${panned.x},${panned.y}`);
@@ -37199,7 +37199,7 @@ try {
       await p.keyboard.press('Control+c');
       await exact('paste', async () => {
         await p.keyboard.press('Control+v');
-        await p.waitForFunction(() => /follows the cursor[,.] [Cc]lick to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+        await p.waitForFunction(() => /follows the cursor\. Click to place/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
         await p.mouse.move(s.x + 50, s.y - 30); await frame();
         await p.mouse.click(s.x + 50, s.y - 30);
       });
@@ -44287,7 +44287,7 @@ try {
         if (text) dt.setData('text/plain', text);
         document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       }, [type, w, h, text]);
-      const follows = () => said(/follows the cursor[,.] [Cc]lick to place/);
+      const follows = () => said(/follows the cursor\. Click to place/);
       const images = (doc) => doc.entities.filter((e) => e.type === 'IMAGE');
       const field = (e, code) => +e.r.v[e.r.c.indexOf(code)];
       const nObjects = () => p.locator('[data-group=parts] .part-hit').count();

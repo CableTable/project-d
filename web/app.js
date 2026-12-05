@@ -7184,7 +7184,7 @@ function attachCanvasEvents() {
     if (state.grip) { gripMenu(e); return; }                       // a grip run: its own menu (155e3)
     if (shapeMenu(e)) return;                                    // the Shape tool with nodes selected: Break at node / Join nodes (139c)
     if (state.setlen) return;
-    if (toolAsks()) { toolMenu(e); return; }
+    if (toolAsks() && toolMenu(e) !== false) return;
     const gh =e.target.closest && e.target.closest('[data-guide]');
     if (gh && guideTarget()) { guideMenu(e, Number(gh.dataset.guide)); return; }
     if (curLay()) { layoutMenu(e); return; }
@@ -7974,7 +7974,7 @@ async function pasteClipboard(inPlace, snap = clipboard, source) {
       const item = CMP.addItem(d.cmp.items, source).at(-1), box = item.box;
       if (inPlace) { cmpAddPart(d, source, [0, 0]); return; }
       state.paste = { d, source, preview: source.fl, box, anchor: [box[0], box[3]], from: null };
-      note('Paste: follows the cursor, click to place');
+      note('Paste: the copy follows the cursor. Click to place it');
       renderEdit();
       if (snapPointer) pasteMove(snapPointer);
       return;
@@ -7995,7 +7995,7 @@ async function pasteClipboard(inPlace, snap = clipboard, source) {
       const box = A.unionBox(placed.map((p) => placedBox(parts[p.partId], p)));
       state.paste = { ...g, box, anchor: [box[0], box[3]], from: null, kind: 'move', moved: true,
         alignmentLines: [...sheetAlignmentLines(d.lay.s), ...partAlignmentLines(d.lay.parts, placedNow, partSelectable)] };
-      note('Paste: follows the cursor, click to place');
+      note('Paste: the copy follows the cursor. Click to place it');
       renderEdit();
       if (snapPointer) pasteMove(snapPointer);
       return;
@@ -8008,7 +8008,7 @@ async function pasteClipboard(inPlace, snap = clipboard, source) {
       const box = OB.boxOf(preview, new Set(r.entities.slice(r.from).map((_, i) => i)));
       if (!box) { note('Paste: the selection has no size'); return; }
       state.paste = { d, r, sel, raw: d.raw.entities, preview, anchor: [box[0], box[3]], from: null };
-      note('Paste: follows the cursor, click to place');
+      note('Paste: the copy follows the cursor. Click to place it');
       renderEdit();
       if (snapPointer) pasteMove(snapPointer);
       return;
@@ -9949,7 +9949,7 @@ function toolMenu(e, held = false) {
     if (T.kind === 'polyline' || T.kind === 'pen') options.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
     options.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
   }
-  if (!held && !options.length) { toolMenuEnter(); return; }
+  if (!held && !options.length) { if (curLay() && state.tool === 'measure') return false; toolMenuEnter(); return true; }   // Enter does nothing in a layout's Measure: the sheet's own menu (Measure from here)
   const cancel = () => {
     const d = state.drawDoc, count = () => d.lay ? d.lay.placed.length : d.raw.entities.length;
     const before = T ? count() : 0;
