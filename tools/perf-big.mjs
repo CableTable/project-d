@@ -16,7 +16,7 @@ try {
   await page.waitForSelector('[data-testid=count]', { state: 'attached' });
   const t0 = Date.now();
   await page.locator('[data-testid=picker]').setInputFiles({ name: 'big.dxf', mimeType: 'text/plain', buffer });
-  await page.waitForFunction((n) => document.body.textContent.includes('Entities ' + n), N, { timeout: 120000 });
+  await page.waitForFunction((n) => document.body.textContent.includes('Objects ' + n), N, { timeout: 120000 });
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const open = Date.now() - t0;
   const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -140,7 +140,7 @@ function showShortcuts() {
     else await shortcutStore.del('own');
     ownBindings = SC.bindings(draft); ownCommands = SC.commandsFor(ownBindings);
     paintRailTooltips(); renderRibbon();
-    note('Shortcuts saved: aliases + keys apply now');
+    note('Shortcuts saved. Aliases and keys apply now');
   });
 }
 
@@ -430,7 +430,7 @@ function setWorkArea(mode) {
   cssCache = null;
   renderWorkArea();
   update();
-  viewStore.put({ id: 'workArea', mode }).catch(() => note('Could not remember Work area; it still applies until the app closes'));
+  viewStore.put({ id: 'workArea', mode }).catch(() => note('Could not remember Work area. It still applies until the app closes'));
 }
 
 // ---- building the page ----
@@ -497,7 +497,7 @@ function numField(label, key, opts = {}) {
       return '';
     }
     if (raw === '' || !Number.isFinite(v) || v < (opts.min ?? 0)) return `${label} must be ${opts.min ?? 0} or more${opts.max ? ` (up to ${opts.max})` : ''}`;
-    if (opts.max && Math.floor(v) > opts.max) return `${label}: ${Math.floor(v)} will not fit on a sheet (${opts.max} at most)`;
+    if (opts.max && Math.floor(v) > opts.max) return `${label}: ${Math.floor(v)} will not fit on a sheet. The maximum is ${opts.max}`;
     return '';
   };
   input.addEventListener('input', () => {
@@ -766,14 +766,14 @@ function buildMenus() {
 
 function toggleShapingKeep() {
   state.shapingKeepOriginals = !state.shapingKeepOriginals;
-  shapingStore.put({ id: 'keepOriginals', on: state.shapingKeepOriginals }).catch(() => note('Could not remember Keep originals; it still applies until the app closes'));
+  shapingStore.put({ id: 'keepOriginals', on: state.shapingKeepOriginals }).catch(() => note('Could not remember Keep originals. It still applies until the app closes'));
   renderRibbon();
 }
 
 // ---- Ribbon A (R19): contents reuse the menu and Properties actions. ----
 function rememberRibbon() {
   viewStore.put({ id: 'ribbon', mode: ribbon.mode, last: ribbon.last, rail: ribbon.rail, guideSnap: ribbon.guideSnap })
-    .catch(() => note('Could not remember ribbon settings; they still apply until the app closes'));
+    .catch(() => note('Could not remember ribbon settings. They still apply until the app closes'));
 }
 function foldRibbon(mode) {
   if (ribbon.mode !== 'tabs') ribbon.last = ribbon.mode;
@@ -788,7 +788,7 @@ function toggleRail() {
 function toggleGuideSnap() { ribbon.guideSnap = !ribbon.guideSnap; rememberRibbon(); renderRibbon(); }
 function toggleStrip() {
   strip.on = !strip.on; ui.swatchStrip.hidden = !strip.on;
-  viewStore.put({ id: 'swatchStrip', on: strip.on }).catch(() => note('Could not remember Swatch strip visibility; it still applies until the app closes'));
+  viewStore.put({ id: 'swatchStrip', on: strip.on }).catch(() => note('Could not remember Swatch strip visibility. It still applies until the app closes'));
   renderRibbon();
 }
 async function loadSwatches() {
@@ -803,7 +803,7 @@ function usedColour(key) {
   if (key === 'byblock') key = 'aci:7';
   strip.recent = recentColours(strip.recent, key);
   try { localStorage.setItem('pd-recent-colours', JSON.stringify(strip.recent)); }
-  catch { note('Could not remember recent colours; they still apply until the app closes'); }
+  catch { note('Could not remember recent colours. They still apply until the app closes'); }
   renderSwatchStrip();
 }
 function buildSwatchStrip() {
@@ -909,7 +909,7 @@ function ribbonButton(label, svg, action, { small = false, enabled = () => true,
 }
 function ribbonTool(id, small = false) {
   const t = TOOLS.find((t) => t.id === id);
-  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'autoplan' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first (Align is in the dropdown)') : DO.rotate()) : startButtonTool(id),
+  const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'autoplan' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first. Align is in the dropdown') : DO.rotate()) : startButtonTool(id),
     { small, enabled: () => id === 'step' || id === 'autoplan' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
   if (id === 'dimension') {
     b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, '▾'));
@@ -1315,7 +1315,7 @@ function guardClose() {
   window.addEventListener('beforeunload', (e) => { if (dirtyDocs().length) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => {                      // in the exe a reload would drop every tab with no question
     const reload = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'r');
-    if (reload && window.__TAURI__ && dirtyDocs().length) { e.preventDefault(); note('Reload is off while a drawing has unsaved changes. Save it first'); }
+    if (reload && window.__TAURI__ && dirtyDocs().length) { e.preventDefault(); note('Reload is off while a drawing has unsaved changes. Save the drawing first'); }
   }, true);
 }
 
@@ -1332,7 +1332,7 @@ async function closeTab(d) {
         if (!(await saveDirtyPages(d))) return;
       } finally { closing = false; }
     }
-  } else if (d.dirty && !(await confirmAsk(d.name + ' has changes that are not saved. Close it anyway?', 'Close without saving', 'warning', 'Keep it open'))) return;
+  } else if (d.dirty && !(await confirmAsk(d.name + ' has unsaved changes. Close it anyway?', 'Close without saving', 'warning', 'Keep it open'))) return;
   const i = state.docs.indexOf(d);
   if (i < 0) return;
   const planStopped = minimisedPlan()?.owner === d;
@@ -1474,13 +1474,13 @@ const pathKey = (p) => String(p).replace(/\//g, '\\').toLowerCase();       // on
 async function dwgBytes(name, path, buf) {
   const t = window.__TAURI__;
   if (!t?.core?.invoke) { note('DWG needs the desktop app'); return null; }
-  if (!path && !buf?.byteLength) { note(`${name}: could not convert this DWG (empty file)`); return null; }
+  if (!path && !buf?.byteLength) { note(`${name}: could not convert this DWG. The file is empty`); return null; }
   note('Converting ' + name + '…');
   try {
     // both commands answer with the DXF's raw bytes (an ArrayBuffer): the reader decodes them with $DWGCODEPAGE
     return path ? await t.core.invoke('dwg_to_dxf', { path }) : await t.core.invoke('dwg_bytes_to_dxf', new Uint8Array(buf));
   } catch (err) {
-    note(`${name}: could not convert this DWG (${String(err && err.message || err).trim().split(/\r?\n/).pop()})`); return null;
+    note(`${name}: could not convert this DWG. ${String(err && err.message || err).trim().split(/\r?\n/).pop()}`); return null;
   }
 }
 /** A read DXF's pictures (TODO 358c2: Open and Compare's Add file… both): the sibling PNGs next to its path become the IMAGEs' pixels, then they are preloaded. */
@@ -1573,7 +1573,7 @@ function backTo2D() {
 /** "3D viewer": the last model tab. */
 function toModel() {
   const model = state.docs.includes(lastModel) ? lastModel : state.docs.findLast((d) => d.model);
-  if (model) { state.doc = state.docs.indexOf(model); showDoc(); } else note('No 3D model is open: Open an STL, OBJ, PLY, glTF or 3MF file');
+  if (model) { state.doc = state.docs.indexOf(model); showDoc(); } else note('No 3D model is open. Open an STL, OBJ, PLY, glTF or 3MF file');
 }
 /** Opens a file's bytes as a new tab (path: where it lives on disk, in the app). */
 async function openBytes(name, buf, path = null, batch = {}) {
@@ -1582,7 +1582,7 @@ async function openBytes(name, buf, path = null, batch = {}) {
   const same = path ? state.docs.findIndex((d) => [d.path, (d.fromDwg || d.fromPdf || d.model) && d.openPath].some((p) => p && pathKey(p) === pathKey(path))) : -1;
   if (same >= 0) {
     state.doc = same; showDoc(); rememberRecent(path);
-    note(`${name} is already open: here is its tab` + (state.docs[same].dirty ? ' (with unsaved changes)' : ''));
+    note(`${name} is already open. This is its tab` + (state.docs[same].dirty ? '. It has unsaved changes' : ''));
     return;
   }
   if (MODEL_RE.test(name)) { await openModel(name, buf, path); return; }
@@ -1590,14 +1590,14 @@ async function openBytes(name, buf, path = null, batch = {}) {
   if (/\.pdf$/i.test(name) || (!/\.dxf$/i.test(name) && buf.byteLength && isPdf(buf))) { await openPdf(name, buf, path, null, batch); return; }
   if (/\.ai$/i.test(name)) { note(name + ": this .ai has no PDF part. In Illustrator: Save As .ai with 'Create PDF Compatible File' on, or Save a Copy as PDF."); return; }
   const dwg = /\.dwg$/i.test(name);
-  if (!dwg && !/\.dxf$/i.test(name)) { note(name + ': Opens DXF, PDF or 3D models (STL, OBJ, PLY, glTF, 3MF, STEP, IGES, BREP); pictures go in as a background (Background…)'); return; }
+  if (!dwg && !/\.dxf$/i.test(name)) { note(name + ': Open takes DXF, PDF or 3D models: STL, OBJ, PLY, glTF, 3MF, STEP, IGES, BREP. For a picture, use Background…'); return; }
   if (dwg && !(buf = await dwgBytes(name, path, buf))) return;
   note('Reading ' + name + '…');
   const r = await readDrawing(buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   if (!r.ok) { note(name + ': ' + (r.sorry || 'could not read this drawing' + (r.error ? ' (' + r.error + ')' : ''))); return; }
   await attachPictures(r, path);
   const fl = r.result;
-  if (!fl.items.length && !r.doc.entities.some((e) => e.type === 'IMAGE')) { note(name + (fl.truncated ? ': too big to show all of it, so nothing is drawn' : ': this drawing is empty')); return; }
+  if (!fl.items.length && !r.doc.entities.some((e) => e.type === 'IMAGE')) { note(name + (fl.truncated ? ': too big to show all of it. Nothing is drawn' : ': this drawing is empty')); return; }
   const subs = fontSubstitutions(r.doc.styles, fl.items);
   const fontNote = subs.length ? 'Fonts: ' + subs.map(({ asked, shown }) => `${asked} → ${shown}`).join(', ') : '';
   const lay = LD.layoutFromRaw(r.doc, name);
@@ -1627,10 +1627,10 @@ async function openPdf(name, buf, path = null, copies = null, batch = {}) {
   if (!r.paths) {
     if (copies) throw new Error('source PDF has no vector lines');
     if (batch.pdfOpen === 'pictures') { await openPdfPictures(name, bytes, path); return; }   // TODO 358a: the batch chose Pictures: a picture-only PDF goes in as pictures too
-    const yes = batch.pdfOpen === 'background' || await confirmAsk(name + ' has no vector lines, only a picture (or text). Use it as a background picture instead?', 'Use as background');
+    const yes = batch.pdfOpen === 'background' || await confirmAsk(name + ' has no vector lines. It has only a picture or text. Use it as a background picture?', 'Use as background');
     if (yes) { await importBackgroundPdf(name, bytes, true, path); return; }
     // TODO 358a: not a background: offer its pages as pictures (the batch reuses this answer)
-    if (await confirmAsk(name + ' has no vector lines. Open its pages as pictures (edit and save as PDF) instead?', 'Pictures')) { if (batch.pdfOpen === undefined) batch.pdfOpen = 'pictures'; await openPdfPictures(name, bytes, path); return; }
+    if (await confirmAsk(name + ' has no vector lines. Open its pages as pictures? You can edit them and save as PDF', 'Pictures')) { if (batch.pdfOpen === undefined) batch.pdfOpen = 'pictures'; await openPdfPictures(name, bytes, path); return; }
     note(name + ': no vector lines to open');
     return;
   }
@@ -1645,7 +1645,7 @@ async function openPdf(name, buf, path = null, copies = null, batch = {}) {
   const base = baseName(name), dxfName = base + '.dxf';
   const doc = { name: dxfName, path: null, openPath: path, dirty: false, fromPdf: name, curLayer: Object.keys(raw.layers)[0], pdf: { name, bytes, pages: r.pages, page: r.page, hash }, ...tabFields(raw, fl) };
   addTab(doc);
-  note(`Opened ${name} as a drawing (page ${r.page} of ${r.pages}): ${raw.entities.length} entities, ${r.texts} texts, ${fmtSize(r.mm[0])} × ${fmtSize(r.mm[1])} mm. Not saved yet: Save writes ${base}${PS.sheetNumbers(doc.pdf).length > 1 ? `-sheet${r.page}` : ''}.dxf` + (fl.truncated ? '. Too big to show all of it' : '') + (r.stencils ? `. ${r.stencils} stencil pictures not shown` : ''));
+  note(`Opened ${name} as a drawing, page ${r.page} of ${r.pages}: ${raw.entities.length} objects, ${r.texts} texts, ${fmtSize(r.mm[0])} × ${fmtSize(r.mm[1])} mm. Not saved yet. Save writes ${base}${PS.sheetNumbers(doc.pdf).length > 1 ? `-sheet${r.page}` : ''}.dxf` + (fl.truncated ? '. Too big to show all of it' : '') + (r.stencils ? `. ${r.stencils} stencil pictures not shown` : ''));
   await balLoad(doc, path, name);
   return doc;
 }
@@ -1657,7 +1657,7 @@ async function openPdfPictures(name, bytes, path = null) {
     await preloadPictures(fl.items);
     const doc = { name: baseName(name) + '.dxf', path: null, openPath: path, dirty: false, curLayer: '0', ...tabFields(r.doc, fl) };
     addTab(doc);
-    note(`Opened ${name} as ${r.pages} page ${r.pages === 1 ? 'picture' : 'pictures'} on layer PDF pages, true size` + (r.dpi < 150 ? ` (${r.dpi} dpi for the biggest)` : '') + `. Draw over them; Save writes ${baseName(name)}.dxf and its page pictures`);
+    note(`Opened ${name} as ${r.pages} page ${r.pages === 1 ? 'picture' : 'pictures'} on layer PDF pages, true size` + (r.dpi < 150 ? `. The biggest is ${r.dpi} dpi` : '') + `. Draw over them. Save writes ${baseName(name)}.dxf and its page pictures`);
     await balLoad(doc, null, doc.name);
   } catch (err) { note(name + ': could not draw this PDF (' + (err && err.message ? err.message : err) + ')'); }
 }
@@ -1694,7 +1694,7 @@ async function confirmAsk(text, okLabel, kind = 'info', cancelLabel = 'No') {
 async function bigOk(files) {
   const q = bigFileAsk(files);
   if (!q || await confirmAsk(q, 'Open', 'warning', 'Cancel')) return files;
-  for (const f of files) if (f.size > BIG_FILE) note(f.name + ': not opened (big file)');
+  for (const f of files) if (f.size > BIG_FILE) note(f.name + ': not opened because the file is big');
   return files.filter((f) => f.size <= BIG_FILE);
 }
 /** A file's size in bytes from its path in the app; 0 when it cannot be told (the read then reports the real problem). */
@@ -1788,7 +1788,7 @@ async function openPath(path, recent = false, batch = {}) {
   } catch (err) {
     let missing = false;
     if (recent) { try { missing = await t.fs.exists?.(path) === false; } catch { /* an existence check can also be denied */ } }
-    if (missing) { forgetRecent(path); note(name + ': not found (moved or deleted), so it is off Recent files'); }
+    if (missing) { forgetRecent(path); note(name + ': not found. The file was moved or deleted. Removed it from Recent files'); }
     else note('Open failed: ' + (err && err.message ? err.message : err));
   }
 }
@@ -2079,10 +2079,10 @@ function setTool(id) {
   state.colourTool = null; endReadout();
   if (id === 'measure' && !measureTarget()) { note('Measure: open a drawing, layout or Compare tab first'); return; }
   if (cmpDoc() && (MOD_KINDS.includes(id) || id === 'contour' || id === 'shape' || DR.KINDS.includes(id) || ['text', 'dimension', 'leader', 'balloon'].includes(id)) && !cmpEdit()) return;
-  if (id === 'balloon' && !balDoc()) { note('Balloons work on a drawing tab (a PDF or a picture too) or a layout: open one first'); return; }
-  if (id === 'contour' && !editable() && !curLay()) { note('Contour works on a drawing tab or a layout: open one and pick a closed outline or a placed part'); return; }
-  if (id === 'shape' && !editable() && !curLay()) { note('Shape works on a drawing, layout or Compare tab: open one first'); return; }
-  if (MOD_KINDS.includes(id) && !editable() && !(curLay() && LAY_MODS.includes(id))) { note(TOOLS.find((x) => x.id === id).label + ' works on a drawing tab: open a drawing first'); return; }
+  if (id === 'balloon' && !balDoc()) { note('Balloons work on a drawing tab or a layout. A PDF or a picture works too. Open one first'); return; }
+  if (id === 'contour' && !editable() && !curLay()) { note('Contour works on a drawing tab or a layout. Open one and select a closed outline or a placed part'); return; }
+  if (id === 'shape' && !editable() && !curLay()) { note('Shape works on a drawing, layout or Compare tab. Open one first'); return; }
+  if (MOD_KINDS.includes(id) && !editable() && !(curLay() && LAY_MODS.includes(id))) { note(TOOLS.find((x) => x.id === id).label + ' works on a drawing tab. Open a drawing first'); return; }
   if (state.text.ed && id !== 'text') textCommit();
   state.text.drag = null; gripEnd(); state.entityDrag = null; state.drawingRotate = null; state.txoWait = false; state.zwin = false; trackClear();
   if (state.match && id !== 'select') state.match = null;
@@ -2112,7 +2112,7 @@ function setTool(id) {
   if (id === 'balloon') state.msg = balPrompt();
   if (id === 'leader') state.msg = ldrPrompt();
   state.nodes = null;
-  if (id === 'shape') state.msg = 'Shape: click a node of a selected object (Shift+click adds or removes, a box picks several), then drag one to move them all';
+  if (id === 'shape') state.msg = 'Shape: click a node of a selected object, then drag a node to move all selected nodes. Shift+click adds or removes a node. A box selects several nodes';
   if (id === 'measure') state.msg = 'Measure: click the first point (it snaps to ends and centres)';
   if (id === 'measure' && curLay()) { state.mode = 'select'; state.rotCopy = false; selectSheet(false); }
   if (id === 'step') state.msg = curLay() ? null : 'Step and repeat is on a layout tab: New layout, or Add to layout';
@@ -2230,7 +2230,7 @@ function buildCanvas() {
     });
     return h('label', {}, h('span', {}, label), field, h('span', { class: 'cursor-lock', hidden: true, 'aria-label': 'Locked' }, '🔒'));
   }));
-  ui.textHint = h('div', { class: 'pop texthint', hidden: true, 'data-testid': 'text-hint' }, 'Text tool (T): click to place · type · drag a corner to change the height');
+  ui.textHint = h('div', { class: 'pop texthint', hidden: true, 'data-testid': 'text-hint' }, 'Text tool: press T. Click to place. Type. Drag a corner to change the height');
   ui.matchHint = h('div', { class: 'pop hintpill matchpill', hidden: true, 'data-testid': 'match-hint' });
   ui.gripHint = h('div', { class: 'pop hintpill', hidden: true, 'data-testid': 'grip-hint' }, 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
   ui.textArea = h('textarea', { class: 'texted-area', rows: 1, wrap: 'off', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Text', 'data-testid': 'text-editor' });
@@ -2471,7 +2471,7 @@ function openAutoPlanDialog(onSkip) {
     return;
   }
   const d = curDoc(), lay = d?.lay;
-  if (!lay) { note('Auto plan is on a layout tab: Add to layout, or New layout'); return; }
+  if (!lay) { note('Auto plan is on a layout tab. Use Add to layout or New layout'); return; }
   const st = lay.s, list = pickableParts(lay);
   const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
   // the title block stays where it is whatever print size a row sets: the search packs round it
@@ -2567,7 +2567,7 @@ function applyAllStrips(d, [first, ...rest], part) {
     return name;
   });
   renderTabs();
-  if (made.length) note(`Auto plan: strip 1 here, ${made.join(', ')} for the others. Ctrl+Z on each tab takes it back`);
+  if (made.length) note(`Auto plan: strip 1 here. ${made.join(', ')} for the others. Ctrl+Z on each tab takes it back`);
 }
 
 /** A suggestion clicked: the print sheet takes its size (cm → mm), Fit goes off so the grid keeps its rows × columns; one undo step. */
@@ -2824,7 +2824,7 @@ function buildPlacedPanel() {
     sec('Rotate', 'sec-rotate', h('div', { class: 'grid2' }, labelled('Angle (°)', fa, 'field'), ui.pivotRows[0]),
       h('div', { class: 'grid2' }, ui.pivotRows[1], ui.pivotRows[2]),
       ui.rotHelp),
-    sec('Mirror', 'sec-mirror', h('div', { class: 'btnrow' }, mirror('x'), mirror('y')), h('span', { class: 'lbl' }, 'X flips left to right, Y top to bottom, about the centre of the part.')),
+    sec('Mirror', 'sec-mirror', h('div', { class: 'btnrow' }, mirror('x'), mirror('y')), h('span', { class: 'lbl' }, 'X flips the part left to right about its centre. Y flips it top to bottom.')),
     sec('Duplicate', 'sec-duplicate',
       h('div', { class: 'row between' }, h('span', { class: 'lbl' }, 'Direction'), h('div', { class: 'mode', role: 'group', 'aria-label': 'Direction' }, ui.dupAxisBtns)),
       h('div', { class: 'grid2' }, ui.dupGapLabel = labelled('Distance (mm)', ui.dupGap, 'field'), labelled('Copies', dcount, 'field')),
@@ -2869,7 +2869,7 @@ function loadMaterials() {
 }
 function storeMaterials(list, last) {
   try { localStorage.setItem('pd-materials', JSON.stringify(list)); localStorage.setItem('pd-material-last', last); }
-  catch { note('Could not save the materials on this PC; the layout is still created'); }
+  catch { note('Could not save the materials on this PC. The app still creates the layout'); }
 }
 /** "Save these sizes as a material?" over the New layout dialog. sizes = { l, w, roll } cm. → { list, name } with the changed list and the material to remember, or null for Don't save. */
 function askSaveMaterial(list, picked, sizes) {
@@ -2923,7 +2923,7 @@ function askJumbo() {
       del.disabled = !m;
     };
     if (mats) { paintMaterials(mats.last); pickMaterial(); }
-    else { status.textContent = 'Saved materials are not available here: the browser storage is blocked'; note(status.textContent); }
+    else { status.textContent = 'Saved materials are not available here. The browser blocks storage'; note(status.textContent); }
     del.addEventListener('click', () => {
       const gone = sel.value;
       if (!gone) return;
@@ -2934,7 +2934,7 @@ function askJumbo() {
     const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'New layout', 'data-testid': 'jumbo-dialog' },
       h('strong', null, 'New layout'),
       mats && h('div', { class: 'row mat-row' }, h('label', { class: 'field' }, 'Material', sel), del),
-      h('span', { class: 'lbl' }, 'The jumbo the print sheets are cut from. Fill in one or both, or Skip.'),
+      h('span', { class: 'lbl' }, 'Give the jumbo that you cut the print sheets from. Fill in one or both, or Skip.'),
       h('span', null, 'Jumbo sheet, cm'),
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'L', l), h('label', { class: 'field' }, 'W', w)),
       h('span', null, 'Jumbo roll, cm'),
@@ -2985,7 +2985,7 @@ async function newLayoutTab() {
   const t = freshLayout('Layout ' + n);
   Object.assign(t.lay.s, jumbo);
   addTab(t, false);
-  const hint = () => note('New layout: set the sheet, then add parts from the Parts library: the first one is repeated over the sheet');
+  const hint = () => note('New layout: set the sheet size. Then add parts from the Parts library. The app repeats the first part over the sheet');
   if (Object.keys(jumbo).length) openAutoPlanDialog(hint); else hint();       // Skip ({}): by hand, no Auto plan
 }
 function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false, printData = undefined) {
@@ -2996,7 +2996,7 @@ function openLayoutFile(lay, name, path, fontNote, titleBlock, dwg = false, prin
   state.panel = 'main';
   addTab(doc);
   const used = LD.placedAll(lay, LD.gridOf(lay)).filter((p) => !lay.parts[p.partId]?.obj).length, np = Object.values(lay.parts).filter((p) => !p.obj).length;
-  note(`Opened ${name} as a layout: ${used} placed part${used === 1 ? '' : 's'}, ${np} part${np === 1 ? '' : 's'}, its sheet and settings as saved` + (fontNote ? '. ' + fontNote : '') + (dwg ? '. Converted from DWG by LibreDWG' : ''));
+  note(`Opened ${name} as a layout: ${used} placed part${used === 1 ? '' : 's'}, ${np} part${np === 1 ? '' : 's'}. The sheet and settings are as saved` + (fontNote ? '. ' + fontNote : '') + (dwg ? '. LibreDWG converted it from DWG' : ''));
   ui.fontNote.textContent = fontNote;
   ui.fontNote.hidden = !fontNote;
   for (const p of LD.partsForPlacement(lay)) libKeep(p, baseName(p.src || name)); // a part the library does not have yet is added to it
@@ -3051,7 +3051,7 @@ function addToLayout() {
   showLayoutTab(t, !existing);
   update();
   if (!grid) selectLoose(lay.placed.length - 1);
-  note(`${part.name} (${fmtSize(part.w)} × ${fmtSize(part.h)} mm) added to ${t.name}: ` + (grid ? `${layout.count} fit on the sheet` : 'placed on the sheet, on whole mm. ' + SHIFT_HINT));
+  note(`Added ${part.name}, ${fmtSize(part.w)} × ${fmtSize(part.h)} mm, to ${t.name}. ` + (grid ? `${layout.count} fit on the sheet` : 'It is on the sheet, on whole mm. ' + SHIFT_HINT));
 }
 
 /** Title block (TODO 9a): one per sheet, bottom-right inside the grippers, as a layout block object with its ATTRIBs; pressed again it selects the block. One undo step. */
@@ -3060,13 +3060,13 @@ function titleBlockCommand() {
   if (!lay) { note('Title block: open a layout first'); return; }
   const have = TB.titlePartOf(lay);
   if (have) {
-    if (partHid(lay.placed.find((p) => p.partId === have.id))) { note('The title block is switched off: turn on Title block in the PDF dialog to show it'); return; }
+    if (partHid(lay.placed.find((p) => p.partId === have.id))) { note('The title block is switched off. Turn on Title block in the PDF dialog to show it'); return; }
     selectLoose(lay.placed.findIndex((p) => p.partId === have.id));
-    note('Title block selected: double-click it to edit its fields');
+    note('Title block selected. Double-click it to edit its fields');
     return;
   }
   const spot = TB.titleSpot(lay.s);
-  if (!spot) { note('Title block: the sheet is too small for it (150 × 80 mm inside the grippers)'); return; }
+  if (!spot) { note('Title block: the sheet is too small. The title block needs 150 × 80 mm inside the grippers'); return; }
   pushLay(d, withTb(laySnap(lay), d), '', 'Title block');
   if (d.titleBlock?.enabled === false) d.titleBlock = { ...d.titleBlock, enabled: true };       // one switch: inserting turns it on
   const blocks = { [TB.TITLE_NAME]: { base: [0, 0], xref: false, entities: TB.titleBlockEntities() } };
@@ -3092,7 +3092,7 @@ function relayShown(lay, gid, cur) {
   if (cur) { const at = lay.placed.indexOf(cur); selLooseMany = [at >= 0 ? at : lay.placed.findIndex((p) => p.gid === gid)]; }
   touch(); update();
   note(r ? `Grid updated: ${r.moved} copies laid again${r.added ? `, ${r.added} added` : ''}${r.dropped ? `, ${r.dropped} taken off` : ''}. Copies moved by hand stay where they are`
-    : 'Nothing fits on the sheet, so there is nothing to lay out');
+    : 'Nothing fits on the sheet. There is nothing to lay out');
 }
 
 // ---- Auto-nest (nestdlg.js is the dialog, nest.js the packer): the preview is only applied by Apply, as one undo step ----
@@ -3119,7 +3119,7 @@ function nestSheet(lay, outlineFor) {
     No menu or key opens it since 373a (they open Auto plan, which nests on this sheet itself since 373c); only the browser test calls it. */
 export function openNestDialog(counts = null, autoRun = false) {
   const d = curDoc(), lay = d && d.lay;
-  if (!lay) { note('Auto-nest is on a layout tab: Add to layout, or New layout'); return; }
+  if (!lay) { note('Auto-nest is on a layout tab. Use Add to layout or New layout'); return; }
   const s = lay.s;
   const outlines = new Map(), outlineFor = (part) => { if (!outlines.has(part.id)) outlines.set(part.id, outlineOf(part).poly); return outlines.get(part.id); };
   const parts = pickableParts(lay).map(({ part, thumb, inLayout }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb,
@@ -3195,7 +3195,7 @@ function removeFromLayout(id) {
   if (lay.s.gridPart === id) clearLiveGrid(lay);
   delete lay.parts[id];
   touch(); update();
-  note(`${name} taken off this layout`);
+  note(`Removed ${name} from this layout`);
 }
 
 // ---- editing placed parts: move, turn, mirror, copy, nudge, delete (place.js is the maths) ----
@@ -3252,7 +3252,7 @@ function undoLay() {
   if (!st) { note('Nothing to undo'); return; }
   layRestore(d, st);
   if (m && state.mod === m) {
-    if (copied) copyUndone(m); else { setTool('select'); note('Undone. Copy ended: the layout changed; start Copy again'); return; }
+    if (copied) copyUndone(m); else { setTool('select'); note('Undone. Copy ended because the layout changed. Start Copy again'); return; }
   }
   note('Undone');
   if (state.draw) { renderCommand(); paintOverlay(); }
@@ -3423,7 +3423,7 @@ const showBox = (i) => { if (multiSel()) { const b = selBox(); return b ? length
 const showAngle = () => { if (multiSel()) return '0°'; const s = selectedPlaced(); return s ? +Number(s.p.rot).toFixed(2) + '°' : '—'; };
 const showNudge = () => fmt1(state.nudge);
 /** What to add to a message: that the part is off the sheet (drawn in orange), or (only that) in a gripper; it is still placed. */
-const offNote = (lay, part, pl) => (PL.offSheet(part, pl, lay.s.sheetW, lay.s.sheetH) ? `${part.name} is off the sheet (drawn in orange). It is still placed`
+const offNote = (lay, part, pl) => (PL.offSheet(part, pl, lay.s.sheetW, lay.s.sheetH) ? `${part.name} is off the sheet. It shows in orange. It is still placed`
   : PL.inGripper(part, pl, lay.s) ? `${part.name} is in the gripper. It is still placed` : '');
 const say = (...bits) => note(bits.filter(Boolean).join('. '));
 
@@ -3594,7 +3594,7 @@ function duplicateOne() {
     }
   }
   const r = editSelected((part, pl) => PL.translate(pl, off[0], off[1]), { copy: true, label: 'Duplicate' });
-  if (r) afterEdit(r, `${r.name} duplicated: the copy is at ${resultPos(r)}. Drag it where it should go`);
+  if (r) afterEdit(r, `${r.name} duplicated. The copy is at ${resultPos(r)}. Drag the copy to its place`);
 }
 /** Duplicate: `count` copies in a row from the selected part (or the selection, as one box), along X or Y, `gap` mm apart edge to edge. Off the sheet they are still placed, with a warning. */
 function duplicateRow() {
@@ -3636,7 +3636,7 @@ function setNudgeText(text) {
   try { localStorage.setItem('pd-nudge', String(v)); } catch { /* storage may be blocked */ }
   renderProps();
   renderCompare();
-  note(`Nudge step ${fmt1(v)} mm: an arrow key moves the selection by it, Shift + arrow by ${fmt1(v * 10)} mm`);
+  note(`Nudge step ${fmt1(v)} mm. An arrow key moves the selection by this step. Shift + arrow moves it by ${fmt1(v * 10)} mm`);
   return '';
 }
 function setDupText(key, text) {
@@ -3645,7 +3645,7 @@ function setDupText(key, text) {
     if (v == null || !Number.isInteger(v) || v < 1 || v > 200) return 'Copies must be a whole number from 1 to 200';
     state.dupCount = v;
   } else {
-    if (v == null || v < 0) return `The distance between copies must be 0 or more (${curLay() ? 'mm' : drawingUnit()}, edge to edge)`;
+    if (v == null || v < 0) return `The distance between copies must be 0 or more, in ${curLay() ? 'mm' : drawingUnit()}. Measure it edge to edge`;
     state.dupGap = v;
   }
   return '';
@@ -3675,33 +3675,33 @@ function arrange(kind, how, point = null, rectangle = null) {
   if (page && !lay) { note('a drawing has no page'); return; }
   if (d && moveLocked(d, d.sel, 'align')) return;
   const items = lay ? selItems().map((x) => ({ ...x, g: x.p.g, box: boxOf(x) })) : d ? [...d.sel].map((i) => ({ i, g: groupOf(d.raw.groups, i), box: OB.boxOf(d.fl, [i])?.map((v) => v * d.factor) })).filter((x) => x.box) : [];
-  const needCenter = 'Center: select two or more objects; the first selected stays put';
+  const needCenter = 'Center: select two or more objects. The first selected object stays in place';
   const pointAlign = kind === 'align' && state.arrangeRel === 'point';
-  if (items.length < (page || pointAlign ? 1 : 2)) { note(page ? pageName + ': select one or more objects first' : center ? needCenter : lay ? 'Arrange: select two or more parts first (Shift-click, or drag a box round them)' : 'Arrange: select two or more objects first (Shift-click, or drag a box round them)'); return; }
+  if (items.length < (page || pointAlign ? 1 : 2)) { note(page ? pageName + ': select one or more objects first' : center ? needCenter : lay ? 'Arrange: select two or more parts first. Shift-click them, or drag a box round them' : 'Arrange: select two or more objects first. Shift-click them, or drag a box round them'); return; }
   if (lay && items.some((x) => x.p.lock)) { note(LOCKED); return; }
   const rel = page ? 'sheet' : center ? 'first' : !lay && state.arrangeRel === 'sheet' ? 'selection' : state.arrangeRel, sheet = lay ? [0, 0, lay.s.sheetW, lay.s.sheetH] : null;
   const objs = A.objectsOf(items);
-  const boxes = objs.map((o) => o.box), relName = { selection: 'the selection', sheet: 'the sheet', first: 'the first selected', last: 'the last selected', rectangle: kind === 'align' ? 'the selection; Rectangle is for Distribute' : 'the rectangle', point: kind === 'align' ? 'the point' : 'the selection; Point uses Selection for Distribute' }[rel];
+  const boxes = objs.map((o) => o.box), relName = { selection: 'the selection', sheet: 'the sheet', first: 'the first selected', last: 'the last selected', rectangle: kind === 'align' ? 'the selection. Rectangle is only for Distribute' : 'the rectangle', point: kind === 'align' ? 'the point' : 'the selection. Distribute uses Selection when Relative to is Point' }[rel];
   const edges = kind === 'distribute' && A.ALIGN_HOW.includes(how);
   let deltas, extra = '';
   if (center) {
     if (objs.length < 2) { note(needCenter); return; }
     deltas = A.centreOnFirstDeltas(boxes);
   } else if (kind === 'align' || page) {
-    if (objs.length < 2 && rel !== 'sheet' && rel !== 'point') { note(lay ? 'Align: that is one object (a group). Pick Relative to: Sheet, or select another part' : 'Align: that is one object (a group). Select another object'); return; }
+    if (objs.length < 2 && rel !== 'sheet' && rel !== 'point') { note(lay ? 'Align: a group is one object. Select Relative to: Sheet, or select another part' : 'Align: a group is one object. Select another object'); return; }
     if (pointAlign && !point) { setTool('select'); state.arrangePoint = { d: d || curDoc(), how }; renderCommand(); return; }
     deltas = A.alignDeltas(boxes, page ? 'page' + (how || '') : how, rel, sheet, 0, point, A.lastObjectOf(objs));
   } else {
     const area = rel === 'rectangle' || rel === 'sheet';
-    if (objs.length < (area ? 2 : 3)) { note(`Distribute needs ${area ? 'two' : 'three'} or more objects (a group counts as one)`); return; }
+    if (objs.length < (area ? 2 : 3)) { note(`Distribute needs ${area ? 'two' : 'three'} or more objects. A group counts as one`); return; }
     if (rel === 'rectangle' && !rectangle) { setTool('select'); state.distributeRect = { d: d || curDoc(), how }; renderCommand(); return; }
     const r = A.distributeDeltas(boxes, ['horizontal', 'left', 'centre', 'right'].includes(how) ? 'x' : 'y', rel, rectangle || sheet, edges ? how : 'gap');
     deltas = r.deltas; extra = edges ? '' : `, gaps of ${fmt(r.gap)} mm`;
   }
   const per = A.spreadToItems(objs, deltas, items.length);
   const label = page ? pageName : center ? 'Centre on first' : (kind === 'align' ? 'Align ' : 'Distribute ') + how;
-  const message = (name) => page ? `${name} centred ${{ X: 'horizontally ', Y: 'vertically ' }[how] || ''}on the sheet` : center ? `${objs.length} objects centred on the first selected` : kind === 'align' ? `${name} aligned ${how} to ${relName}` : edges ? `Distributed ${how} edges (${relName})` : `${name} distributed ${how}ly with equal gaps${extra} (${relName})`;
-  const unchanged = 'Already ' + (center || page ? 'centred' : kind === 'align' ? 'aligned' : 'evenly spaced') + ' (nothing moved)' + (kind === 'distribute' && rel === 'point' ? '; Point uses Selection for Distribute' : '');
+  const message = (name) => page ? `${name} centred ${{ X: 'horizontally ', Y: 'vertically ' }[how] || ''}on the sheet` : center ? `${objs.length} objects centred on the first selected` : kind === 'align' ? `${name} aligned ${how} to ${relName}` : edges ? `Distributed ${how} edges. Relative to: ${relName}` : `${name} distributed ${how}ly with equal gaps${extra}. Relative to: ${relName}`;
+  const unchanged = 'Already ' + (center || page ? 'centred' : kind === 'align' ? 'aligned' : 'evenly spaced') + '. Nothing moved' + (kind === 'distribute' && rel === 'point' ? '. Distribute uses Selection when Relative to is Point' : '');
   if (d) {
     try {
       const next = A.moveByDeltas(d.raw, items.map((x) => x.i), per.map(({ dx, dy }) => ({ dx: dx / d.factor, dy: dy / d.factor })));
@@ -3749,7 +3749,7 @@ function distributeRectangle(e) {
       box = OB.boxOf(d.fl, members)?.map((v) => v * d.factor);
     }
   }
-  if (selected) { pending.prompt = 'Pick the rectangle: an object in the selection cannot be the rectangle'; note(pending.prompt); return; }
+  if (selected) { pending.prompt = 'Select a rectangle that is not in the selection'; note(pending.prompt); return; }
   state.distributeRect = null;
   if (box) arrange('distribute', pending.how, null, box);
   else note('Distribute cancelled');
@@ -3775,22 +3775,22 @@ function drawingGroup(ungroup) {
   if (!d) return;
   const sel = new Set(d.sel), label = ungroup ? 'Ungroup' : 'Group';
   if (ungroup ? ![...sel].some((i) => groupOf(d.raw.groups, i)) : sel.size < 2) { note(`${label}: select ${ungroup ? 'a group' : 'two or more objects'} first`); return; }
-  if (!ungroup && wholeDrawingGroup(d.raw.groups, sel)) { note('These objects are one group already (Ctrl+Shift+G ungroups)'); return; }
+  if (!ungroup && wholeDrawingGroup(d.raw.groups, sel)) { note('These objects are one group already. Ctrl+Shift+G ungroups'); return; }
   const groups = (ungroup ? ungroupDrawing : groupDrawing)(d.raw.groups, sel);
   if (!commit(d, { ...snapshotOf(d), groups }, label, sel)) return;
   setSel(d, sel);
-  note(ungroup ? `Ungrouped: ${sel.size} objects are separate again, still selected` : `Grouped ${sel.size} objects (Ctrl+Shift+G ungroups)`);
+  note(ungroup ? `Ungrouped. ${sel.size} objects are separate again and stay selected` : `Grouped ${sel.size} objects. Ctrl+Shift+G ungroups`);
 }
 const drawingSelectionName = (d) => wholeDrawingGroup(d.raw.groups, d.sel) ? `Group of ${d.sel.size}` : `${d.sel.size} selected`;
 
 function groupSel() {
   if (!curLay()) { drawingGroup(false); return; }
   const items = selItems();
-  if (items.length < 2) { note('Group: select two or more parts first (Shift-click, or drag a box round them)'); return; }
-  if (wholeGroup()) { note('These parts are one group already (Ctrl+Shift+G ungroups)'); return; }
+  if (items.length < 2) { note('Group: select two or more parts first. Shift-click them, or drag a box round them'); return; }
+  if (wholeGroup()) { note('These parts are one group already. Ctrl+Shift+G ungroups'); return; }
   const id = newGroupId();
   const r = editFlags(`Group ${items.length} parts`, (pl) => ({ ...pl, g: id }));
-  say(`Grouped ${r.n} parts: a click on one selects the group, and it moves, turns and copies as one (Ctrl+Shift+G ungroups)`, loosenedNote(r.g));
+  say(`Grouped ${r.n} parts. Click one to select the group. The group moves, turns and copies as one part. Ctrl+Shift+G ungroups`, loosenedNote(r.g));
 }
 function ungroupSel() {
   if (!curLay()) { drawingGroup(true); return; }
@@ -3800,7 +3800,7 @@ function ungroupSel() {
   if (A.oneItem(placedNow, selIdxs()) >= 0) { note('Ungroup: a part and its contour stay attached'); return; }
   const n = items.filter((x) => x.p.g).length, marks = {};
   const r = editFlags(`Ungroup ${n} parts`, (pl) => A.ungroupMark(pl, marks, newGroupId));       // a part keeps its contour: they get a new group of their own
-  say(`Ungrouped: ${n} parts are separate again, still selected`, loosenedNote(r.g));
+  say(`Ungrouped. ${n} parts are separate again and stay selected`, loosenedNote(r.g));
 }
 function lockSel(on) {
   const items = selItems();
@@ -3808,7 +3808,7 @@ function lockSel(on) {
   if (items.every((x) => !!x.p.lock === on)) { note(items.length > 1 ? `These parts are ${on ? 'locked' : 'unlocked'} already` : `${items[0].part.name} is ${on ? 'locked' : 'unlocked'} already`); return; }
   const name = items.length > 1 ? `${items.length} parts` : items[0].part.name;
   const r = editFlags(`${on ? 'Lock' : 'Unlock'} ${name}`, (pl) => { if (on) return { ...pl, lock: true }; const { lock, ...rest } = pl; return rest; });
-  say(on ? `${name} locked: it cannot be moved, turned, mirrored or deleted until you unlock it` : `${name} unlocked`, loosenedNote(r.g));
+  say(on ? `${name} locked. Unlock before you move, turn, mirror or delete` : `${name} unlocked`, loosenedNote(r.g));
 }
 
 /** A layout window or crossing area picks eligible parts and their groups. */
@@ -3844,7 +3844,7 @@ function layoutBoxSelect(r, e, area = null) {
   selectMany([...cur, ...hits.filter((k) => !cur.includes(k))], null, stretchSelection(curDoc().stretchSelection, add, crossing ? [] : hits, stretchBox));
   update();
   const n = selIdxs().length;
-  note(`${n} part${n === 1 ? '' : 's'} selected` + (n > 1 ? ' (the numbers show the order they were picked)' : ''));
+  note(`${n} part${n === 1 ? '' : 's'} selected` + (n > 1 ? '. The numbers show the selection order' : ''));
 }
 /** Right-click on the sheet of a layout: on a part, the things to do with it. */
 function layoutMenu(e) {
@@ -4083,7 +4083,7 @@ function addGuide(axis, mm) {
   const at = G.freeSpot(lay.s.guides, axis, mm != null ? mm : Math.round(axis === 'y' ? state.sheetH / 2 : state.sheetW / 2));
   if (lay.s.guides.length >= G.MAX_GUIDES) { note(`A tab can have ${G.MAX_GUIDES} guides`); return; }
   editGuides('Add guide', (list) => { list.push({ axis, mm: at }); lay.s.guidesShow = true; });
-  note(`${axis === 'y' ? 'Horizontal' : 'Vertical'} guide at ${G.guideText({ axis, mm: at })}: type its position in the Guides section, or drag it`);
+  note(`${axis === 'y' ? 'Horizontal' : 'Vertical'} guide at ${G.guideText({ axis, mm: at })}. Type its position in the Guides section, or drag the guide`);
   const rows = ui.guideList.querySelectorAll('input.fld');
   const inp = rows[rows.length - 1];
   if (inp && inp.getClientRects().length) { inp.focus(); inp.select(); }
@@ -4120,13 +4120,13 @@ function setGuidesShow(on) {
   const lay = guideTarget();
   if (!lay) { note('Open a tab to use guides'); return; }
   lay.s.guidesShow = on; touch(); rememberGuides(); update();
-  note(on ? 'Guides shown' : 'Guides hidden (they are still there, and saved)');
+  note(on ? 'Guides shown' : 'Guides hidden. They stay saved');
 }
 function setGuidesLock(on) {
   const lay = guideTarget();
   if (!lay) { note('Open a tab to use guides'); return; }
   lay.s.guidesLock = on; touch(); rememberGuides(); update();
-  note(on ? 'Guides locked: they cannot be dragged' : 'Guides unlocked');
+  note(on ? 'Guides locked. You cannot drag them' : 'Guides unlocked');
 }
 function setRulers(on) {
   state.rulers = on;
@@ -4163,7 +4163,7 @@ function guideDown(e, axis, idx) {
   const lay = guideTarget();
   if (!lay) { note('Open a tab to use guides'); return; }
   if (idx == null && lay.s.guides.length >= G.MAX_GUIDES) { note(`A tab can have ${G.MAX_GUIDES} guides`); return; }
-  if (lay.s.guidesLock) { note('Guides are locked: View → Lock guides unlocks them'); return; }
+  if (lay.s.guidesLock) { note('Guides are locked. Use View → Lock guides to unlock them'); return; }
   gdrag = { axis, idx, isNew: idx == null, x: e.clientX, y: e.clientY, moved: false, g: null, orig: idx != null ? lay.s.guides[idx].mm : null, over: false };
 }
 function guideMove(e) {
@@ -4191,8 +4191,8 @@ function guideUp() {
   const gd = lay.s.guides[p.idx];
   if (p.over) {
     lay.s.guides.splice(p.idx, 1);
-    if (p.isNew) { drawGuides(); renderGuidePanel(); renderCommand(); note('No guide made: it was dropped back on the ruler'); return; }
-    p.g.label = 'Delete guide'; guideCommit(p.g); update(); note(`Guide ${G.guideText(gd)} deleted: dropped on the ruler`);
+    if (p.isNew) { drawGuides(); renderGuidePanel(); renderCommand(); note('No guide made. You dropped it back on the ruler'); return; }
+    p.g.label = 'Delete guide'; guideCommit(p.g); update(); note(`Guide ${G.guideText(gd)} deleted. You dropped it on the ruler`);
     return;
   }
   guideCommit(p.g); update();
@@ -4418,7 +4418,7 @@ function renderStep() {
   const bad = layout.count > 0 && !layout.fits;
   ui.fitNote.hidden = !bad;
   ui.fitNote.textContent = bad ? `Does not fit: ${[['wide', layout.gridW, layout.area.w], ['tall', layout.gridH, layout.area.h]].filter(([, g, a]) => g > a + TOL).map(([way, g, a]) => `${fmtSize(g - a)} mm too ${way}`).join(', ')}.` : '';
-  ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one: it is repeated over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
+  ui.stepHint.textContent = !lay ? '' : !s.gridPart ? (placedNow.some((p) => !lay.parts[p.partId].obj) ? 'No live grid. Select a copy of a grid to change it.' : 'Add a part from the Parts library, or paste one. The app repeats it over the sheet.') : gridCellNote(layout) || (!layout.count && !layout.taken && on ? 'The part is larger than the usable area.' : applied ? 'This copy\'s grid. Copies you moved stay put.' : '');
   ui.stepFoot.classList.toggle('idle', !!lay && !s.gridPart);     // no grid part: just the hint, not a floating "0"
   ui.sheetSec.querySelectorAll('input[data-key]').forEach((el) => { el.disabled = !lay; });
   paintSteps();
@@ -4510,8 +4510,8 @@ function renderLibrary() {
     return card;
   }));
   const n = lib.items.length;
-  ui.libFoot.textContent = (lib.q ? `${shown.length} of ${n} parts` : `${n} part${n === 1 ? '' : 's'}`) + (lib.failed ? ' · storage is not available here, so parts last until the app is closed.' : ' · saved inside the app.') + ' Drag a card onto the sheet, or Add to sheet.';
-  if (!n) ui.libList.append(h('span', { class: 'lbl' }, 'Nothing saved yet. Select an outline (right-click → Select connected), then Extract part….'));
+  ui.libFoot.textContent = (lib.q ? `${shown.length} of ${n} parts` : `${n} part${n === 1 ? '' : 's'}`) + (lib.failed ? ' · storage is not available here. Parts stay only until you close the app.' : ' · saved inside the app.') + ' Drag a card onto the sheet, or Add to sheet.';
+  if (!n) ui.libList.append(h('span', { class: 'lbl' }, 'Nothing saved yet. Right-click an outline and use Select connected. Then use Extract part….'));
   else if (!shown.length) ui.libList.append(h('span', { class: 'lbl', 'data-testid': 'lib-nomatch' }, `No part matches "${ui.libSearch.value.trim()}"`));
 }
 
@@ -4531,7 +4531,7 @@ function addLibToSheet(rec, at, keepPosition = false) {
   showLayoutTab(t, !existing);
   update();
   if (!grid) selectLoose(i);
-  note(`${rec.name} (${fmt(rec.w)} × ${fmt(rec.h)} mm) added to ${t.name}` + (grid ? `: ${layout.count} fit on the sheet` : `, ${keepPosition ? 'at the same coordinates' : 'on whole mm'}. ${SHIFT_HINT}`));
+  note(`Added ${rec.name}, ${fmt(rec.w)} × ${fmt(rec.h)} mm, to ${t.name}` + (grid ? `. ${layout.count} fit on the sheet` : `. It is ${keepPosition ? 'at the same coordinates' : 'on whole mm'}. ${SHIFT_HINT}`));
 }
 
 /** A library part dropped on a drawing tab: loose entities at the drop point, 1:1, selected; one Undo takes them away (dropin.js is the maths). */
@@ -4557,7 +4557,7 @@ function openPartAsDrawing(rec) {
   const raw = structuredClone(part.raw);
   raw.blocks = LD.partBlocks(raw.blocks);
   addTab({ name: rec.name, path: null, openPath: null, scratch: true, dirty: true, ...tabFields(raw, flatten(raw)) });
-  note(`${rec.name} opened as a new drawing: ${curDoc().entities} entities. Not saved yet: Save asks where`);
+  note(`Opened ${rec.name} as a new drawing: ${curDoc().entities} objects. Not saved yet. Save asks for a location`);
 }
 
 async function renamePart(rec) {
@@ -4594,13 +4594,13 @@ async function exportPart(rec) {
 async function extractPart() {
   const d = editable();
   if (!d) { note('Extract part: open a drawing first'); return; }
-  if (!d.sel.size) { note('Extract part: select an outline first (right-click → Select connected)'); return; }
+  if (!d.sel.size) { note('Extract part: select an outline first. You can use right-click → Select connected'); return; }
   if (!selHasPart(d)) { note('Extract part: a kept dimension is not part of a part. Select the outline'); return; }
   const whole = Ed.connectedSelection(edIndex(d), d.sel, Ed.chainTol(drawBox(d.fl), d.factor));
-  const expanded = whole.size > d.sel.size ? `Extract part: took the whole joined outline (${whole.size} pieces)` : '';
+  const expanded = whole.size > d.sel.size ? `Extract part: took the whole joined outline, ${whole.size} objects` : '';
   if (expanded) { setSel(d, whole); note(expanded); }
   const raw = LD.extractRaw(d.raw, d.sel), part = raw && LD.makePart(uid(), '', raw, d.factor, baseName(d.name));
-  if (!part) { note('Extract part: the selection has no size (kept dimensions are not part of a part)'); return; }
+  if (!part) { note('Extract part: the selection has no size. Kept dimensions are not part of a part'); return; }
   const name = await askName({
     title: 'Extract part', value: LD.nextName(baseName(d.name), lib.items.map((r) => r.name)), ok: 'Save to library',
     rows: [['Size', `${fmt(part.w)} × ${fmt(part.h)} mm`, true], ['Saves to', 'Parts library']],
@@ -4613,7 +4613,7 @@ async function extractPart() {
   const ok = await libAdd({ id: part.id, name, w: part.w, h: part.h, dxf: report.text, thumb: thumbFor(part), source: part.src, t: Date.now() });
   d.savedAs = (d.savedAs || []).concat(sizeKey(part.w, part.h));
   renderEdit();
-  note(`Part ${name} saved to the Parts library: ${fmt(part.w)} × ${fmt(part.h)} mm` + (expanded ? '; ' + expanded : '') + saveReportNote(report) + (ok ? '' : KEPT_ONLY_NOW));
+  note(`Part ${name} saved to the Parts library: ${fmt(part.w)} × ${fmt(part.h)} mm` + (expanded ? '. ' + expanded : '') + saveReportNote(report) + (ok ? '' : KEPT_ONLY_NOW));
 }
 const sizeKey = (w, h) => fmt(w) + 'x' + fmt(h);
 
@@ -4764,7 +4764,7 @@ async function savePdfPages() {
       if (!path) return;
       path = await withExt(t, path, 'pdf');
       if (!path) return;
-      if (d.openPath && pathKey(path) === pathKey(d.openPath)) { note('Pick another name: that is the opened file, and Save as PDF never writes over it'); return; }
+      if (d.openPath && pathKey(path) === pathKey(d.openPath)) { note('Pick another name. That is the opened file. Save as PDF never writes over it'); return; }
       await t.fs.writeFile(path, bytes);
       name = path.split(/[\\/]/).pop();
     } else download(name, bytes, 'application/pdf');
@@ -4822,7 +4822,7 @@ async function writeDrawing(raw, name, path, opts = {}) {
 async function save(forceAs) {
   const d = curDoc();
   if (!d) return;
-  if (!d.raw && !d.lay) { note('Nothing to save yet: open a DXF first'); return; }
+  if (!d.raw && !d.lay) { note('Nothing to save yet. Open a DXF first'); return; }
   if (!d.lay && d.bg && !d.raw.entities.length && (balOf(d).items.length || balOf(d).size != null || d.balSaved?.size != null || d.unitsDirty)) {          // a picture alone saves its sidecars
     try { await unitsSave(d, d.openPath, d.unitsName || d.name); }
     catch (err) { note('Saving the drawing unit failed: ' + (err.message || err)); return; }
@@ -4861,7 +4861,7 @@ async function save(forceAs) {
         }
         try {
           if (await t.fs.exists(path)) await t.fs.writeFile(backupPath(path), await t.fs.readFile(path));
-          else backupNote = '. No backup: the original was not found';
+          else backupNote = '. No backup. Could not find the original file';
         } catch (err) { throw new Error('Backup failed: ' + (err.message || err)); }
       }
     } else {
@@ -4884,10 +4884,10 @@ async function save(forceAs) {
     renderTabs();
     const saveNote = saveReportNote({ tables, skipped, picturesFailed }) + backupNote;
     const picNote = picturesFailed ? `. ${picturesFailed} picture(s) not saved` : '';
-    if (unitError) { note('Saved; unit not saved: ' + unitError + backupNote + picNote + (!balloonsSaved ? '. ' + state.msg : '')); return; }
+    if (unitError) { note('Saved. Could not save the unit: ' + unitError + backupNote + picNote + (!balloonsSaved ? '. ' + state.msg : '')); return; }
     if (!balloonsSaved) { note('Saved ' + name + saveNote + '. ' + state.msg); return; }
     const dir = path ? path.slice(0, Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))) : '';
-    note('Saved ' + name + (dir ? ' to ' + dir : '') + saveNote + (d.bg ? '. The background picture is not saved in the DXF' : ''));
+    note('Saved ' + name + (dir ? ' to ' + dir : '') + saveNote + (d.bg ? '. The DXF does not keep the background picture' : ''));
   } catch (err) {
     note('Save failed: ' + (err && err.message ? err.message : err));
   }
@@ -4920,7 +4920,7 @@ async function exportCurves(raw, d, skip, hidden = false) {
   if (r.failed) said.push(`${r.failed} ${r.failed === 1 ? 'text' : 'texts'} stay text: font could not load (${[...lost.values()].join(', ')})`);
   if (asked.length) said.push('Fonts: ' + asked.join(', '));
   if (subs.length) said.push(`Font file not found, used the fallback font (${subs.join(', ')})`);
-  if (r.missing.length) said.push('Missing glyphs skipped (advance kept): ' + TO.missingGlyphsLabel(r.missing));
+  if (r.missing.length) said.push('Skipped missing glyphs and kept their space: ' + TO.missingGlyphsLabel(r.missing));
   if ([...fonts.values()].some((f) => f.regularForBold)) r.notes.push('Bold face unavailable, used regular');
   return { raw: r.raw, note: '. ' + [...said, ...r.notes].join('. ') };
 }
@@ -4973,9 +4973,9 @@ async function exportWrite(d, fmt, curves, settings, written, destination) {
   const saved = rawForSave(d), made = curves ? await exportCurves(saved, d, skip, (svg || png) && settings.hidden) : null, raw = made ? made.raw : saved, tail = made ? made.note : '';
   if (png) {
     const pic = await exportPng(raw, d, settings);
-    if (!pic.blob) return { fail: 'PNG not written: this size could not be drawn. Lower the DPI or the Scale' };
+    if (!pic.blob) return { fail: 'Could not write the PNG at this size. Lower the DPI or the Scale' };
     if (destination) await t.fs.writeFile(destination, new Uint8Array(await pic.blob.arrayBuffer())); else download(written, pic.blob, 'image/png');
-    return { said: (pic.capped ? `. PNG at ${pic.dpi} dpi (largest that fits)` : '') + tail };
+    return { said: (pic.capped ? `. PNG at ${pic.dpi} dpi. This is the largest that fits` : '') + tail };
   }
   if (svg) {
     const picture = await exportSvg(raw, d, settings);
@@ -5051,7 +5051,7 @@ function exportDxf() {
         let path = await t.dialog.save({ defaultPath: saveDefault(want, d.path || d.openPath), filters: [{ name: png ? 'PNG picture' : svg ? 'SVG picture' : 'DXF drawing', extensions: [ext] }] });
         if (!path) return;
         path = await withExt(t, path, ext); if (!path) return;
-        if ([d.openPath, d.path].some((p) => p && pathKey(path) === pathKey(p))) { note('Pick another name: that is the drawing file, and Export never writes over it'); return; }
+        if ([d.openPath, d.path].some((p) => p && pathKey(path) === pathKey(p))) { note('Pick another name. That is the drawing file. Export never writes over it'); return; }
         destination = path;
         written = path.split(/[\\/]/).pop();
       }
@@ -5102,7 +5102,7 @@ function exportDxf() {
   const hint = h('span', { class: 'lbl', style: 'flex:1' }, 'Next: native file picker');
   const batchFiles = batchFolder({ B, t: t0, inApp, note, prefix: 'export', onChange: () => showTab(), onTick: () => showTab(),
     unsupported: (type) => type === 'cdr' ? 'CorelDRAW: not built yet' : '',
-    empty: inApp ? 'No drawings here yet. Browse to a folder.' : 'No drawings yet. Browse to a folder (the files go to Downloads).' });
+    empty: inApp ? 'No drawings here yet. Browse to a folder.' : 'No drawings yet. Browse to a folder. The files go to Downloads.' });
   const batchBody = h('div', { class: 'pd-batch export-batch' }, batchFiles.folderRow, batchFiles.extRow, batchFiles.list,
     h('label', { class: 'lbl pd-fl' }, 'Save to', batchFiles.saveTo), batchEnd);
   const tabBtn = (id, text, testid) => {
@@ -5197,7 +5197,7 @@ function exportCutter() {
         if (!path) return;
         path = await withExt(t, path, 'dxf');
         if (!path) return;
-        if (d.openPath && pathKey(path) === pathKey(d.openPath)) { note('Pick another name: that is the opened file, and Export never writes over it'); return; }
+        if (d.openPath && pathKey(path) === pathKey(d.openPath)) { note('Pick another name. That is the opened file. Export never writes over it'); return; }
         await t.fs.writeTextFile(path, text);
         name = path.split(/[\\/]/).pop();
         dir = path.slice(0, Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')));
@@ -5216,10 +5216,10 @@ function exportCutter() {
     h('span', { class: 'lbl' }, 'Create a cutter copy from the active drawing.'),
     h('div', { class: 'cutnote' }, h('label', { class: 'row' }, 'Curves flattened to', input, 'mm'),
       h('span', { class: 'lbl' }, 'Maximum curve deviation · arcs stay arcs where possible.'), err),
-    h('span', { class: 'lbl' }, 'Only lines, arcs and polylines are written. Blocks are exploded and a circle becomes two arcs. Runs on the export copy: the original stays as it is.'),
-    h('span', { class: 'lbl' }, 'Line widths are not written (cutters ignore them).'),
+    h('span', { class: 'lbl' }, 'The export writes only lines, arcs and polylines. It explodes blocks and makes each circle two arcs. It changes only the export copy. The original stays as it is.'),
+    h('span', { class: 'lbl' }, 'The export does not write line widths. Cutters ignore them.'),
     h('div', { class: 'cutnote' + (left ? ' bad' : ''), 'data-testid': 'cutter-left' }, leftText,
-      other ? h('span', { class: 'lbl' }, `${other} other object${other === 1 ? '' : 's'} (points, 3D faces, missing blocks) cannot be kept`) : null),
+      other ? h('span', { class: 'lbl' }, `The export cannot keep ${other} other object${other === 1 ? '' : 's'}: points, 3D faces or missing blocks`) : null),
     h('div', { class: 'row' }, h('span', { class: 'lbl', style: 'flex:1' }, 'Next: native file picker'), cancel, choose));
   const back = h('div', { class: 'pop-back', 'data-testid': 'cutter-back' }, dlg);
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); } };
@@ -5273,7 +5273,7 @@ function addLayerNow() {
     renderLayers(); renderTabs(); renderCommand(); renderEdit();
     const inp = ui.objTree.querySelector('.current [data-testid=layer-name]');
     if (inp) { inp.focus(); inp.select(); }
-    note(`Added ${name}: it is the current layer. New shapes go on it. Ctrl+Z takes it away`);
+    note(`Added ${name}. It is the current layer. New shapes go on it. Ctrl+Z takes it away`);
     return;
   }
   const name = Ed.newLayerName(allLayerNames(d));
@@ -5285,7 +5285,7 @@ function addLayerNow() {
   renderLayers(); renderTabs(); renderCommand(); renderEdit();
   const inp = ui.objTree.querySelector('.current [data-testid=layer-name]');
   if (inp) { inp.focus(); inp.select(); }
-  note(`Added ${name}: it is the current layer. Type a name and pick a colour, or press Enter to keep them. Ctrl+Z takes it away`);
+  note(`Added ${name}. It is the current layer. Type a name and pick a colour, or press Enter to keep them. Ctrl+Z takes it away`);
 }
 /** The name of a layer added by hand (empty, so nothing refers to it): typed over in the row; a refused name says why and goes back. */
 function addedName(d, l) {
@@ -5592,7 +5592,7 @@ function objClick(e) {
       lockObjectPlaces(row.dataset.place != null ? [+row.dataset.place] : placedNow.flatMap((p, i) => p.partId === row.dataset.part ? [i] : [])); return;
     }
     if (row.dataset.part) {
-      if (act && act.dataset.act === 'vis') { const hp = d.hiddenParts || (d.hiddenParts = new Set()); flip(hp, row.dataset.part); drawSheet(); quickNext = true; paintOverlay(); renderObjects(); note(hp.has(row.dataset.part) ? 'Part hidden: it is left out of print and PDF too. The saved file keeps it' : 'Part shown'); } else { flip(om.openP, row.dataset.part); renderObjects(); }
+      if (act && act.dataset.act === 'vis') { const hp = d.hiddenParts || (d.hiddenParts = new Set()); flip(hp, row.dataset.part); drawSheet(); quickNext = true; paintOverlay(); renderObjects(); note(hp.has(row.dataset.part) ? 'Part hidden. Print and PDF leave it out too. The saved file keeps it' : 'Part shown'); } else { flip(om.openP, row.dataset.part); renderObjects(); }
     } else if (row.dataset.place != null) {
       if (act?.dataset.act === 'vis') {
         const id = placedNow[+row.dataset.place].partId, hp = d.hiddenParts || (d.hiddenParts = new Set()); flip(hp, id); drawSheet(); quickNext = true; paintOverlay(); renderObjects();
@@ -5636,23 +5636,23 @@ function toggleLayerLock(d, name) {
   const lk = d.locked || (d.locked = new Set());
   if (lk.has(name)) lk.delete(name); else { lk.add(name); if (d.sel && [...d.sel].some((e) => lockedEnt(d, e))) { setSel(d, new Set([...d.sel].filter((e) => !lockedEnt(d, e)))); } }
   renderObjects();
-  note(lk.has(name) ? `Layer ${name} locked: it is still drawn and snapped to, but cannot be picked or changed` : `Layer ${name} unlocked`);
+  note(lk.has(name) ? `Layer ${name} locked. It still shows and snaps. You cannot select or change it` : `Layer ${name} unlocked`);
 }
 /** Hides these objects, or shows them again if they are all hidden already. For this session only: the file does not keep it. */
 function objHide(d, ents) {
   const hid = d.hid || (d.hid = new Set()), E = d.raw.entities;        // kept by entity object, so it survives edits that shift the numbers
   const off = ents.filter((e) => d.fl.layers.some((l, i) => l.name === E[e].layer && d.off.has(i)));
-  if (off.length === ents.length) { note('Its layer is hidden: show the layer first'); return; }
+  if (off.length === ents.length) { note('Its layer is hidden. Show the layer first'); return; }
   const all = ents.every((e) => hid.has(E[e]));
   for (const e of ents) { if (all) hid.delete(E[e]); else hid.add(E[e]); }
   d.hidC = null;
   d.fl = flatten(d.raw, hid);
   layersChanged(d); paintOverlay(); renderObjects(); renderStatus();
-  note(all ? `${ents.length} shown again` : `${ents.length} hidden for this session: the saved file keeps them`);
+  note(all ? `${ents.length} shown again` : `${ents.length} hidden for this session. The saved file keeps them`);
 }
 function objSelect(d, ents, add) {
   const free = ents.filter((e) => !lockedEnt(d, e));
-  if (!free.length) { note(`Layer ${d.raw.entities[ents[0]].layer} is locked: unlock it to select its objects`); return; }
+  if (!free.length) { note(`Layer ${d.raw.entities[ents[0]].layer} is locked. Unlock it to select its objects`); return; }
   const next = new Set(add ? d.sel : []);
   const picked = selectionOf(d.raw.groups, free);
   if (add && free.length === 1 && next.has(free[0])) for (const e of picked) next.delete(e); else for (const e of picked) next.add(e);
@@ -5662,7 +5662,7 @@ function objSelect(d, ents, add) {
 const zoomPad = (b) => Math.max(2, 0.15 * Math.max(b[2] - b[0], b[3] - b[1]));
 function objZoom(d, ents) {
   const b = OB.boxOf(d.fl, ents);
-  if (!b) { note('Nothing to zoom to: it has no shape on the sheet'); return; }
+  if (!b) { note('Nothing to zoom to. It has no shape on the sheet'); return; }
   const mm = b.map((v) => v * d.factor);
   zoomToBox(mm, zoomPad(mm));
 }
@@ -5746,7 +5746,7 @@ function deleteLayerNow(d, name) {
     if (!commit(d, { ...snapshotOf(d), layers, kept }, `Delete layer ${name}`)) return;
     setSel(d, keep); renderLayers();
   }
-  note(`Layer ${name} is deleted. Ctrl+Z brings it back`);
+  note(`Deleted layer ${name}. Ctrl+Z brings it back`);
 }
 /** The delete button of a layer row: off, its tooltip the reason, when `why` is set. No `d` (a Compare snapshot with no source drawing): a click says to open it. */
 function layerDelBtn(d, name, why, item) {
@@ -5811,8 +5811,8 @@ function buildCommand() {
 function activeCmd() {
   if (!ui.startScreen.hidden) return null;
   if (state.distributeRect) return { label: 'DISTRIBUTE', prompt: state.distributeRect.prompt || 'Pick the rectangle', takes: () => false };
-  if (state.arrangePoint) return { label: 'ALIGN', prompt: 'Align: click the point (snaps on), or type X,Y', takes: () => false };
-  if (state.paste) return { label: 'PASTE', prompt: 'Paste: follows the cursor, click to place (Esc cancels):', takes: () => false };
+  if (state.arrangePoint) return { label: 'ALIGN', prompt: 'Align: click the point, or type X,Y. Snaps are on', takes: () => false };
+  if (state.paste) return { label: 'PASTE', prompt: 'Paste: the copy follows the cursor. Click to place it. Esc cancels:', takes: () => false };
   if (state.eatteditAsk) return { label: 'EATTEDIT', prompt: 'Select a block:', takes: () => false };
   if (state.attdispAsk) {
     const d = state.attdispAsk, mode = d.lay ? d.lay.s.attmode : +(d.raw.header.$ATTMODE ?? 1);
@@ -5881,7 +5881,7 @@ function cmdEnter(raw) {
       const turn = v - lr.value, why = setAngleText(String(+(selItems().length > 1 ? turn : rs.p.rot + turn).toFixed(6)), copy); if (why) note(why); return;
     }
     if (c === 'pivot' || c === 'p') { note('Pivot: drag ◎ on the sheet, or pick Custom in the Rotate section and type its X and Y'); return; }
-    if (c === 'copy' || c === 'c') { state.rotCopy = !state.rotCopy; renderCommand(); note(state.rotCopy ? 'Copy on: the angle you type now turns a copy, and the part stays' : 'Copy off'); return; }
+    if (c === 'copy' || c === 'c') { state.rotCopy = !state.rotCopy; renderCommand(); note(state.rotCopy ? 'Copy on. The angle you type now turns a copy. The part stays' : 'Copy off'); return; }
     if (PL.parseAngle(c) != null) { const copy = state.rotCopy; state.rotCopy = false; const why = setAngleText(c, copy); if (why) note(why); return; }
   }
   if (!activeCmd() && (curLay() ? selIdxs().length : editable()?.sel.size) > 1) {    // several selected, no command running: the words in the prompt
@@ -5930,7 +5930,7 @@ const DO = {
   },
   fill: () => startColourTool('fill'), eyedropper: () => startColourTool('eyedropper'), readout: () => toggleReadout(),
   dimension: () => { if (cmpDoc() && !cmpEdit()) return; if (!dimTarget()) { note('Dimensions work on a drawing tab or a layout: open one first'); return; } state.dimType = 'aligned'; paintDimButton(); setTool('dimension'); },       // D is the Aligned dimension
-  leader: () => { if (cmpDoc() && !cmpEdit()) return; if (dimTarget()) setTool('leader'); else note('Leaders work on a drawing tab or a layout: open one first'); },
+  leader: () => { if (cmpDoc() && !cmpEdit()) return; if (dimTarget()) setTool('leader'); else note('Leaders work on a drawing tab or a layout. Open one first'); },
   dimstyle: () => showDimStyle(),
   nudge: () => ui.cmdUI.openNudge(String(state.nudge), setNudgeText),
   step: () => { setPtab('step'); docker.folds['step-panel'] = false; applySectionFold(ui.stepSec); rememberDocker(); setTool('step'); ui.stepSec.scrollIntoView({ block: 'nearest' }); },
@@ -5968,7 +5968,7 @@ const DO = {
 function commandBlocked(cmd) {
   const n = cmd.name, label = n[0].toUpperCase() + n.slice(1), lay = curLay();
   if (!ui.startScreen.hidden && !['open', 'compare', 'nexttab', 'previoustab', 'closetab'].includes(n)) { note('Open or start a drawing first'); return true; }
-  if (cmd.where === 'layout' && !lay) { note(`${label} is on a layout tab: New layout, or Add to layout`); return true; }
+  if (cmd.where === 'layout' && !lay) { note(`${label} is on a layout tab. Use New layout or Add to layout`); return true; }
   if (cmd.where === 'draw' && lay && cmd.cat !== 'Draw' && n !== 'textoutlines' && n !== 'combine' && n !== 'explode' && n !== 'dimension' && n !== 'leader' && !DIM_OF[n] && !LAY_MODS.includes(TOOL_OF[n] || n)) { note(`${label} works on a drawing tab: open a drawing first`); return true; }
   return false;
 }
@@ -6087,7 +6087,7 @@ function setDecimals(n) {
   }
   update();
   if (refused) return;                                                       // too nested: commit showed why
-  note(`Dimensions: ${state.dp} decimal place${state.dp === 1 ? '' : 's'}` + (k ? ` (re-labelled in ${k} drawing${k === 1 ? '' : 's'}; Ctrl+Z undoes)` : ''));
+  note(`Dimensions: ${state.dp} decimal place${state.dp === 1 ? '' : 's'}` + (k ? `. Re-labelled ${k} drawing${k === 1 ? '' : 's'}. Ctrl+Z undoes` : ''));
 }
 
 function toggleDotCross() {
@@ -6095,7 +6095,7 @@ function toggleDotCross() {
   ui.canvas.classList.toggle('dotcross', state.dotCross);
   renderRibbon();
   note(state.dotCross ? 'Dotted crosshair on' : 'Dotted crosshair off');
-  viewStore.put({ id: 'dotCross', on: state.dotCross }).catch(() => note('Could not remember the Dotted crosshair; it still applies until the app closes'));
+  viewStore.put({ id: 'dotCross', on: state.dotCross }).catch(() => note('Could not remember the Dotted crosshair. It still applies until the app closes'));
 }
 
 function toggleWireframe() {
@@ -6104,8 +6104,8 @@ function toggleWireframe() {
   ui.wireframe.setAttribute('aria-pressed', String(state.wireframe));
   renderRibbon();
   paintOverlay();
-  note(state.wireframe ? 'Wireframe on: outlines only; PDF / Print and export keep fills' : 'Wireframe off');
-  viewStore.put({ id: 'wireframe', on: state.wireframe }).catch(() => note('Could not remember Wireframe; it still applies until the app closes'));
+  note(state.wireframe ? 'Wireframe on: outlines only. PDF / Print and export keep fills' : 'Wireframe off');
+  viewStore.put({ id: 'wireframe', on: state.wireframe }).catch(() => note('Could not remember Wireframe. It still applies until the app closes'));
 }
 
 function renderStatus() {
@@ -6115,7 +6115,7 @@ function renderStatus() {
   const lay = curLay();
   ui.partCount.hidden = !lay;
   if (lay && placedLay === lay) ui.partCount.textContent = LD.partCountText(lay, placedNow);       // a tab switch draws before update() has remade placedNow
-  ui.entities.textContent = d && d.fl ? 'Entities ' + d.entities : '';
+  ui.entities.textContent = d && d.fl ? 'Objects ' + d.entities : '';
   ui.units.textContent = d && d.fl ? d.conv : '';
   if (!d || d !== selectionEditDoc) renderStatusLayer(d);
 }
@@ -7233,24 +7233,24 @@ function renderCommandBase() {
   ui.cmdUI.status(cycling ? state.msg : '');
   measTagPlace();
   if (ui.modAsk) ui.modAsk.hidden = !((modLive() || layModLive()) && (state.mod.kind === 'mirror' && state.mod.stage === 'erase' || state.mod.kind === 'align' && state.mod.stage === 'scale'));
-  if (state.zwin) { ui.hist.textContent = 'Command: ZOOM   Window'; ui.prompt.textContent = 'Drag a box with the left button to zoom into it (Esc cancels):'; return; }
+  if (state.zwin) { ui.hist.textContent = 'Command: ZOOM   Window'; ui.prompt.textContent = 'Drag a box with the left button to zoom into it. Esc cancels:'; return; }
   const cm = cmpDoc();
   if (cm && state.tool === 'select' && !state.grip && !state.drawingRotate && !state.guideDrag) { cmpCommand(cm.cmp); return; }
-  if (state.dsOpen) { ui.hist.textContent = 'Command: DIMSTYLE   Dimension style'; ui.prompt.textContent = 'Preset, arrow size, text height, decimals, gap, units and text position. OK applies, Esc cancels:'; return; }
+  if (state.dsOpen) { ui.hist.textContent = 'Command: DIMSTYLE   Dimension style'; ui.prompt.textContent = 'Set preset, arrow size, text height, decimals, gap, units and text position. OK applies. Esc cancels:'; return; }
   const t = TOOLS.find((x) => x.id === state.tool), lay = curLay(), ed = editable();
   if (state.colourTool && colourDoc() === state.colourTool.d) {
     const t = state.colourTool;
     ui.hist.textContent = 'Command: ' + t.kind.toUpperCase() + (state.msg ? '   ' + state.msg : '');
-    ui.prompt.textContent = t.kind === 'fill' ? 'Click inside a closed outline (Esc ends):' : t.source ? 'Click each target (Esc ends):' : 'Click a source object (Esc ends):'; return;
+    ui.prompt.textContent = t.kind === 'fill' ? 'Click inside a closed outline. Esc ends:' : t.source ? 'Click each target. Esc ends:' : 'Click a source object. Esc ends:'; return;
   }
-  if (readout) { ui.hist.textContent = 'Command: READOUT' + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = 'Hover for the colour, click copies its hex (Esc ends):'; return; }
-  if (lay && state.sheetDrag && (state.sheetDrag.moved || state.sheetDrag.hot)) { const sg = state.sheetDrag; ui.hist.textContent = `Command: STRETCH   Sheet W ${sheetMmText(sg.newW)} × H ${sheetMmText(sg.newH)} mm (${sg.snapped ? 'snapped to part' : 'whole mm'})`; ui.prompt.textContent = state.msg ? state.msg : 'Specify the new edge (click, Esc cancels):'; return; }
+  if (readout) { ui.hist.textContent = 'Command: READOUT' + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = 'Hover to see the colour. Click to copy its hex. Esc ends:'; return; }
+  if (lay && state.sheetDrag && (state.sheetDrag.moved || state.sheetDrag.hot)) { const sg = state.sheetDrag; ui.hist.textContent = `Command: STRETCH   Sheet W ${sheetMmText(sg.newW)} × H ${sheetMmText(sg.newH)} mm (${sg.snapped ? 'snapped to part' : 'whole mm'})`; ui.prompt.textContent = state.msg ? state.msg : 'Click the new edge. Esc cancels:'; return; }
   if (lay && sheetSelOn()) { ui.hist.textContent = `Command: SELECT   Sheet ${state.sheetW} × ${state.sheetH} mm selected. Drag a side handle to resize, Esc deselects`; ui.prompt.textContent = state.msg ? state.msg : 'Drag a side handle, or type Width and Height in the Sheet section:'; return; }
-  if (state.match && state.match.d.raw.entities[state.match.src]) { ui.hist.textContent = 'Command: MATCHPROP   Source: ' + matchWords(state.match.d.raw.entities[state.match.src]) + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = 'Select destination object (Esc ends):'; return; }
+  if (state.match && state.match.d.raw.entities[state.match.src]) { ui.hist.textContent = 'Command: MATCHPROP   Source: ' + matchWords(state.match.d.raw.entities[state.match.src]) + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = 'Select destination object. Esc ends:'; return; }
   if (state.grip && (ed || lay)) {
     const gg = state.grip, M = gg.opt ? gg.opts[gg.opt].toUpperCase() : GM.MODES[gg.mode], acad = gg.hot || gg.mode > 0 || gg.copy;       // a hot grip or a cycled mode shows AutoCAD's header and prompt (155e1)
     ui.hist.textContent = `Command: ${acad ? M : GR.commandOf(gg.ent, gg.id)}   ${acad ? GM.header(M, gg.copy) + '   ' : ''}${gg.hot ? 'Hot grip: click the new place' : 'Dragging a grip'}` + (state.msg ? '   ' + state.msg : '');
-    ui.prompt.textContent = gg.baseAsk ? 'Specify base point:' : gg.ref ? refPrompt({ ref: gg.ref, kind: M.toLowerCase() }) : gg.opt ? GR.optionPrompt(gg.ent, gg.opts[gg.opt]) : GR.isRectEdge(gg.ent, gg.id) && !gg.mode ? 'Drag or click the new edge position; Shift keeps proportions; Esc cancels:' : acad ? GM.prompt(M) :'Specify the new point (click, x,y, @dx,dy or a length; Esc cancels):';
+    ui.prompt.textContent = gg.baseAsk ? 'Specify base point:' : gg.ref ? refPrompt({ ref: gg.ref, kind: M.toLowerCase() }) : gg.opt ? GR.optionPrompt(gg.ent, gg.opts[gg.opt]) : GR.isRectEdge(gg.ent, gg.id) && !gg.mode ? 'Drag or click the new edge position. Shift keeps proportions. Esc cancels:' : acad ? GM.prompt(M) :'Specify the new point: click, or type x,y, @dx,dy or a length. Esc cancels:';
     return;
   }
   if (state.tool === 'text' && (ed || lay)) { ui.hist.textContent = textStatus() + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = textPrompt().prompt; return; }
@@ -7260,11 +7260,11 @@ function renderCommandBase() {
   const gp = lay && lay.parts[lay.s.gridPart];
   const rs = state.mode === 'rotate' ? selectedPlaced() : null, rp = rs && pivotPoint(rs.part, rs.p);
   const nSel = lay ? selIdxs().length : 0, gd = state.guideDrag && guideTarget()?.s.guides[state.guideDrag.idx];
-  ui.hist.textContent = gd ? `Command: GUIDE   Dragging a ${gd.axis === 'y' ? 'horizontal' : 'vertical'} guide from the ${gd.axis === 'y' ? 'top' : 'left'} ruler (Esc cancels)` : rs ? `Command: ROTATE   Pivot: ${fmt(rp[0])}, ${fmt(rp[1])}` : (state.tool === 'select' || state.tool === 'step') && nSel > 1 ? `Command: SELECT   ${wholeGroup() ? `Group of ${nSel}` : `${nSel} parts selected`} (Shift-click adds or removes a part)` : state.tool === 'step' && lay
+  ui.hist.textContent = gd ? `Command: GUIDE   Dragging a ${gd.axis === 'y' ? 'horizontal' : 'vertical'} guide from the ${gd.axis === 'y' ? 'top' : 'left'} ruler (Esc cancels)` : rs ? `Command: ROTATE   Pivot: ${fmt(rp[0])}, ${fmt(rp[1])}` : (state.tool === 'select' || state.tool === 'step') && nSel > 1 ? `Command: SELECT   ${wholeGroup() ? `Group of ${nSel}` : `${nSel} parts selected`}. Shift-click adds or removes a part` : state.tool === 'step' && lay
     ? `Command: STEP   Part: ${gp ? gp.name : '(none)'}   Gap X <5>: ${state.gapX}   Gap Y <5>: ${state.gapY}   Click a gap between rows or columns for extra room`
     : state.tool === 'contour' && (ed || lay) ? 'Command: CONTOUR   ' + contourCommandText()
     : state.tool === 'select' && ed && !cmpDoc() ? 'Command: SELECT   Click an unselected object to select it or a selected object for rotate arrows. Shift / Ctrl toggles objects or adds an area. On empty canvas, drag a lasso or click two rectangle corners. Esc cancels the area or clears the selection. Right-click for Select connected / Extract part…'
-    : state.tool === 'select' && ed ? 'Command: SELECT   Click an unselected object to select it; click a selected object for rotate arrows. To pick one, click empty space first or Shift+click the others away. Shift / Ctrl adds or removes, drag a box, Esc clears. Right-click: Select connected / Extract part…'
+    : state.tool === 'select' && ed ? 'Command: SELECT   Click an unselected object to select it. Click a selected object for rotate arrows. To select only one, click empty space first, or Shift+click the others off. Shift / Ctrl adds or removes. Drag a box. Esc clears. Right-click: Select connected / Extract part…'
     : state.tool === 'dimension' && (ed || lay) ? 'Command: ' + dimTypeRow(state.dimType)[4]
     : state.tool === 'leader' && ed ? 'Command: LEADER'
     : state.tool === 'balloon' && (ed || lay) ? `Command: BALLOON   next no. ${balOf(ed || curDoc()).next}`
@@ -7272,7 +7272,7 @@ function renderCommandBase() {
   const word = state.fit ? 'fit' : 'placed';
   ui.prompt.textContent = gd ? `${gd.axis.toUpperCase()} position <${fmt(gd.mm)}>:` : state.msg ? state.msg
     : state.tool === 'measure' && measureTarget() ? (state.meas?.pts.length === 2 ? Ed.formatMeasure(state.meas.result, drawingUnit()) : state.meas?.pts.length ? 'Measure: now the second point' : 'Measure: click the first point (it snaps to ends and centres)')
-    : rs && state.lref ? `Angle: Specify the ${state.lref.step === 'ref' ? 'reference' : 'new'} angle <0>: (degrees)`
+    : rs && state.lref ? `Angle: Specify the ${state.lref.step === 'ref' ? 'reference' : 'new'} angle in degrees <0>:`
     : rs ? `Angle <${fmt(rs.p.rot)}>: ${state.rotCopy ? 'Copy on. ' : ''}[Pivot / Copy / Reference / Esc]:`
     : state.tool === 'contour' && (ed || lay) ? 'Option [Inside / Outside / Distance / Steps / Sharp / Rounded / Apply]:'
     : nSel > 1 ? (wholeGroup() ? 'Command [Group / Ungroup / Lock / Unlock]:' : ARRANGE_PROMPT)
@@ -7283,7 +7283,7 @@ function renderCommandBase() {
       : `${placedNow.length} placed part${placedNow.length === 1 ? '' : 's'}. Add a part from the Parts library:`)
     : state.tool === 'balloon' && ed ? balPrompt()
     : ed && ed.sel.size ? `${ed.sel.size} selected. [Extract / Keep only / Measure]:`
-    : ed ? 'Click an object; right-click → Select connected for its outline. [Extract / Keep only / Measure]:' : '';
+    : ed ? 'Click an object. Right-click → Select connected selects its outline. [Extract / Keep only / Measure]:' : '';
 }
 
 /**
@@ -7330,7 +7330,7 @@ function renderProps() {
   ui.hintPill.hidden = !p;
   ui.hintPill.textContent = state.mode === 'rotate' ? 'Drag a corner arrow to turn · Shift = 15° steps · drag ◎ to move the pivot · Esc = done'
     : whole ? 'A group moves, turns and copies as one part · Ctrl+Shift+G ungroups'
-    : many ? 'Rubber-band or Shift-click to select several parts · the number is the pick order'
+    : many ? 'Rubber-band or Shift-click to select several parts · the number shows the selection order'
     : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)';
   renderRibbon();
   if (lay && state.ptab === 'objects') renderObjects();                    // a part picked on the sheet is lit in the tree
@@ -7513,11 +7513,11 @@ const isTextEnt = (e) => !!e && (e.type === 'TEXT' || e.type === 'MTEXT');
 /** Makes the selected texts outlines; with none selected it asks for them, and Enter then runs it. */
 async function textToOutlines() {
   const lay = curLay(), d = lay ? layObjSelDoc(curDoc()) : editable();      // on a layout: its objects as a drawing, the selected ones selected
-  if (!d) { note('Text to outlines works on a drawing tab: open a drawing first'); return; }
+  if (!d) { note('Text to outlines works on a drawing tab. Open a drawing first'); return; }
   if (lay && selItems().some((x) => !x.part.obj)) { note('Text to outlines works on layout objects, not placed parts'); return; }
   const sel = new Set([...d.sel].filter((i) => isTextEnt(d.raw.entities[i])));
-  if (lay && [...sel].some((e) => lockedEnt(d, e))) { note('A locked object: unlock it to make its text outlines'); return; }
-  if (!sel.size) { setTool('select'); state.txoWait = true; note('Text to outlines: select the texts (click or drag a box), then press Enter'); return; }
+  if (lay && [...sel].some((e) => lockedEnt(d, e))) { note('A locked object: unlock it before you make its text outlines'); return; }
+  if (!sel.size) { setTool('select'); state.txoWait = true; note('Text to outlines: select the texts, then press Enter. Click them or drag a box'); return; }
   const raw = d.raw.entities, items = d.fl.items.filter((it) => it.k === 't' && sel.has(it.e)).map((it) => TO.outlineItem(it, raw[it.e])), fonts = new Map();
   const substitutions = fontSubstitutions(d.raw.styles, items);
   const fontOf = (it) => it.font || fontForStyle(d.raw.styles, it.st);
@@ -7527,8 +7527,8 @@ async function textToOutlines() {
       const it = { ...item, ...run };
       if (!fonts.has(keyOf(it))) fonts.set(keyOf(it), await loadFont(fontOf(it), it.bold));
     }
-  } catch { note('Text to outlines: no font file could be read'); return; }
-  if (!state.docs.includes(lay ? d.vlay : d) || (lay ? layObjDoc(d.vlay) !== d : d.raw.entities !== raw)) { note('Text to outlines: the drawing changed meanwhile, run it again'); return; }
+  } catch { note('Text to outlines: could not read any font file'); return; }
+  if (!state.docs.includes(lay ? d.vlay : d) || (lay ? layObjDoc(d.vlay) !== d : d.raw.entities !== raw)) { note('Text to outlines: the drawing changed meanwhile. Run it again'); return; }
   const r = TO.outlineEntities(items, raw, (it) => fonts.get(keyOf(it)).font, 0.01 / d.factor);      // flattened to 0.01 mm, as Export for cutter
   const missing = r.missing.length ? '. Missing glyphs skipped (advance kept): ' + TO.missingGlyphsLabel(r.missing) : '';
   if ([...fonts.values()].some((f) => f.regularForBold)) r.notes.push('Bold face unavailable, used regular');
@@ -7543,7 +7543,7 @@ async function textToOutlines() {
   const subs = [...new Set([...fonts.values()].filter((f) => f.fallback).map((f) => `${f.wanted} → ${f.name}`))];
   const mtexts = [...r.done].filter((i) => raw[i].type === 'MTEXT').length, texts = r.texts - mtexts;
   const count = [texts ? `${texts} text${texts === 1 ? '' : 's'}` : '', mtexts ? `${mtexts} MTEXT` : ''].filter(Boolean).join(' + ');
-  note(`${count} → ${r.ents.length} outline${r.ents.length === 1 ? '' : 's'}` + (substitutions.length ? '. Fonts: ' + substitutions.map(({ asked, shown }) => `${asked} → ${shown}`).join(', ') : '') + (subs.length ? `. Font file not found, used the fallback font (${subs.join(', ')})` : '') + missing + notes + '. Ctrl+Z takes them back');
+  note(`${count} → ${r.ents.length} outline${r.ents.length === 1 ? '' : 's'}` + (substitutions.length ? '. Fonts: ' + substitutions.map(({ asked, shown }) => `${asked} → ${shown}`).join(', ') : '') + (subs.length ? `. Could not find a font file. Used the fallback font: ${subs.join(', ')}` : '') + missing + notes + '. Ctrl+Z takes them back');
 }
 
 const objEntity = (v, i) => v.raw.entities.find((e) => v.at.get(e) === i);       // the entity of layObjDoc `v` for lay.placed[i]
@@ -7553,7 +7553,7 @@ const layObjOff = (x) => { const l = LD.layersOf(curLay())[x.part.raw.entities[0
 /** Break Apart on a layout (218b): each picked Combined object becomes its outlines (the group / lock / slot stay), a whole group picked with them is ungrouped; one Undo step. */
 function layBreakCombined(d, targets, rest) {
   const lay = d.lay, marks = targets.map((x) => lay.placed[x.p.i]);       // by placement: every split moves the indexes
-  if (targets.some(layObjOff) || rest.some((x) => x.p.lock)) { note('Break Apart: a locked or hidden object is in the pick; unlock or show it first'); return; }
+  if (targets.some(layObjOff) || rest.some((x) => x.p.lock)) { note('Break Apart: a locked or hidden object is in the selection. Unlock or show it first'); return; }
   const v0 = layObjDoc(d);
   for (const pl of marks) {       // every split answers before anything changes
     const e = objEntity(v0, lay.placed.indexOf(pl)), r = e ? breakApart(v0.raw, new Set([v0.raw.entities.indexOf(e)])) : { error: 'the object cannot be separated' };
@@ -7569,7 +7569,7 @@ function layBreakCombined(d, targets, rest) {
   }
   tidyGroups(lay); touch(d); update();
   selectMany(placedNow.flatMap((p, k) => (p.src === 'loose' && (!had.has(p.partId) || kept.has(lay.placed[p.i])) ? [k] : []))); update();
-  note(`Break Apart: ${targets.length === 1 ? 'the Combined object is' : targets.length + ' Combined objects are'} separate outlines, still selected. Ctrl+Z restores ${targets.length === 1 ? 'it' : 'them'}`);
+  note(`Break Apart: ${targets.length === 1 ? 'the Combined object is' : targets.length + ' Combined objects are'} now separate outlines and stay selected. Ctrl+Z restores ${targets.length === 1 ? 'it' : 'them'}`);
 }
 function breakApartSelected() {
   if (curLay()) {
@@ -7580,9 +7580,9 @@ function breakApartSelected() {
       layBreakCombined(curDoc(), combined, rest); return;
     }
     if (!wholeGroup()) { note('Break Apart: select one group first'); return; }
-    if (selItems().some((x) => x.p.lock)) { note('Break Apart: the group is locked; Unlock it first'); return; }
+    if (selItems().some((x) => x.p.lock)) { note('Break Apart: the group is locked. Unlock it first'); return; }
     const r = editFlags('Break Apart', (pl) => { const { g, ...rest } = pl; return rest; });
-    note(`Break Apart: ${r.n} outlines are separate, still selected. Ctrl+Z restores the group`);
+    note(`Break Apart: ${r.n} outlines are separate and stay selected. Ctrl+Z restores the group`);
     return;
   }
   const d = editable();
@@ -7592,7 +7592,7 @@ function breakApartSelected() {
   pushHistory(d, { ...snapshotOf(d), sel: [...d.sel] }, 'Break Apart');
   restore(d, { ...r, groups: spliceGroups(d.raw.groups, d.raw.entities.length, [...d.sel][0], r.selected.size) });
   setSel(d, r.selected);
-  note(`Break Apart: ${r.selected.size} outlines are separate, still selected. Ctrl+Z restores the block`);
+  note(`Break Apart: ${r.selected.size} outlines are separate and stay selected. Ctrl+Z restores the block`);
 }
 
 /** Combine (218a): the picked outlines become one object (a block "Combined n") that takes the LAST picked one's colour, width, linetype and layer; one Undo step. */
@@ -7606,7 +7606,7 @@ function combineSelected() {
   pushHistory(d, { ...snapshotOf(d), sel: [...d.sel] }, 'Combine');
   restore(d, r);
   setSel(d, r.selected);
-  note(`Combine: ${r.count} outlines are one object (${r.name}) with the colour, width and layer of the last one picked (${last.layer})` + (r.filled ? '; the fill has even-odd holes' : '') + '. Ctrl+Z separates them');
+  note(`Combine: ${r.count} outlines are one object, ${r.name}. It takes the colour, width and layer of the last selected outline, layer ${last.layer}` + (r.filled ? '. The fill has even-odd holes' : '') + '. Ctrl+Z separates them');
 }
 
 /** Combine on a layout (218b): its loose outlines become one object (a block "Combined n", the last pick's look, group and slot). A part, a step-and-repeat copy or a locked / hidden object in the pick is refused
@@ -7614,17 +7614,17 @@ function combineSelected() {
 function layCombine() {
   const d = curDoc(), items = selItems();
   if (items.length < 2) { note('Combine: select at least 2 outlines first'); return; }
-  if (items.some((x) => x.p.src !== 'loose' || !x.part.obj)) { note('Combine works on loose layout outlines; open the part as a drawing to combine there'); return; }
-  if (items.some(layObjOff)) { note('Combine: a locked or hidden object is in the pick; unlock or show it first'); return; }
+  if (items.some((x) => x.p.src !== 'loose' || !x.part.obj)) { note('Combine works on loose layout outlines. To combine inside a part, open the part as a drawing'); return; }
+  if (items.some(layObjOff)) { note('Combine: a locked or hidden object is in the selection. Unlock or show it first'); return; }
   const v = layObjDoc(d), sel = new Set(items.map((x) => v.raw.entities.indexOf(objEntity(v, x.p.i))));       // in pick order: the last one decides
-  if (sel.has(-1)) { note('Combine: an object in the pick cannot be combined'); return; }
+  if (sel.has(-1)) { note('Combine: you cannot combine one of the selected objects'); return; }
   const r = combine(v.raw, sel, new Set(), LD.dimensionNames(d.lay).taken);
   if (r.error) { note('Combine: ' + r.error); return; }
   const had = new Set(Object.keys(d.lay.parts));
   if (!commit(v, { entities: r.entities, blocks: r.blocks, heir: r.heir }, 'Combine')) return;
   tidyGroups(d.lay); update();       // a group the pick left with one member is none
   selectMany(placedNow.flatMap((p, k) => (p.src === 'loose' && !had.has(p.partId) ? [k] : []))); update();
-  note(`Combine: ${r.count} outlines are one object (${r.name}) with the colour, width and layer of the last one picked (${r.heir.layer})` + (r.filled ? '; the fill has even-odd holes' : '') + '. Ctrl+Z separates them');
+  note(`Combine: ${r.count} outlines are one object, ${r.name}. It takes the colour, width and layer of the last selected outline, layer ${r.heir.layer}` + (r.filled ? '. The fill has even-odd holes' : '') + '. Ctrl+Z separates them');
 }
 
 /** Explode on a layout (156b4): a step-and-repeat grid becomes separate placed parts, a placed part its loose objects, a dimension its lines, arrows and text; one level, one undo step. */
@@ -7648,7 +7648,7 @@ function explodeOnLayout(burst = false) {
   gCommit(g);
   selLooseMany = [...gridPl, ...made].map((p) => d.lay.placed.indexOf(p)); update();
   const ex = [r.done ? `${r.done} part${r.done === 1 ? '' : 's'} exploded → ${r.pieces.length} objects` : '', nd ? `${nd} ${dimNoun(dims.map((x) => x.part))}${nd === 1 ? '' : 's'} exploded into lines, arrows and text` : ''].filter(Boolean).join('; ');
-  if (grid) note(`${label}: the grid's copies are separate placed parts now` + (ex ? '; ' + ex : `. ${label} again to break a part into outlines`) + why + '. Ctrl+Z puts the grid back');
+  if (grid) note(`${label}: the grid's copies are separate placed parts now` + (ex ? '. ' + ex : `. ${label} again to break a part into outlines`) + why + '. Ctrl+Z puts the grid back');
   else note(label + ': ' + ex + why + '. Ctrl+Z puts ' + (all.length > 1 ? 'them' : 'the part') + ' back');
 }
 
@@ -7671,11 +7671,11 @@ function explodeOrBurst(burst) {
   const d = editable();
   if (!d) { if (!cmpDoc() || cmpEdit()) note(`${label} works on a drawing tab: open a drawing first`); return; }      // in Compare, cmpEdit() says why a library part or hidden drawing cannot
   const r = explodeSelection(d.raw, d.sel, d.locked, burst);
-  const skipped = (r.skipped ? `; ${r.skipped} locked skipped` : '') + (r.errors.length ? '; ' + r.errors.join('; ') : '');
+  const skipped = (r.skipped ? `. Skipped ${r.skipped} locked` : '') + (r.errors.length ? '; ' + r.errors.join('; ') : '');
   if (!r.exploded) { note(label + ': nothing explodable (0 exploded)' + skipped); return; }
   if (!commit(d, { entities: r.entities, groups: remapGroups(d.raw.groups, r.indexes), blocks: r.blocks }, label)) return;
   setSel(d, r.selected);
-  note(`${label}: ${r.exploded} exploded → ${r.selected.size} pieces` + skipped + '. ' + r.messages.join(' ') + (r.messages.length ? ' ' : '') + 'Ctrl+Z puts the originals back');
+  note(`${label}: ${r.exploded} exploded → ${r.selected.size} objects` + skipped + '. ' + r.messages.join(' ') + (r.messages.length ? ' ' : '') + 'Ctrl+Z puts the originals back');
 }
 
 // ---- Shaping (TODO 122): selected closed outlines, one undo step (shaping.js is the maths) ----
@@ -7684,20 +7684,20 @@ const SHAPING_TITLE = { weld: 'Join the selected outlines into one outline (unio
 /** Results use their source's layer; Boundary adds on the current layer and always keeps originals. */
 function shapeSelection(op) {
   const name = SH.OPS[op].label, lay = curLay(), d = lay ? layObjSelDoc(curDoc()) : editable();      // on a layout: its objects as a drawing, the selected ones selected
-  if (!d) { note(`${name} works on a drawing tab: open a drawing first`); return; }
+  if (!d) { note(`${name} works on a drawing tab. Open a drawing first`); return; }
   if (lay && selItems().some((x) => !x.part.obj)) { note(`${name} works on layout objects, not placed parts`); return; }
   const lock = [...d.sel].find((e) => lockedEnt(d, e));
-  if (lock != null) { note(lay ? `A locked object: unlock it to ${name.toLowerCase()} this` : `Layer ${d.raw.entities[lock].layer} is locked: unlock it in the Objects tab to ${name.toLowerCase()} this`); return; }
+  if (lock != null) { note(lay ? `A locked object: unlock it before you ${name.toLowerCase()} it` : `Layer ${d.raw.entities[lock].layer} is locked. Unlock it in the Objects tab to ${name.toLowerCase()} this`); return; }
   const plain = [...d.sel].filter((e) => d.raw.entities[e].type !== 'INSERT'), blocks = d.sel.size - plain.length;   // a block's outlines can't be replaced one by one
   const found = plain.length ? Ed.outlineLoops(edIndex(d), plain, Ed.chainTol(drawBox(d.fl), d.factor)) : null;
-  const skipped = (found && found.open ? `; ${found.open} open outline${found.open === 1 ? '' : 's'} skipped` : '') + (blocks ? `; ${blocks} block${blocks === 1 ? '' : 's'} skipped: explode ${blocks === 1 ? 'it' : 'them'} first` : '');
-  if (!found || found.loops.length < 2) { note(`${name}: select at least 2 closed outlines (right-click → Select connected, or drag a box)` + skipped); return; }
+  const skipped = (found && found.open ? `. Skipped ${found.open} open outline${found.open === 1 ? '' : 's'}` : '') + (blocks ? `. Skipped ${blocks} block${blocks === 1 ? '' : 's'}. Explode ${blocks === 1 ? 'it' : 'them'} first` : '');
+  if (!found || found.loops.length < 2) { note(`${name}: select at least 2 closed outlines. Right-click → Select connected, or drag a box` + skipped); return; }
   const r = SH.shape(op, found.loops, d.sel.has(d.lastPick) ? found.loops.findIndex((l) => l.ents.has(d.lastPick)) : -1);
   if (r.error) { note(r.error + skipped); return; }
-  if (r.untouched.length === r.operands.length) { note(`${name}: no outline is overlapped by one in front, nothing changed` + skipped); return; }
-  if (!r.rings.length && !r.untouched.length && op !== 'frontminus' && op !== 'backminus') { note(`${name}: ${op === 'intersect' ? 'the outlines do not overlap' : 'nothing is left'}, nothing changed` + skipped); return; }
+  if (r.untouched.length === r.operands.length) { note(`${name}: no outline has an outline in front of it. Nothing changed` + skipped); return; }
+  if (!r.rings.length && !r.untouched.length && op !== 'frontminus' && op !== 'backminus') { note(`${name}: ${op === 'intersect' ? 'the outlines do not overlap' : 'nothing is left'}. Nothing changed` + skipped); return; }
   const keep = op === 'boundary' || state.shapingKeepOriginals;
-  if (keep && !r.rings.length) { note(`${name}: nothing is left, nothing changed` + skipped); return; }
+  if (keep && !r.rings.length) { note(`${name}: nothing is left. Nothing changed` + skipped); return; }
   const gone = SH.goneEntities(found.loops, found.openEnts, (keep ? [] : op === 'trim' ? [r.operands[r.target]] : r.operands.filter((_, i) => !r.untouched.includes(i))).flatMap((o) => o.loops));
   const kept = Ed.removeEntities(d.raw, gone);
   const made = r.rings.map((ring, i) => {
@@ -7818,7 +7818,7 @@ function renderGaps() {
     });
     inp.addEventListener('change', () => {                          // refused: say so, mark it, and show the gap as it still is
       if (!bad()) return;
-      note(`${gapName(axis, e.after)}: extra gap must be a number in mm, 0 or more`);
+      note(`${gapName(axis, e.after)}: extra gap must be 0 or more, in mm`);
       inp.value = e.mm > 0 ? String(e.mm) : ''; flagInvalid(inp, true);
     });
     clearInvalid(inp);
@@ -7942,7 +7942,7 @@ async function pastePicture(blob, source) {
   canvas.width = canvas.height = 0;
   if (!isPng(px)) { note('Paste: could not read this picture'); return; }
   await preloadPictures([{ k: 'i', px }]);
-  if (active !== curDoc() || source && editable() !== source) { note('Paste: the tab changed, paste again'); return; }
+  if (active !== curDoc() || source && editable() !== source) { note('Paste: the tab changed. Paste again'); return; }
   if (!tab.raw && !tab.lay) ensureScratch(tab);
   const d = tab.lay ? tab : editable(), r = ui.canvas.getBoundingClientRect();
   if (!d) { note('Paste: open a drawing or layout first'); return; }
@@ -7958,7 +7958,7 @@ async function pastePicture(blob, source) {
 }
 async function pasteClipboard(inPlace, snap = clipboard, source) {
   const d = source || cmpDoc() || editable() || curDoc();
-  if (!snap) { note('Nothing to paste: copy drawing objects first'); return; }
+  if (!snap) { note('Nothing to paste. Copy drawing objects first'); return; }
   if (!d) { note('Paste: open a drawing or layout first'); return; }       // the Start screen: Paste is always on now
   if (!d?.cmp && !d?.lay && !editable()) {
     if (!d.raw) ensureScratch(d, snap.raw?.header?.$INSUNITS);
@@ -7984,7 +7984,7 @@ async function pasteClipboard(inPlace, snap = clipboard, source) {
       if (snap.placed) ({ parts, placed } = structuredClone(snap));
       else {
         part = partFromSnapshot(snap, uid(), lib.items.map((r) => r.name));
-        if (!part) { note('Paste: the selection has no size (kept dimensions are not part of a part)'); return; }
+        if (!part) { note('Paste: the selection has no size. Kept dimensions are not part of a part'); return; }
         parts = { [part.id]: part };
         placed = [placement1(part.id, part.box[0] * part.factor, part.box[1] * part.factor)];
       }
@@ -8036,7 +8036,7 @@ async function finishLayoutPaste(g, inPlace = false) {
   if (part) {
     libCache.set(part.id, part);
     const ok = await libAdd(rec);
-    note(`Part ${part.name} saved to the Parts library and placed ${where}. Ctrl+Z removes the placement` + saveReportNote(report) + (ok ? '' : KEPT_ONLY_NOW));
+    note(`Saved part ${part.name} to the Parts library and placed it ${where}. Ctrl+Z removes the placement` + saveReportNote(report) + (ok ? '' : KEPT_ONLY_NOW));
   } else note(`Pasted ${placed.length} placed part${placed.length === 1 ? '' : 's'} ${where}. Ctrl+Z takes them away`);
 }
 function finishPaste(d, r, sel, inPlace = false) {
@@ -8440,7 +8440,7 @@ function moveSelectionTo(g, e) {
 function moveLocked(d, sel, command = 'move') {
   const i = [...sel].find((i) => lockedEnt(d, i));
   if (i == null) return false;
-  note(`Layer ${d.raw.entities[i].layer} is locked: unlock it in the Objects tab to ${command} this`);
+  note(`Layer ${d.raw.entities[i].layer} is locked. Unlock it in the Objects tab to ${command} this`);
   return true;
 }
 
@@ -8462,7 +8462,7 @@ function clickSelect(d, p, shift) {
   const ed = edIndex(d), e = Ed.hitEntity(ed, p[0], p[1], pickTol(d));
   if (e >= 0 && lockedEnt(d, e)) {
     if (state.mod?.kind === 'stretch') { moveLocked(d, [e]); state.mod.lockMessage = state.msg; }
-    else note(`Layer ${d.raw.entities[e].layer} is locked: unlock it in the Objects tab to pick this`);
+    else note(`Layer ${d.raw.entities[e].layer} is locked. Unlock it in the Objects tab to select this`);
     return;
   }
   if (e < 0) { if (!shift && d.sel.size) setSel(d, new Set()); return; }
@@ -8673,7 +8673,7 @@ const selHasPart = (d) => [...d.sel].some((e) => d.raw.entities[e].layer !== Ed.
 function keepSelection() {
   const d = editable();
   if (!d || !d.sel.size) return;
-  if (!selHasPart(d)) { note('Keep only: a kept dimension is not part of a part. Delete it, or select the outline'); return; }
+  if (!selHasPart(d)) { note('Keep only: a kept dimension is not part of a part. Delete the dimension, or select the outline'); return; }
   const kept = d.sel.size, gone = d.raw.entities.length - kept;
   if (!commit(d, Ed.keepOnly(d.raw, d.sel), `Keep only ${kept}`)) return;
   note(`Kept ${kept}, removed ${gone}. Ctrl+Z brings them back`);
@@ -8715,7 +8715,7 @@ function undo(d) {
   if (restore(d, st, drawnOf(d, st)) === false) { d.hist.redo(st); return; }       // the step goes back on the undo list
   if (m?.raw) {
     if (copied && m.raw === raw && [...m.sel].every((i) => raw[i] === st.entities[i])) { m.raw = d.raw.entities; copyUndone(m); }
-    else { setTool('select'); note('Undone. Copy ended: drawing or source objects changed; start Copy again'); return; }
+    else { setTool('select'); note('Undone. Copy ended because the drawing or source objects changed. Start Copy again'); return; }
   }
   note('Undone'); if (state.draw) { renderCommand(); paintOverlay(); }
 }
@@ -8734,7 +8734,7 @@ function scaleDrawing(d, s, label = 'Scale') {
     if (view.fitted) fit(); else paintOverlay();
     renderEdit();
     const b = Ed.bgOwnBox(d.bg);
-    note(`Background scaled ×${+s.toPrecision(6)}: now ${fmtSize(b[2] - b[0])} × ${fmtSize(b[3] - b[1])} mm`);
+    note(`Background scaled ×${+s.toPrecision(6)}. It is now ${fmtSize(b[2] - b[0])} × ${fmtSize(b[3] - b[1])} mm`);
     return;
   }
   const b = drawBox(d.fl), pb = partBox(d);
@@ -8742,7 +8742,7 @@ function scaleDrawing(d, s, label = 'Scale') {
   const r = Ed.scaleAbout(d.raw, s, pb[0] / d.factor, pb[1] / d.factor, spaceOf(d.fl));       // about the part's own bottom-left, not a dimension's
   if (!commit(d, followDimensions(d.raw, r, d.factor), `${label} ×${s.toFixed(3)}`)) return;
   const left = Object.entries(r.skipped).map(([t, n]) => t + ' ' + n).join(', '), nb = partBox(d);
-  note(`Scaled ×${+s.toPrecision(6)}: now ${fmtSize(nb[2] - nb[0])} × ${fmtSize(nb[3] - nb[1])} mm` + (left ? ` (not scaled: ${left})` : ''));
+  note(`Scaled ×${+s.toPrecision(6)}. The size is now ${fmtSize(nb[2] - nb[0])} × ${fmtSize(nb[3] - nb[1])} mm` + (left ? `. Not scaled: ${left}` : ''));
 }
 /** ×25.4 / ÷25.4 (TODO 51): the whole chosen target, whatever is selected, about 0,0, widths too, one undo step; the unit header stays. */
 function unitFix(fix) {
@@ -8761,7 +8761,7 @@ function unitFix(fix) {
   const r = Ed.scaleAbout(d.raw, fix.s, 0, 0, spaceOf(d.fl));
   if (!commit(d, followDimensions(d.raw, r, d.factor), `Unit fix ${fix.text}`)) return;
   const left = Object.entries(r.skipped).map(([t, n]) => t + ' ' + n).join(', ');
-  note(UF.unitFixLine(fix, was, UF.unitFixSize(partBox(d), 1)) + (left ? ` (not scaled: ${left})` : ''));
+  note(UF.unitFixLine(fix, was, UF.unitFixSize(partBox(d), 1)) + (left ? `. Not scaled: ${left}` : ''));
 }
 let sizeLocked = true;
 function sizePadlock(id) {
@@ -8794,7 +8794,7 @@ function selectionTyped(input, kind) {
     view.fitted = false;
     if (!commit(d, followDimensions(d.raw, next, d.factor), label)) return;
     setSel(d, selection);
-    note(label + ': selection changed. Ctrl+Z takes it back');
+    note(label + ': the selection changed. Ctrl+Z takes it back');
   } catch (error) { note(error.message); }
   finally { renderEdit(); }
 }
@@ -8827,7 +8827,7 @@ function sizeTyped(input, axis) {
   if (s == null) { note(`Type the size${unit === 'mm' ? ' in mm' : ''}: a number above 0`); renderEdit(); return; }
   if (Math.abs(s - 1) < 1e-9) { renderEdit(); return; }
   if (!d.sel.size && sizeLocked) { scaleDrawing(d, s); return; }
-  if (!d.sel.size && sizeTarget(d) === 'bg') { note('Background pictures need the padlock locked to keep their proportions'); renderEdit(); return; }
+  if (!d.sel.size && sizeTarget(d) === 'bg') { note('Lock the padlock to keep the proportions of a background picture'); renderEdit(); return; }
   const selection = d.sel.size ? new Set(d.sel) : null;
   if (d.raw.entities.some((e, i) => (!selection || selection.has(i)) && lockedEnt(d, i))) {
     note('Unlock the affected layers in Objects before resizing'); renderEdit(); return;
@@ -8849,7 +8849,7 @@ function startSetlen() {
   if (state.setlen) { cancelSetlen(); return; }
   setTool('select');
   state.setlen = { pts: [], hover: null, measured: null };
-  note('Set length: click the first point (it snaps to ends and centres)');
+  note('Set length: click the first point. It snaps to ends and centres');
   renderEdit(); paintOverlay();
 }
 /** Measure: two clicks (snapping to ends and centres); a third starts again. */
@@ -8875,7 +8875,7 @@ function keepMeasure() {
   const dim = Ed.makeDimension(a, b, d.factor, d.raw.blocks, state.dp, { ...dimNew(d), override });
   if (!dim) return;
   if (!commit(d, Ed.addDimension(d.raw, dim), 'Add dimension')) return;
-  note(`Dimension kept: ${measuredText(dim.block.entities)} mm${override.slice(2)}, on the layer ${Ed.DIM_LAYER}. Select it to delete it`);
+  note(`Dimension kept: ${measuredText(dim.block.entities)} mm${override.slice(2)}, on the layer ${Ed.DIM_LAYER}. Select the dimension to delete it`);
 }
 /// Dimension: first point, second point, then the callout follows the mouse sideways and a third click places it (AutoCAD's way). Linear is the
 // same with the pointer choosing a horizontal or a vertical line. Radius and diameter: pick a circle or an arc, then place it. Angle: pick two lines, then the arc.
@@ -8893,7 +8893,7 @@ function dimPrompt() {
   if (!t) return 'Dimension: open a drawing tab or a layout first';
   if (!D) return null;
   if (type === 'auto') return D.askText ? `Enter dimension text <${dimMeasured() || ''}>:` : AD.promptOf(D);
-  if (type === 'aligned') return ['Dimension: first point (it snaps to ends and centres)', 'Dimension: second point', 'Dimension: move the line up or down and click to place it'][D.pts.length];
+  if (type === 'aligned') return ['Dimension: first point. It snaps to ends and centres', 'Dimension: second point', 'Dimension: move the line up or down and click to place it'][D.pts.length];
   if (type === 'linear') return ['Specify first extension line origin:', 'Specify second extension line origin:', 'Specify dimension line location [Horizontal/Vertical]:'][D.pts.length];
   if (type === 'angle') return ['Select first line:', 'Select second line:', 'Specify dimension arc location:'][D.lines.length];
   return D.obj ? 'Specify dimension line location:' : 'Select arc or circle:';
@@ -8957,7 +8957,7 @@ function dimMeasured() {
 }
 /** Puts the dimension m ({ kind, params }) in the drawing (one undo step) and starts the next. */
 function dimPlace(d, m) {
-  if (!m) { note(state.dimType === 'angle' ? 'Dimension: no angle there, try another place' : 'Dimension: nothing to measure there, try another place'); return; }
+  if (!m) { note(state.dimType === 'angle' ? 'Dimension: no angle there. Try another place' : 'Dimension: nothing to measure there, try another place'); return; }
   const names = d.lay ? LD.dimensionNames(d.lay) : null, taken = names ? names.taken : d.raw.blocks;
   const D = state.dim, dim = Ed.buildDim(m.kind, { ...m.params, ...dimNew(d), override: D.text }, d.factor, Ed.freeName(taken, m.kind, m.params.axis), state.dp);
   if (!dim) { note('Dimension: nothing to measure there, try another place'); return; }
@@ -9034,7 +9034,7 @@ function dimensionPoint(d, p, shift = false, typed = false) {
     if (type === 'angle') {
       const l = Ed.lineOf(ent);
       if (!l) { note('Select a line: click on one'); return; }
-      if (D.lines.length && Ed.angleBetween(D.lines[0], l, [0, 0]) == null) { note('Those lines are parallel, there is no angle. Select another line'); return; }
+      if (D.lines.length && Ed.angleBetween(D.lines[0], l, [0, 0]) == null) { note('Those lines are parallel. There is no angle. Select another line'); return; }
       D.lines.push(l);
     } else {
       D.obj = Ed.circleOf(ent);
@@ -9151,8 +9151,8 @@ function dimDragDone(g, f) {
 /** The message after the dimension drag g (r: dimDragDone) made `built`. */
 function dimDragNote(g, r, built, f) {
   if (g.circ) return g.edit === 'c' ? 'Radius dimension moved. Ctrl+Z undoes it' : g.edit ? 'Dimension turned round its centre. Ctrl+Z undoes it' : 'Dimension text moved. Ctrl+Z undoes it';
-  if (r.pt >= 0.001) return `Dimension point moved: it measures ${built.label} now. Ctrl+Z undoes it`;
-  return r.sh >= 0.001 ? `Dimension text moved ${fmtSize(Math.abs(g.shift) * f)} mm from the middle of its line. Ctrl+Z undoes it` : `Dimension moved: its line is ${fmtSize(Math.abs(g.offset) * f)} mm from the points. Ctrl+Z undoes it`;
+  if (r.pt >= 0.001) return `Dimension point moved. It now measures ${built.label}. Ctrl+Z undoes it`;
+  return r.sh >= 0.001 ? `Dimension text moved ${fmtSize(Math.abs(g.shift) * f)} mm from the middle of its line. Ctrl+Z undoes it` : `Dimension moved. Its line is ${fmtSize(Math.abs(g.offset) * f)} mm from the points. Ctrl+Z undoes it`;
 }
 function dimDragEnd(d, g) {
   state.dimDrag = null;
@@ -9319,7 +9319,7 @@ const balOf = (d) => d.balloons || BAL.EMPTY;
 const sheetOf = (d) => (d.pdf ? d.pdf.page : 1);
 const balItem = (d, id) => balOf(d).items.find((it) => it.id === id) || null;
 const balSelItem = (d) => (d && state.balSel != null ? balItem(d, state.balSel) : null);
-const balPrompt = () => (!balDoc() ? 'Balloon: open a drawing tab or a layout first (a PDF or a picture too)' : state.bal && state.bal.tip ? 'Click where the balloon sits:' : 'Click the feature to balloon:');
+const balPrompt = () => (!balDoc() ? 'Balloon: open a drawing tab or a layout first. A PDF or a picture works too' : state.bal && state.bal.tip ? 'Click where the balloon sits:' : 'Click the feature to balloon:');
 /** The drawing's TEXT and MTEXT as text.js models (drawing units); null for a picture or a drawing with no text. Remembered until the entities change. */
 function balTexts(d) {
   if (!d.raw) return [];                                                   // a layout has no PDF text to pick from
@@ -9396,7 +9396,7 @@ function balDelete() {
   const d = balDoc(), it = balSelItem(d);
   if (!d || !it) return false;
   balApply(d, BAL.remove(balOf(d), it.id), `Delete balloon ${it.n}`, null);
-  note(`Balloon ${it.n} deleted; the others keep their numbers. Ctrl+Z takes it back`);
+  note(`Balloon ${it.n} deleted. The others keep their numbers. Ctrl+Z takes it back`);
   return true;
 }
 
@@ -9435,7 +9435,7 @@ function balFieldTyped(key) {
     if (n == null) { note('Balloon number: a whole number from 1'); renderBalloons(); return; }
     if (n === it.n) return;
     balApply(d, BAL.update(balOf(d), it.id, { n }), `Balloon ${it.n}: number ${n}`);
-    note(balOf(d).items.some((x) => x.id !== it.id && x.n === n) ? `Number ${n} is on two balloons now: Renumber puts them in order` : `Balloon is now number ${n}. Ctrl+Z takes it back`);
+    note(balOf(d).items.some((x) => x.id !== it.id && x.n === n) ? `Number ${n} is on two balloons now. Renumber puts them in order` : `Balloon is now number ${n}. Ctrl+Z takes it back`);
     return;
   }
   if (raw === it[key]) return;
@@ -9447,11 +9447,11 @@ function balPick() {
   const d = balDoc(), it = balSelItem(d);
   if (!it) return;
   const texts = balTexts(d);
-  if (!texts.length) { note('Pick from text: this page has no text (it is a picture), so type the dimension'); return; }
+  if (!texts.length) { note('Pick from text: this page is a picture and has no text. Type the dimension'); return; }
   const f = d.factor, hit = BAL.nearestText(texts, [it.tip[0] / f, it.tip[1] / f], 3 / f);
   if (!hit) { note('Pick from text: no text under the arrow. Move the arrow tip onto the dimension'); return; }
   balApply(d, BAL.update(balOf(d), it.id, { dim: hit.str }), `Balloon ${it.n}: dimension from text`);
-  note(`Balloon ${it.n}: dimension "${hit.str}" taken from the text under the arrow. Ctrl+Z takes it back`);
+  note(`Balloon ${it.n}: took dimension "${hit.str}" from the text under the arrow. Ctrl+Z takes it back`);
 }
 /** The count carries on from n (typed in the Numbering field or at the command line). */
 function balNextTyped(text) {
@@ -9465,7 +9465,7 @@ function balRenumber() {
   const d = balDoc(), set = d && balOf(d);
   if (!set || !set.items.length) return;
   balApply(d, BAL.renumber(set), 'Renumber balloons');
-  note(`Renumbered 1 to ${set.items.length} (sheet by sheet, in the order placed); the next is ${set.items.length + 1}. Ctrl+Z takes it back`);
+  note(`Renumbered 1 to ${set.items.length}, sheet by sheet, in the order placed. The next is ${set.items.length + 1}. Ctrl+Z takes it back`);
 }
 
 // -- the table: a row zooms to its balloon (on its sheet); a selected balloon lights its row --
@@ -9492,7 +9492,7 @@ async function balExport(excel) {
       if (!path) return;
       await t.fs.writeTextFile(path, text);
       note(`Saved ${rows.length} balloons to ${path}`);
-    } else { download(name, text); note(`Saved ${name} (${rows.length} balloons) to the Downloads folder`); }
+    } else { download(name, text); note(`Saved ${name} to the Downloads folder: ${rows.length} balloons`); }
   } catch (err) { note('Export failed: ' + (err && err.message ? err.message : err)); }
 }
 
@@ -9524,7 +9524,7 @@ async function balSheet(d, n) {
     if (d.unitsDirty) d.dirty = true;
     dropPageCaches(d);
     P.page = n;
-  } catch (err) { note(`Sheet ${n}: could not read this page (${err && err.message ? err.message : err})`); return false; }
+  } catch (err) { note(`Sheet ${n}: could not read this page. ${err && err.message ? err.message : err}`); return false; }
   finally { P.busy = false; }
   state.balSel = null; state.drawDoc = state.modDoc = null; view.fitted = true;
   showDoc();
@@ -9536,7 +9536,7 @@ async function balSheet(d, n) {
 async function deleteSheet(d) {
   const P = d?.pdf, n = P?.page, next = P && PS.withoutSheet(P, n);
   if (!next || P.busy) return;
-  if (!(await confirmAsk(`Delete sheet ${n} from this tab? The PDF on disk is not changed. This cannot be undone.`, 'Delete sheet', 'warning', 'Cancel'))) return;
+  if (!(await confirmAsk(`Delete sheet ${n} from this tab? This does not change the PDF on disk. You cannot undo this.`, 'Delete sheet', 'warning', 'Cancel'))) return;
   if (!(await balSheet(d, next.page))) return;
   dropCopy(P.states.get(n));
   P.sheets = next.sheets; P.states.delete(n);
@@ -9546,7 +9546,7 @@ async function deleteSheet(d) {
   }
   state.balSel = null;
   showDoc();
-  note(`Deleted sheet ${n} from this tab. The PDF on disk is not changed`);
+  note(`Deleted sheet ${n} from this tab. The PDF on disk stays the same`);
 }
 
 // the drawing-unit and balloon sidecar files (sidecars.js); every caller runs after this line (init() is last)
@@ -9584,7 +9584,7 @@ function buildBalloonPanel() {
   ui.balNext.addEventListener('keydown', (e) => { if (e.key === 'Enter') ui.balNext.blur(); });
   ui.balNumBox = h('section', { class: 'balbox', hidden: true, 'data-testid': 'bal-numbering' },
     h('h2', { class: 'sec' }, 'Numbering'),
-    h('div', { class: 'row' }, h('label', { class: 'field balnext' }, 'Next number', ui.balNext), h('span', { class: 'lbl', style: 'flex:1' }, 'goes up by itself; type a number to restart the count')),
+    h('div', { class: 'row' }, h('label', { class: 'field balnext' }, 'Next number', ui.balNext), h('span', { class: 'lbl', style: 'flex:1' }, 'goes up by itself. Type a number to restart the count')),
     h('div', { class: 'balLater', 'data-testid': 'bal-later' }, h('span', { class: 'row' }, h('span', { class: 'lt' }, 'Later'), h('strong', null, 'Automatic placement')), h('span', { class: 'lbl' }, 'Vector PDFs: find the dimension texts. Image-only pages: OCR. Not built yet.')));
   return [ui.balSelBox, ui.balNumBox];
 }
@@ -9632,7 +9632,7 @@ function buildBalloonDock() {
       h('button', { class: 'btn sm', type: 'button', 'data-testid': 'bal-csv', onclick: () => balExport(false) }, 'Export CSV'),
       h('button', { class: 'btn sm', type: 'button', 'data-testid': 'bal-excel', title: 'A CSV that Excel opens (not an .xlsx)', onclick: () => balExport(true) }, 'Export Excel'), ui.balCollapse),
     h('div', { class: 'balscroll' }, h('table', { class: 'bt' }, h('thead', null, h('tr', null, ['No.', 'Dimension', 'Tol +', 'Tol −', 'Sheet', 'Note'].map((x) => h('th', null, x)))), ui.balRows)));
-  ui.balPic = h('div', { class: 'pop balpic', hidden: true, 'data-testid': 'bal-picture-only' }, h('span', { class: 'chip' }, 'Picture only'), h('span', { class: 'lbl' }, 'no text in this page: pick by eye.'));
+  ui.balPic = h('div', { class: 'pop balpic', hidden: true, 'data-testid': 'bal-picture-only' }, h('span', { class: 'chip' }, 'Picture only'), h('span', { class: 'lbl' }, 'This page has no text. Select by eye.'));
   ui.balSheets = h('div', { class: 'pop balsheets', hidden: true, 'data-testid': 'bal-sheets' });
   return ui.balDock;
 }
@@ -9717,7 +9717,7 @@ function ldrPoint(d, p, shift = false, typed = false) {
   const L = state.ldr;
   if (!L || !dimTarget()) return;
   const q = typed ? p : pickPoint(d, p, L.pts, shift), last = L.pts[L.pts.length - 1];
-  if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 1e-9) { note('Leader: that is the same point again, pick another'); return; }
+  if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 1e-9) { note('Leader: that is the same point again. Click another point'); return; }
   L.pts.push([q[0], q[1]]); L.hover = null;
   state.pointLast = q.slice(0, 2);
   if (L.pts.length === 3) { ldrNoteOpen(d); return; }
@@ -9727,7 +9727,7 @@ function ldrPoint(d, p, shift = false, typed = false) {
 function ldrNoteOpen(d) {
   const L = state.ldr, look = dimNew(d), model = { pts: L.pts.map((q) => [q[0], q[1]]), lines: [''], textH: look.textH, arrow: look.arrow };
   L.hover = null;
-  if (!LR.geometry(model)) { L.pts = []; note('Leader: the points are on one another, start again'); return; }
+  if (!LR.geometry(model)) { L.pts = []; note('Leader: the points are on one another. Start again'); return; }
   textOpen(d, null, null, { model, e: null });
 }
 /** The typed note becomes the leader: one undo step, selected. */
@@ -9808,7 +9808,7 @@ function lengthPoint(d, p, shift = false, typed = false) {
   if (L.pts.length >= 2) { note('Set length: type the new length'); return; }
   const r = lengthPick(d, L, p, shift, typed);
   if (r === 'first') note('Set length: now the second point');
-  else if (r === 'same') note('Set length: those are the same point, pick two');
+  else if (r === 'same') note('Set length: those are the same point. Click two different points');
   else note(`Set length: ${fmtSize(L.measured)} mm measured. Type the real length`);
   renderEdit(); paintOverlay();
   if (L.measured) { ui.realLen.focus(); ui.realLen.select(); }
@@ -9977,7 +9977,7 @@ function layObjectsAdd(d, label, ents, blocks = {}, dimNames) {
 }
 function layDrawCommit(d, kind, shapes, attrs) {
   const made = layObjectsAdd(d, DR.LABELS[kind], shapes.map((sh) => DR.toEntity(sh, attrs, 1)));
-  note(`${DR.LABELS[kind]} made on layer ${attrs.layer}` + (shapes.length > 1 ? ` (${shapes.length} lines)` : '') + '. Ctrl+Z takes it back');
+  note(`${DR.LABELS[kind]} made on layer ${attrs.layer}` + (shapes.length > 1 ? `. ${shapes.length} lines` : '') + '. Ctrl+Z takes it back');
   if (!made) return made;
   const was = { ...made };                                          // the spot as made: a move edits the placement in place, so keep a copy of its numbers
   const same = (p) => ['partId', 'x', 'y', 'rot', 'mirrorX', 'mirrorY'].every((k) => p[k] === was[k]) && (p.sc || 1) === (was.sc || 1);
@@ -9992,7 +9992,7 @@ function drawCommit(d, kind, shapes) {
   if (!commit(d, { entities: [...d.raw.entities, ...ents], blocks: d.raw.blocks, layers: layersWith(d.raw, layer) }, DR.LABELS[kind])) { const msg = state.msg; setTool('select'); note(msg); return; }       // too nested: commit showed why; the command ends
   const ent = ents[ents.length - 1];
   lastDrawn.set(d, { shape, live: () => d.raw.entities.includes(ent) });
-  note(`${DR.LABELS[kind]} made on layer ${layer}` + (shapes.length > 1 ? ` (${shapes.length} lines)` : '') + '. Ctrl+Z takes it back');
+  note(`${DR.LABELS[kind]} made on layer ${layer}` + (shapes.length > 1 ? `. ${shapes.length} lines` : '') + '. Ctrl+Z takes it back');
 }
 /** The command line while a drawing tool is on: typed points, lengths and words. Returns true when it took the text. */
 function drawTyped(raw) {
@@ -10093,7 +10093,7 @@ function drawOvl(paint = false) {
   if (ui.gripHint) {
     const gh = d && (d.lay ? gd : d), grips = gh && gripOn(gh) ? gripList(gh) : [];
     ui.gripHint.hidden = !grips.length;
-    ui.gripHint.textContent = state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box picks several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends' : grips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels' : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels';
+    ui.gripHint.textContent = state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends' : grips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels' : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels';
   }
   const t = ui.tip;
   for (const key of ['length', 'angle']) {
@@ -10519,8 +10519,8 @@ function modStart(id) {
     state.msg = `Current settings: Erase source=${m.eraseSource ? 'Yes' : 'No'}  Layer=${m.layer}`;
     ui.cmdUI.message(state.msg);
   }
-  else if (id === 'trim') state.msg = m.quick ? 'Trim: click the part to cut away (every object is a cutting edge)' : 'Trim: pick the cutting edges, then Enter (Enter alone = all)';
-  else if (id === 'extend') state.msg = m.quick ? 'Extend: click near the end to extend (every object is a boundary)' : 'Extend: pick the boundary edges, then Enter (Enter alone = all)';
+  else if (id === 'trim') state.msg = m.quick ? 'Trim: click the piece to cut away. Every object is a cutting edge' : 'Trim: select the cutting edges, then press Enter. Enter alone = all';
+  else if (id === 'extend') state.msg = m.quick ? 'Extend: click near the end to extend. Every object is a boundary edge' : 'Extend: select the boundary edges, then press Enter. Enter alone = all';
   else if (d.sel.size) { m.objs = [...d.sel].map((i) => d.raw.entities[i]); m.stage = 'p1'; state.msg = `${d.sel.size} selected: click the first point of the mirror line`; }
   else state.msg = 'Mirror: select the objects, then press Enter';
 }
@@ -10529,7 +10529,7 @@ function refPrompt(m) {
   const R = m.ref, turn = m.kind === 'rotate', lead = turn ? 'Angle' : 'Scale factor';
   if (!R) return null;
   if (R.step === 'newpts' || R.pts.length) return `${lead}: Specify ${R.pts.length ? 'second' : 'first'} point:`;
-  if (R.step === 'ref') return turn ? 'Angle: Specify the reference angle <0>: (degrees, or click two points)' : 'Scale factor: Specify reference length <1.0000>: (mm, or click two points)';
+  if (R.step === 'ref') return turn ? 'Angle: Specify the reference angle in degrees, or click two points <0>:' : 'Scale factor: Specify reference length in mm, or click two points <1.0000>:';
   return `${lead}: Specify the new ${turn ? 'angle' : 'length'} or [Points / Esc] ${turn ? '<0>' : '<1.0000>'}: (${turn ? 'degrees' : 'mm'} or click${turn ? '; Shift = 15°' : ''})`;
 }
 function modPrompt(d) {
@@ -10545,8 +10545,8 @@ function modPrompt(d) {
   if (m.kind === 'close') return { status: `Command: CLOSE   ${m.objs.length} selected`, input, prompt: `Select objects to close, then Enter, or [Extend / Straight] <${closeEnds === 'straight' ? 'Straight' : 'Extend'}>:` };
   if (m.kind === 'reverse') return { status: `Command: REVERSE   ${m.objs.length} selected`, prompt: 'Select objects:' };
   if (m.kind === 'align') return { status: `Command: ALIGN   ${m.sel?.size ?? d.sel.size} selected`, input, prompt: ALIGN_PROMPT[m.stage] };
-  if (m.kind === 'scale') return { status: `Command: SCALE   ${m.sel?.size ?? d.sel.size} selected`, input, prompt: m.stage === 'pick' ? 'Select objects (click or drag a box), then Enter:' : m.stage === 'p1' ? 'Base point:' : refPrompt(m) || `Scale factor: ${m.copy ? 'Copy on. ' : ''}[Copy / Reference / Esc] (positive number or click):` };
-  if (m.kind === 'rotate') return { status: m.bg ? 'Command: ROTATE BACKGROUND' : `Command: ROTATE   ${m.sel?.size ?? d.sel.size} selected`, input, prompt: m.stage === 'pick' ? 'Select objects (click or drag a box), then Enter:' : m.stage === 'p1' ? 'Pivot:' : refPrompt(m) || `Angle: ${m.copy ? 'Copy on. ' : ''}[${m.bg ? '' : 'Copy / '}Reference / Esc] (degrees or click; Shift = 15°):` };
+  if (m.kind === 'scale') return { status: `Command: SCALE   ${m.sel?.size ?? d.sel.size} selected`, input, prompt: m.stage === 'pick' ? 'Select objects (click or drag a box), then Enter:' : m.stage === 'p1' ? 'Base point:' : refPrompt(m) || `Scale factor: ${m.copy ? 'Copy on. ' : ''}[Copy / Reference / Esc], a positive number or click:` };
+  if (m.kind === 'rotate') return { status: m.bg ? 'Command: ROTATE BACKGROUND' : `Command: ROTATE   ${m.sel?.size ?? d.sel.size} selected`, input, prompt: m.stage === 'pick' ? 'Select objects (click or drag a box), then Enter:' : m.stage === 'p1' ? 'Pivot:' : refPrompt(m) || `Angle: ${m.copy ? 'Copy on. ' : ''}[${m.bg ? '' : 'Copy / '}Reference / Esc], degrees or click. Shift = 15°:` };
   if (['move', 'copy', 'stretch'].includes(m.kind)) return { status: `Command: ${m.kind.toUpperCase()}   ${m.sel?.size ?? d.sel.size} selected`, input, prompt: movePrompt(m.kind, m.stage, copyMode, stretchDisplacement, copyPrompt(m)) };
   if (m.kind === 'array') return arrayPrompt(d, m);
   if (m.kind === 'fillet') return { status: 'Command: FILLET', input, prompt: m.askR ? `Fillet radius <${drawingLength(state.filR)}>:`
@@ -10561,19 +10561,19 @@ function modPrompt(d) {
     const status = `Command: ${m.kind.toUpperCase()}   Mode: Quick`;
     if (m.fence) return { status, prompt: 'Specify next fence point or [Undo]:' };
     if (m.cross) return { status, prompt: m.cross.p1 ? `Specify opposite corner (the pieces inside are ${ext ? 'extended' : 'trimmed'}):` : 'Specify first crossing corner:' };
-    if (m.erase) return { status, prompt: `Select objects to erase (${m.erase.length} picked, click again takes one out), then Enter:` };
-    if (m.stage === 'edges') return { status: `Command: ${m.kind.toUpperCase()}   ${ext ? 'Boundary' : 'Cutting'} edges: ${n}`, prompt: `Select ${ext ? 'boundary' : 'cutting'} edges (click adds or takes out), Enter = all:` };
+    if (m.erase) return { status, prompt: `Select objects to erase, then press Enter. ${m.erase.length} selected. Click again to remove one:` };
+    if (m.stage === 'edges') return { status: `Command: ${m.kind.toUpperCase()}   ${ext ? 'Boundary' : 'Cutting'} edges: ${n}`, prompt: `Select ${ext ? 'boundary' : 'cutting'} edges. Click adds or removes one. Enter = all:` };
     return { status, prompt: ext ? `Select object to extend or shift-select to trim or [Boundary edges/Crossing/mOde${undoOpt()}]:` : `Select object to trim or shift-select to extend or [cuTting edges/Crossing/mOde/eRase${undoOpt()}]:` };
   }
-  if (ext) return { status: `Command: EXTEND   Boundary edges: ${n}`, prompt: m.stage === 'edges' ? 'Select boundary edges (click adds or takes out), Enter = all [mOde]:' : 'Click near the end of a line, arc, spline or open polyline to extend [mOde]. Enter or Esc ends:' };
-  if (m.kind === 'trim') return { status: `Command: TRIM   Cutting edges: ${n}`, prompt: m.stage === 'edges' ? 'Select cutting edges (click adds or takes out), Enter = all [mOde]:' : 'Click the part to cut away [mOde]. Enter or Esc ends:' };
+  if (ext) return { status: `Command: EXTEND   Boundary edges: ${n}`, prompt: m.stage === 'edges' ? 'Select boundary edges. Click adds or removes one. Enter = all [mOde]:' : 'Click near the end of a line, arc, spline or open polyline to extend [mOde]. Enter or Esc ends:' };
+  if (m.kind === 'trim') return { status: `Command: TRIM   Cutting edges: ${n}`, prompt: m.stage === 'edges' ? 'Select cutting edges. Click adds or removes one. Enter = all [mOde]:' : 'Click the piece to cut away [mOde]. Enter or Esc ends:' };
   const objs = m.objs.length;
   return { status: `Command: MIRROR   ${m.stage === 'pick' ? `${n} selected` : `${objs} object${objs === 1 ? '' : 's'}`}`, input,
     prompt: m.stage === 'pick' ? 'Select objects (click or drag a box), then Enter:' : m.stage === 'p1' ? 'Specify first point of mirror line:' : m.stage === 'p2' ? 'Specify second point of mirror line:' : 'Erase source objects? [Yes / No] <No>:' };
 }
 
 function modEsc(d) {
-  if (state.mod.path) { state.mod.path = null; note(`${state.mod.kind === 'extend' ? 'Extend' : 'Trim'}: path cancelled, nothing changed`); paintOverlay(); return; }
+  if (state.mod.path) { state.mod.path = null; note(`${state.mod.kind === 'extend' ? 'Extend' : 'Trim'}: path cancelled. Nothing changed`); paintOverlay(); return; }
   d = mdoc(d);
   if (d.lay && !(state.mod.kind === 'array' && state.mod.ask)) { const was = state.mod; setTool('select'); note(modLabel(was.kind) + (was.kind === 'array' && was.stage !== 'pick' ? ' cancelled: nothing added' : ' ended')); return; }
   const m = state.mod;
@@ -10584,7 +10584,7 @@ function modEsc(d) {
   if (m.kind === 'fillet' && (m.askR || m.askTrim || m.stage !== 'obj')) { m.askR = m.askTrim = false; m.stage = 'obj'; m.ent = null; note(modPrompt(d).prompt); paintOverlay(); return; }
   if (m.kind === 'mirror' && m.stage === 'pick' && d.sel.size) { setSel(d, new Set()); renderCommand(); return; }
   if (m.kind === 'array' && m.ask) { m.ask = null; note('Array: option cancelled'); renderCommand(); paintOverlay(); return; }
-  if (m.kind === 'array' && m.stage !== 'pick') { setTool('select'); note('Array cancelled: nothing added'); return; }
+  if (m.kind === 'array' && m.stage !== 'pick') { setTool('select'); note('Array cancelled. Nothing added'); return; }
   const was = m.kind;
   setTool('select'); note(was[0].toUpperCase() + was.slice(1) + ' ended');
 }
@@ -10649,12 +10649,12 @@ function modEnter(d) {
     return;
   }
   if (m.kind === 'trim') {
-    if (m.stage === 'edges') { m.all = !m.edges.length; m.stage = 'cut'; note(m.all ? 'Every line, arc, circle and polyline is a cutting edge. Click the part to cut away' : `${m.edges.length} cutting edge${m.edges.length === 1 ? '' : 's'}. Click the part to cut away`); paintOverlay(); }
+    if (m.stage === 'edges') { m.all = !m.edges.length; m.stage = 'cut'; note(m.all ? 'Every line, arc, circle and polyline is a cutting edge. Click the piece to cut away' : `${m.edges.length} cutting edge${m.edges.length === 1 ? '' : 's'}. Click the piece to cut away`); paintOverlay(); }
     else modEsc(d);
     return;
   }
   if (m.stage === 'pick') {
-    if (!d.sel.size) { note('Mirror: pick at least one object first'); return; }
+    if (!d.sel.size) { note('Mirror: select at least one object first'); return; }
     m.objs = [...d.sel].map((i) => d.raw.entities[i]); m.stage = 'p1'; note(`${m.objs.length} to mirror. Click the first point of the mirror line`); paintOverlay();
   } else if (m.stage === 'erase') modAnswer(d, false);
   else note('Mirror: click the ' + (m.stage === 'p1' ? 'first' : 'second') + ' point of the mirror line');
@@ -10689,7 +10689,7 @@ function modTyped(d, raw) {
     if (m.kind === 'divide' || length !== null) pointsRun(d, m.kind === 'divide' ? Number(c) : length);
     else {
       const q = DR.typedPoint(DR.parseInput(raw, drawingUnit()), m.p1?.map((v) => v * d.factor));
-      if (q) pointsLength(d, q.map((v) => v / d.factor)); else note('Requires numeric value or two points.');
+      if (q) pointsLength(d, q.map((v) => v / d.factor)); else note('Type a number, or click two points.');
     }
     return true;
   }
@@ -10752,14 +10752,14 @@ function modTyped(d, raw) {
       if (c === 'p' || c === 'polyline') { m.stage = 'poly'; note(modPrompt(d).prompt); paintOverlay(); return true; }
       if (c === 't' || c === 'trim') { m.askTrim = true; note(modPrompt(d).prompt); return true; }
     }
-    if (!m.askR && (c === 'r' || c === 'radius')) { m.askR = true; note(`Fillet radius <${drawingLength(state.filR)}>${lengthSuffix()}: type it`); return true; }
+    if (!m.askR && (c === 'r' || c === 'radius')) { m.askR = true; note(`Type the fillet radius <${drawingLength(state.filR)}>${lengthSuffix()}`); return true; }
     const v = DU.parse(c, drawingUnit());
     if (m.askR && v !== null && v >= 0) {
       state.filR = v; m.askR = false; try { localStorage.setItem(FILLET_SAVED, String(v)); } catch { /* ignore */ }
-      note(`Fillet radius ${drawingLength(v)}${lengthSuffix()}. Pick the ${m.stage === 'obj' ? 'first' : 'second'} line, arc, circle or polyline segment`); paintOverlay(); return true;
+      note(`Fillet radius ${drawingLength(v)}${lengthSuffix()}. Select the ${m.stage === 'obj' ? 'first' : 'second'} line, arc, circle or polyline segment`); paintOverlay(); return true;
     }
     if (!m.askR && DR.parseInput(raw, drawingUnit()).kind === 'word') return false;
-    note(`I do not understand "${raw.trim()}". ${m.askR ? 'Type a radius of 0 or more' : 'Type R to change the radius'}`); return true;
+    note(`Unknown input "${raw.trim()}". ${m.askR ? 'Type a radius of 0 or more' : 'Type R to change the radius'}`); return true;
   }
   if (m.ref && m.ref.step === 'new' && (c === 'p' || c === 'points')) { m.ref.step = 'newpts'; m.ref.pts = []; if (m.move) m.move.slots = null; note(modPrompt(d).prompt); paintOverlay(); return true; }
   if (m.ref && refTyped(...refCtx(d), raw)) return true;
@@ -10780,11 +10780,11 @@ function modTyped(d, raw) {
       if (factor != null) { transformDo(d, factor); return true; }
     }
     if (DR.parseInput(raw, drawingUnit()).kind === 'word') return false;
-    note(`I do not understand "${raw.trim()}". Type ${m.stage === 'p1' ? 'x,y' : 'a number above 0'}`); return true;
+    note(`Unknown input "${raw.trim()}". Type ${m.stage === 'p1' ? 'x,y' : 'a number above 0'}`); return true;
   }
   if (m.kind === 'rotate' && m.stage !== 'pick') {
     if (m.stage === 'p2' && !m.ref && (c === 'r' || c === 'reference')) { refStart(d); return true; }
-    if (m.stage === 'p2' && (c === 'c' || c === 'copy')) { if (m.bg) { note('Copy is not offered for the background picture'); return true; } m.copy = !m.copy; note(m.copy ? 'Rotate a copy: on' : 'Rotate a copy: off'); return true; }
+    if (m.stage === 'p2' && (c === 'c' || c === 'copy')) { if (m.bg) { note('Copy is not available for the background picture'); return true; } m.copy = !m.copy; note(m.copy ? 'Rotate a copy: on' : 'Rotate a copy: off'); return true; }
     if (m.stage === 'p1') {
       const q = DR.typedPoint(DR.parseInput(raw, drawingUnit()), null);
       if (q) { transformBase(d, q.map((v) => v / d.factor)); return true; }
@@ -10799,32 +10799,32 @@ function modTyped(d, raw) {
       if (a != null) { transformDo(d, a); return true; }
     }
     if (DR.parseInput(raw, drawingUnit()).kind === 'word') return false;
-    note(`I do not understand "${raw.trim()}". Type ${m.stage === 'p1' ? 'x,y' : 'degrees'}`); return true;
+    note(`Unknown input "${raw.trim()}". Type ${m.stage === 'p1' ? 'x,y' : 'degrees'}`); return true;
   }
   if (['move', 'copy', 'stretch'].includes(m.kind) && m.stage !== 'pick') {
     const mm = (p) => p && p.slice(0, 2).map((v) => v * d.factor);
     const q = movePoint(raw, mm(m.p1), mm(m.cur), mm(state.pointLast), drawingUnit());
     if (q) moveTo(d, q.map((v) => v / d.factor));
-    else note(`I do not understand "${raw.trim()}". Type ${m.stage === 'p1' ? 'x,y' : 'dx,dy or a positive distance toward the cursor'}`);
+    else note(`Unknown input "${raw.trim()}". Type ${m.stage === 'p1' ? 'x,y' : 'dx,dy or a positive distance toward the cursor'}`);
     return true;
   }
   if (m.kind === 'mirror' && m.stage === 'erase') {
-    if (c === 'y' || c === 'yes') modAnswer(d, true); else if (c === 'n' || c === 'no') modAnswer(d, false); else note('Erase source objects? Type Yes or No (Enter = No)');
+    if (c === 'y' || c === 'yes') modAnswer(d, true); else if (c === 'n' || c === 'no') modAnswer(d, false); else note('Erase source objects? Type Yes or No. Enter = No');
     return true;
   }
   if (m.kind === 'trim' || m.kind === 'extend') {
     const ext = m.kind === 'extend';
     if (m.askMode) {
-      if ('quick'.startsWith(c)) trimMode(true); else if ('standard'.startsWith(c)) trimMode(false); else note('Type Quick or Standard (Enter keeps the one in <>)');
+      if ('quick'.startsWith(c)) trimMode(true); else if ('standard'.startsWith(c)) trimMode(false); else note('Type Quick or Standard. Enter keeps the one in <>');
       return true;
     }
-    if (m.fence && (c === 'u' || c === 'undo')) { m.fence.pop(); if (!m.fence.length) m.fence = null; note(m.fence ? 'Last fence point taken out' : 'Fence cancelled'); renderCommand(); paintOverlay(); return true; }
-    if (m.fence || m.cross || m.erase) { note(`Finish it first: Enter ${m.cross ? 'cancels' : ext ? 'extends' : 'trims'}, Esc cancels`); return true; }
+    if (m.fence && (c === 'u' || c === 'undo')) { m.fence.pop(); if (!m.fence.length) m.fence = null; note(m.fence ? 'Removed the last fence point' : 'Fence cancelled'); renderCommand(); paintOverlay(); return true; }
+    if (m.fence || m.cross || m.erase) { note(`Finish it first. Enter ${m.cross ? 'cancels' : ext ? 'extends' : 'trims'}. Esc cancels`); return true; }
     if (c === 'o' || (c.length > 1 && 'mode'.startsWith(c))) { m.askMode = true; note(modPrompt(d).prompt); renderCommand(); return true; }
     if (m.quick && m.stage === 'cut') {
       if (c === 'u' || c === 'undo') { trimUndo(d); return true; }
       if (ext ? (c === 'b' || c === 'boundary' || c === 'boundary edges') : (c === 't' || c === 'cutting' || c === 'cutting edges')) {
-        m.edges = []; m.all = false; m.stage = 'edges'; note(ext ? 'Boundary edges: click the ones to reach (Enter alone = every object)' : 'Cutting edges: click the ones that cut (Enter alone = every object)'); renderCommand(); paintOverlay(); return true;
+        m.edges = []; m.all = false; m.stage = 'edges'; note(ext ? 'Boundary edges: click the ones to reach. Enter alone = every object' : 'Cutting edges: click the ones that cut. Enter alone = every object'); renderCommand(); paintOverlay(); return true;
       }
       if (c === 'c' || c === 'crossing') { m.cross = { p1: null }; note(modPrompt(d).prompt); renderCommand(); return true; }
       if (!ext && (c === 'r' || c === 'erase')) { m.erase = []; note(modPrompt(d).prompt); renderCommand(); return true; }
@@ -10984,17 +10984,17 @@ function modUp(d, was, p, shift, crossing) {
 
 function mirrorPoint(d, p, shift = false, typed = false) {
   const m = state.mod, q = typed ? p : pickPoint(d, p, m.stage === 'p2' ? [m.p1] : [], shift);
-  if (m.stage === 'p2' && DR.dist(q, m.p1) < 1e-9) { note('The two points are the same: click a different second point'); return; }
+  if (m.stage === 'p2' && DR.dist(q, m.p1) < 1e-9) { note('The two points are the same. Click a different second point'); return; }
   state.pointLast = q.slice(0, 2);
   if (m.stage === 'p1') { m.p1 = q.slice(0, 2); m.stage = 'p2'; note('Click the second point of the mirror line'); }
-  else if (m.stage === 'p2') { m.p2 = q.slice(0, 2); m.stage = 'erase'; note('Erase source objects? Type Yes or No, or click a button (Enter = No)'); }
+  else if (m.stage === 'p2') { m.p2 = q.slice(0, 2); m.stage = 'erase'; note('Erase source objects? Type Yes or No, or click a button. Enter = No'); }
   paintOverlay();
 }
 
 /** Array: the selection taken, its default grid set, the preview of every copy; Enter / a typed option / Exit then adds them in one step. */
 function arrayTake(d) {
   if (d.lay) { layTake(d); return; }
-  if (!d.sel.size) { note('Array: pick at least one object first'); return; }
+  if (!d.sel.size) { note('Array: select at least one object first'); return; }
   if (moveLocked(d, d.sel, 'array')) { const msg = state.msg; setTool('select'); note(msg); return; }
   const m = state.mod;
   m.sel = new Set(d.sel); m.raw = d.raw.entities; m.stage = 'type'; m.ask = null; m.type = 'rect'; m.center = null; m.move = null;
@@ -11030,7 +11030,7 @@ function arrayPreview(d) {
 function arrayEnter(d) {
   const m = state.mod;
   if (m.stage === 'pick') arrayTake(d);
-  else if (m.stage === 'type') { m.stage = 'opts'; note('Rectangular: Enter adds the copies shown; type an option to change them'); arrayPreview(d); }
+  else if (m.stage === 'type') { m.stage = 'opts'; note('Rectangular: Enter adds the copies shown. Type an option to change them'); arrayPreview(d); }
   else if (m.stage === 'center') note(modPrompt(d).prompt);
   else if (m.ask) { m.ask = m.ask.length > 1 ? m.ask.slice(1) : null; renderCommand(); }
   else arrayDo(d);
@@ -11063,18 +11063,18 @@ function arrayTyped(d, raw, c) {
     }
   }
   if (m.stage === 'opts' || DR.parseInput(raw, drawingUnit()).kind === 'word') { note('Unknown option. ' + arrayPrompt(d, m).prompt); renderCommand(); return true; }
-  note(`I do not understand "${raw.trim()}". ${m.stage === 'type' ? 'Type R for Rectangular or PO for Polar' : 'Type x,y or click'}`); return true;
+  note(`Unknown input "${raw.trim()}". ${m.stage === 'type' ? 'Type R for Rectangular or PO for Polar' : 'Type x,y or click'}`); return true;
 }
 /** Polar's centre point is set (clicked or typed): the default ring shows at once. */
 function arrayCenter(d, q) {
   const m = state.mod;
   m.center = q.slice(0, 2); m.stage = 'opts'; state.pointLast = m.center;
-  note('Polar: Enter adds the copies shown; type Items, Fill angle or ROTate to change them'); arrayPreview(d);
+  note('Polar: Enter adds the copies shown. Type Items, Fill angle or ROTate to change them'); arrayPreview(d);
 }
 function arrayDo(d) {
   const m = state.mod;
   if (d.lay) { layArrayDo(d); return; }
-  if (m.raw !== d.raw.entities) { setTool('select'); note('Drawing changed: start Array again'); return; }
+  if (m.raw !== d.raw.entities) { setTool('select'); note('The drawing changed. Start Array again'); return; }
   if (moveLocked(d, m.sel, 'array')) { const msg = state.msg; setTool('select'); note(msg); return; }
   const polar = m.type === 'polar', added = polar ? m.cfg.items - 1 : m.cfg.cols * m.cfg.rows - 1;
   if (!added) { note(polar ? 'Array: 1 item adds nothing. Change Items, or Esc cancels' : 'Array: 1 column × 1 row adds nothing. Change COUnt, or Esc cancels'); return; }
@@ -11117,7 +11117,7 @@ function transformBase(d, q) {
   m.p1 = q.slice(0, 2); m.cur = m.p1; m.stage = 'p2';
   const preview = flatten({ ...d.raw, entities: [...m.sel].map((i) => m.raw[i]) });
   m.move = { preview, items: preview.items, dx: 0, dy: 0 };
-  note(m.kind === 'scale' ? 'Scale: positive factor or click. C toggles a copy' : m.bg ? 'Rotate background: angle in degrees or click. Shift = 15°; R = Reference' : 'Rotate: angle in degrees or click. Shift = 15°; C toggles a copy'); paintOverlay();
+  note(m.kind === 'scale' ? 'Scale: positive factor or click. C toggles a copy' : m.bg ? 'Rotate background: angle in degrees or click. Shift = 15°. R = Reference' : 'Rotate: angle in degrees or click. Shift = 15°; C toggles a copy'); paintOverlay();
 }
 /** Reference (R at the angle / factor prompt): reference angle or length first, then the new one; typed, or two picked points (Set length's pick). Lengths are drawing units inside, mm when typed. */
 function refStart(d) {
@@ -11137,7 +11137,7 @@ function refGot(d, R, kind, H, v) {
 }
 function refPoint(d, R, kind, H, p, shift = false, typed = false) {
   const r = lengthPick(d, R, p, shift, typed);
-  if (r === 'same') { note('Those are the same point: pick two'); return; }
+  if (r === 'same') { note('Those are the same point. Click two different points'); return; }
   if (r === 'first') { H.again(); return; }
   const [a, b] = R.pts;
   R.pts = []; refGot(d, R, kind, H, kind === 'scale' ? R.measured / d.factor : rotationAngle(a, b));
@@ -11158,9 +11158,9 @@ function refTyped(d, R, kind, H, raw) {
     return true;
   }
   if (inp.kind === 'word') return false;
-  if (R.step === 'newpts' || R.pts.length) { note('Pick two points, or Esc cancels'); return true; }
+  if (R.step === 'newpts' || R.pts.length) { note('Click two points, or press Esc to cancel'); return true; }
   const v = scaling ? DU.parse(raw, drawingUnit()) : PL.parseAngle(raw);
-  if (v == null || !Number.isFinite(v)) { note(`I do not understand "${raw.trim()}". Type ${scaling ? 'a length in mm' : 'degrees'}, or click two points`); return true; }
+  if (v == null || !Number.isFinite(v)) { note(`Unknown input "${raw.trim()}". Type ${scaling ? 'a length in mm' : 'degrees'}, or click two points`); return true; }
   if (scaling && !(v > 0)) { note(`The ${R.step === 'ref' ? 'reference' : 'new'} length must be above 0`); return true; }
   refGot(d, R, kind, H, scaling ? v / f : v);
   return true;
@@ -11286,10 +11286,10 @@ function alignEnter(d) {
   else note(modPrompt(d).prompt);
 }
 function alignTyped(d, raw, c) {
-  if (state.mod.stage === 'scale') { if (/^(y|yes)$/.test(c)) alignDo(d, true); else if (/^(n|no)$/.test(c)) alignDo(d, false); else note('Type Yes or No (Enter = No)'); return true; }
+  if (state.mod.stage === 'scale') { if (/^(y|yes)$/.test(c)) alignDo(d, true); else if (/^(n|no)$/.test(c)) alignDo(d, false); else note('Type Yes or No. Enter = No'); return true; }
   const f = d.lay ? 1 : d.factor, inp = DR.parseInput(raw, drawingUnit()), q = DR.typedPoint(inp, state.pointLast && state.pointLast.map((v) => v * f));
   if (q) alignPoint(d, q.map((v) => v / f));
-  else note(inp.kind === 'word' ? `Unknown option: ${raw.trim()}` : `I do not understand "${raw.trim()}". Type x,y or click`);
+  else note(inp.kind === 'word' ? `Unknown option: ${raw.trim()}` : `Unknown input "${raw.trim()}". Type x,y or click`);
   return true;
 }
 function alignDo(d, scale) {
@@ -11345,7 +11345,7 @@ function layStill() {
   const m = state.mod, now = selItems();
   return !!m.items && now.length === m.items.length && now.every((x, k) => x.i === m.items[k].i && PL.samePlacement(placementOf(x.p), m.items[k].orig));
 }
-function layStale() { const label = modLabel(state.mod.kind); setTool('select'); note(`Layout changed: start ${label} again`); }
+function layStale() { const label = modLabel(state.mod.kind); setTool('select'); note(`The layout changed. Start ${label} again`); }
 /** Enter on the selection: the parts the command works on are taken (Move refuses a locked part; copies are allowed). */
 function layTake(d) {
   const m = state.mod, label = modLabel(m.kind); let now = selItems();
@@ -11497,8 +11497,8 @@ function setBoxSize(axis, text) {
   if (v == null || !(v > 0)) return `${name} must be a number above 0${drawingUnit() === 'mm' ? ' in mm' : ''}`;
   if (!b) return '';
   const cur = axis === 'w' ? b[2] - b[0] : b[3] - b[1], k = v / cur;
-  if (!(cur > 1e-9)) return `${name} is 0: the part cannot be scaled to a size`;
-  if (!(k >= 1e-4 && k <= 1e4)) return `${name} would scale the part by ${+k.toPrecision(3)}: the factor must be between 0.0001 and 10000`;
+  if (!(cur > 1e-9)) return `${name} is 0. You cannot scale the part to a size`;
+  if (!(k >= 1e-4 && k <= 1e4)) return `${name} would scale the part by ${+k.toPrecision(3)}. The factor must be between 0.0001 and 10000`;
   const r = editSelected((part, pl) => PL.scaleAbout(part, pl, [b[0], b[1]], k), { label: 'Scale' });
   if (r) { const nb = A.unionBox(r.items.map((x, j) => placedBox(x.part, r.nexts[j]))); afterEdit(r, `${r.name} scaled ×${+k.toPrecision(6)}: W ${lengthText(nb[2] - nb[0])} × H ${lengthText(nb[3] - nb[1])}${lengthSuffix()}`); }
   return '';
@@ -11653,7 +11653,7 @@ function lengthenTyped(d, raw, c) {
   if (m.stage === 'obj' && /^(u|undo)$/.test(c)) {
     const past = historyOf(d.vlay || d).labels().past;
     if (past.length <= m.base || past.at(-1) !== 'Lengthen') note('Nothing to undo in this Lengthen');
-    else { undo(d); note('Last lengthen undone'); }
+    else { undo(d); note('Undid the last lengthen'); }
     return true;
   }
   if (m.stage === 'value' && /^(a|angle)$/.test(c) && ['Delta', 'Total'].includes(m.mode)) { m.mode += 'Angle'; m.p1 = null; note(lengthenPrompt(m)); return true; }
@@ -11726,7 +11726,7 @@ function joinRun(d, close = false, closing = false) {
   const m = state.mod, all = d.raw.entities, have = new Set(all), ents = m.objs.filter((e) => have.has(e)), far = !closing && joinFarEnds !== 'off';
   const { result, skipped, note: closeNote, why } = closing ? closeEntities(ents, { ends: closeEnds }) : far ? joinFar(ents, { ends: joinFarEnds, close }) : joinEntities(ents, { close }), words = new Map();
   for (const { reason } of skipped) words.set(reason, (words.get(reason) || 0) + 1);
-  const left = [...words].map(([reason, n]) => reason === NO_TOUCH ? `${n} object${n === 1 ? '' : 's'} not joined: ${reason} (Join gaps can close them)` : `${n} skipped: ${reason}`).join('. ');
+  const left = [...words].map(([reason, n]) => reason === NO_TOUCH ? `Did not join ${n} object${n === 1 ? '' : 's'}: ${reason}. Join gaps can close them` : `${n} skipped: ${reason}`).join('. ');
   if (!result) { setTool('select'); note(closing ? `Close: ${ents.length ? why : 'nothing selected'}` : ents.length ? `Nothing joined. ${far && why ? why : left}` : 'Join: nothing selected'); return; }
   const gone = new Set(ents.filter((e) => !skipped.some((s) => s.entity === e))), source = ents.find((e) => gone.has(e)), at = all.indexOf(source), keep = new Map(), entities = [];
   all.forEach((e, i) => { if (i === at) { keep.set(i, [entities.length]); entities.push(result); } else if (!gone.has(e)) { keep.set(i, [entities.length]); entities.push(e); } });
@@ -11742,7 +11742,7 @@ function joinRun(d, close = false, closing = false) {
 function reverseRun(d) {
   const all = d.raw.entities, index = new Map(all.map((e, i) => [e, i])), picked = [...new Set(state.mod.objs.filter((e) => index.has(e)))], done = new Map();
   for (const e of picked) { const r = lockedEnt(d, index.get(e)) ? null : reverse(e); if (r) done.set(e, r); }
-  const filtered = picked.length > done.size ? `${picked.length} found, ${picked.length - done.size} were filtered out. ` : '';
+  const filtered = picked.length > done.size ? `Found ${picked.length}. Filtered out ${picked.length - done.size}. ` : '';
   if (!done.size) { setTool('select'); note(picked.length ? filtered.trim() : 'Reverse: nothing selected'); return; }
   if (d.vlay) { if (!layGripCommit(d, [...done], 'Reverse')) { setTool('select'); note('Reverse: that would leave nothing of the shape, so it stays as it was'); return; } }
   else if (!commit(d, { entities: all.map((e) => done.get(e) ?? e), groups: remapGroups(d.raw.groups, new Map(all.map((_, i) => [i, [i]]))), blocks: d.raw.blocks }, 'Reverse')) return;

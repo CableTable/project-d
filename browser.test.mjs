@@ -471,7 +471,7 @@ try {
       assert.equal(await p.locator('[data-tool=line]').isEnabled(), true);
       await type('line'); await type('0,0'); await type('40,20');
       await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
-      assert.equal(await q('entities').textContent(), 'Entities 1');
+      assert.equal(await q('entities').textContent(), 'Objects 1');
       await p.keyboard.press('Control+a'); await p.keyboard.press('Control+c');
       await p.locator('[data-menu=Edit]').click();
       assert.equal(await p.getByRole('menuitem', { name: 'Undo', exact: true }).isEnabled(), true);
@@ -479,13 +479,13 @@ try {
       await p.locator('[data-menu=Edit]').click();
       for (const name of ['Undo', 'Redo', 'Delete', 'Cut', 'Paste in place', 'Select all']) assert.equal(await p.getByRole('menuitem', { name, exact: true }).isDisabled(), true);
       await p.keyboard.press('Escape'); await p.keyboard.press('Control+z');
-      assert.equal(await q('entities').textContent(), 'Entities 1', 'Ctrl+Z on Start leaves the drawing unchanged');
+      assert.equal(await q('entities').textContent(), 'Objects 1', 'Ctrl+Z on Start leaves the drawing unchanged');
       await p.keyboard.press('Control+Shift+V'); await p.keyboard.press('Control+v');
       assert.equal(await q('start-screen').isVisible(), true, 'paste keys on Start leave Start shown');
       assert.equal(await (await p.waitForFunction(() => {
         const text = document.querySelector('[data-testid=entities]').textContent;
-        return text === 'Entities 1' && text;
-      })).jsonValue(), 'Entities 1', 'paste keys on Start leave the drawing unchanged');
+        return text === 'Objects 1' && text;
+      })).jsonValue(), 'Objects 1', 'paste keys on Start leave the drawing unchanged');
       await p.locator('.tabs .dtab.on').click();
       await p.locator('[data-menu=Edit]').click();
       for (const name of ['Cut', 'Paste in place', 'Select all']) assert.equal(await p.getByRole('menuitem', { name, exact: true }).isEnabled(), true, name + ' back on after Start');
@@ -493,8 +493,8 @@ try {
       await p.keyboard.press('Control+z');
       assert.equal(await (await p.waitForFunction(() => {
         const text = document.querySelector('[data-testid=entities]').textContent;
-        return text === 'Entities 0' && text;
-      })).jsonValue(), 'Entities 0', 'Undo still works after leaving Start');
+        return text === 'Objects 0' && text;
+      })).jsonValue(), 'Objects 0', 'Undo still works after leaving Start');
       console.log('307b: Open/Remove/Copy success+failure, immediate Recent refresh, disabled tools, typed refusal/open/compare, Options/tabs; light/dark menu screenshots verified');
     } finally { await context.close(); }
   });
@@ -1313,7 +1313,7 @@ try {
       await installDisk({ 'E:/units/native-feet.dxf': writeDxf(raw) });
       await command('open'); await p.waitForFunction(() => document.querySelector('[data-testid=drawing-unit]').textContent === 'ft');
       await pick('ft-in'); await p.evaluate(() => { window.unitWriteFail = true; }); await saveCommand();
-      assert.equal(await q('cmd-prompt').textContent(), 'Saved; unit not saved: unit disk full');
+      assert.equal(await q('cmd-prompt').textContent(), 'Saved. Could not save the unit: unit disk full');
       assert.equal(await p.locator('.dtab.on .tname')?.textContent(), 'native-feet.dxf', 'grill-308 F6: Save keeps the opened name despite a sidecar failure');
       assert.equal(await p.locator('.dtab.on .dot').count(), 1, 'the failed unit remains unsaved');
       const nativeSide = 'E:/units/native-feet.dxf.pdunits.json';
@@ -2926,7 +2926,7 @@ try {
         if (opensWindow && number > 1) await p.waitForTimeout(Math.max(0, windowStart + 1200 - Date.now()));
         // renderStatus() exposes the active drawing's parsed fl; openBytes() sets raw alongside it before addTab().
         await p.waitForFunction(() => !document.querySelector('.pop-back, .pdlg-back, dialog[open]') &&
-          !!document.querySelector('.dtab.on[data-kind=drawing]') && /^Entities \d+$/.test(document.querySelector('[data-testid=entities]')?.textContent));
+          !!document.querySelector('.dtab.on[data-kind=drawing]') && /^Objects \d+$/.test(document.querySelector('[data-testid=entities]')?.textContent));
         const [dl] = await Promise.all([p.waitForEvent('download'), p.keyboard.press('Control+s')]);
         if (opensWindow) windowStart = Date.now();   // after the renderer's own timestamp, so the wait above errs long
         return readFileSync(await dl.path(), 'utf8');
@@ -2934,7 +2934,7 @@ try {
         const seen = await p.evaluate(() => ({
           dialog: !!document.querySelector('.pop-back, .pdlg-back, dialog[open]'),
           focus: { tag: document.activeElement?.tagName, id: document.activeElement?.id, testid: document.activeElement?.getAttribute('data-testid') },
-          docLoaded: !!document.querySelector('.dtab.on[data-kind=drawing]') && /^Entities \d+$/.test(document.querySelector('[data-testid=entities]')?.textContent),
+          docLoaded: !!document.querySelector('.dtab.on[data-kind=drawing]') && /^Objects \d+$/.test(document.querySelector('[data-testid=entities]')?.textContent),
           tab: document.querySelector('.dtab.on .tname')?.textContent,
         })).catch(() => ({}));
         throw new Error(`TODO 148a save #${number}: ${e.message} | page: ${JSON.stringify(seen)}`);
@@ -4117,7 +4117,7 @@ try {
       if (!(await q('cmd-input').isVisible())) await q('cmd-echo').click();
       await q('cmd-input').fill('newlayout'); await q('cmd-input').press('Enter'); await p.keyboard.press('Escape');
       await p.keyboard.press('Control+Shift+v');
-      const pasteNote = `Part plate paste saved to the Parts library and placed at the same coordinates. Ctrl+Z removes the placement. ${singleNote}; 1 object not saved: IMAGE x1`;
+      const pasteNote = `Saved part plate paste to the Parts library and placed it at the same coordinates. Ctrl+Z removes the placement. ${singleNote}; 1 object not saved: IMAGE x1`;
       await p.waitForFunction((text) => document.querySelector('[data-testid=cmd-prompt]').textContent === text, pasteNote);
       const pasteMessage = p.locator('.cb-fade-rows > div').filter({ hasText: pasteNote });
       await pasteMessage.waitFor({ state: 'visible' });
@@ -4243,7 +4243,7 @@ try {
       await q('picker').setInputFiles('fixtures/three-sheets.pdf'); await q('bal-sheets').waitFor();
       await balloon(); await sheet(2); await balloon(); await sheet(3); await balloon();
       await sheet(2); p.off('dialog', unexpected);
-      p.once('dialog', (d) => { assert.equal(d.message(), 'Delete sheet 2 from this tab? The PDF on disk is not changed. This cannot be undone.'); d.dismiss(); });
+      p.once('dialog', (d) => { assert.equal(d.message(), 'Delete sheet 2 from this tab? This does not change the PDF on disk. You cannot undo this.'); d.dismiss(); });
       await q('delete-sheet').click(); assert.equal(await q('sheet-chip').textContent(), 'Sheet 2 / 3', 'Cancel keeps the page');
       p.once('dialog', (d) => d.accept()); await q('delete-sheet').click();
       await p.waitForFunction(() => document.querySelector('[data-testid=sheet-chip]').textContent === 'Sheet 3 / 2');
@@ -4527,8 +4527,8 @@ try {
       assert.equal(await p.evaluate(() => window.__launchLog.maxActive), 1, 'launch batches open sequentially');
       for (const [path, expected] of [
         ['C:/jobs/missing.dxf', /Open failed: file not found/],
-        ['C:/jobs/unsupported.xyz', /Opens DXF, PDF or 3D models \(STL, OBJ, PLY, glTF, 3MF, STEP, IGES, BREP\)/],
-        ['C:/jobs/unbuilt.dwg', /unbuilt\.dwg: could not convert this DWG \(unexpected grant\)/],      // this stub has no dwg_to_dxf
+        ['C:/jobs/unsupported.xyz', /Open takes DXF, PDF or 3D models: STL, OBJ, PLY, glTF, 3MF, STEP, IGES, BREP\./],
+        ['C:/jobs/unbuilt.dwg', /unbuilt\.dwg: could not convert this DWG\. unexpected grant/],      // this stub has no dwg_to_dxf
       ]) {
         await p.evaluate(async (path) => { window.__launchQueue.push([path, null]); await window.__launch(); }, path);
         const message = await prompt();
@@ -4616,7 +4616,7 @@ try {
         assert.deepEqual(await p.evaluate(() => window.__dwg.calls), ['C:/jobs/plate.dwg'], 'no second conversion');
         await p.evaluate(() => { window.__pick = 'C:/jobs/bad.dwg'; });
         await openIt();
-        await p.waitForFunction(() => document.querySelector('[data-testid=cmd-prompt]').textContent === 'bad.dwg: could not convert this DWG (SECTION is broken)');
+        await p.waitForFunction(() => document.querySelector('[data-testid=cmd-prompt]').textContent === 'bad.dwg: could not convert this DWG. SECTION is broken');
         assert.equal(await p.locator('.tabs .dtab').count(), 1, 'a failed conversion opens no tab');
         await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'Save', exact: true }).click();
         await p.waitForFunction(() => document.querySelector('.dtab.on .tname')?.textContent === 'plate.dxf');
@@ -4693,7 +4693,7 @@ try {
     try {
       await p.evaluate(() => localStorage.setItem('pd-recent', JSON.stringify(['C:/jobs/gone.dwg', 'C:/jobs/there.dwg'])));
       await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: /gone\.dwg/ }).click();
-      await said(/^gone\.dwg: not found \(moved or deleted\), so it is off Recent files$/);
+      await said(/^gone\.dwg: not found\. The file was moved or deleted\. Removed it from Recent files$/);
       assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('pd-recent'))), ['C:/jobs/there.dwg']);
       assert.deepEqual(await p.evaluate(() => window.__dwg.calls), [], 'the helper never ran for the missing file');
       assert.equal(await p.locator('.tabs .dtab').count(), 1);
@@ -4707,7 +4707,7 @@ try {
     try {
       await p.evaluate(() => { window.__pick = 'C:/jobs/lay.dwg'; });
       await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'Open…', exact: true }).click();
-      await said(/^Opened lay\.dwg as a layout: .*Converted from DWG by LibreDWG$/);
+      await said(/^Opened lay\.dwg as a layout: .*LibreDWG converted it from DWG$/);
       assert.equal(await p.locator('.dtab.on').getAttribute('data-kind'), 'layout');
       await p.keyboard.press('Control+s');
       await p.waitForFunction(() => document.querySelector('.dtab.on .tname')?.textContent === 'lay.dxf');
@@ -4931,7 +4931,7 @@ try {
       await waitTab(page, 'overlay.dxf');
       assert.deepEqual(await tabNames(), [...before, 'overlay.dxf'], kind + ': the tab stays');
       await page.locator('.tabs .dtab', { hasText: keptName }).click();
-      assert.equal(await t('entities').textContent(), kind.startsWith('draw') ? 'Entities 1' : 'Entities 0');
+      assert.equal(await t('entities').textContent(), kind.startsWith('draw') ? 'Objects 1' : 'Objects 0');
       await closeTabs(/./);
     }
     await t('new-tab').click();
@@ -5338,7 +5338,7 @@ try {
     assert.match(names.at(-1), /^sample\.dxf/);
     assert.ok((await inkedWhen((n) => n > 500)) > 500, 'drawing canvas is blank');
     assert.match(await t('cmd-prompt').textContent(), /Opened sample\.dxf: 20 entities/);
-    assert.equal(await t('entities').textContent(), 'Entities 20');
+    assert.equal(await t('entities').textContent(), 'Objects 20');
     assert.equal(await t('units').textContent(), '');
   });
 
@@ -5372,7 +5372,7 @@ try {
     await t('picker').setInputFiles('fixtures/inch.dxf');
     await page.waitForSelector('.tabs .dtab:has-text("inch.dxf")');
     assert.equal(await t('units').textContent(), 'converted from inch');
-    assert.equal(await t('entities').textContent(), 'Entities 3');
+    assert.equal(await t('entities').textContent(), 'Objects 3');
     assert.match(await t('cmd-prompt').textContent(), /converted from inch/);
   });
 
@@ -5398,7 +5398,7 @@ try {
 
   await step('switching tabs swaps the drawing; closing a tab works', async () => {
     await page.locator('.tabs .dtab', { hasText: 'sample.dxf' }).click();
-    assert.equal(await t('entities').textContent(), 'Entities 20');
+    assert.equal(await t('entities').textContent(), 'Objects 20');
     await t('new-tab').click();                                                 // an empty tab
     assert.equal(await t('entities').textContent(), '');
     assert.equal(await blank(), 0);
@@ -7177,7 +7177,7 @@ try {
     page.once('dialog', (d) => { asked = d.message(); d.accept(); });
     await closeBtn().click();
     await page.waitForFunction((k) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === k, n - 1);
-    assert.match(asked, /has changes that are not saved/);
+    assert.match(asked, /has unsaved changes/);
     await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
   });
 
@@ -7485,18 +7485,18 @@ try {
         await q('name-input').fill(name); await q('name-ok').click(); await q('name-dialog').waitFor({ state: 'detached' });
         await p.waitForFunction((name) => {
           const note = document.querySelector('[data-testid=cmd-prompt]').textContent;
-          return note.includes(`Part ${name} saved to the Parts library:`) && note.includes('Extract part: took the whole joined outline (4 pieces)');
+          return note.includes(`Part ${name} saved to the Parts library:`) && note.includes('Extract part: took the whole joined outline, 4 objects');
         }, name);
         const stored = await p.evaluate(async (name) => (await (await import('./partstore.js')).loadParts()).find((part) => part.name === name), name);
         const raw = readDxf(stored.dxf);
         assert.equal(raw.entities.length, 4); assert.ok(raw.entities.every((e) => e.type === 'LINE'));
         assert.deepEqual([stored.w, stored.h], [100, 60]);
-        assert.equal((await q('entities').textContent()).trim(), 'Entities 6', 'extraction leaves the source intact');
+        assert.equal((await q('entities').textContent()).trim(), 'Objects 6', 'extraction leaves the source intact');
       }
       await pick(80, 80); await pick(90, 90); await pick(120, 100); await count(1); await q('bar-keep').click();
-      assert.equal((await q('entities').textContent()).trim(), 'Entities 1', 'Keep only keeps exactly the selected edge');
+      assert.equal((await q('entities').textContent()).trim(), 'Objects 1', 'Keep only keeps exactly the selected edge');
       await p.keyboard.press('Control+z');
-      assert.equal((await q('entities').textContent()).trim(), 'Entities 6');
+      assert.equal((await q('entities').textContent()).trim(), 'Objects 6');
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
   });
@@ -7508,7 +7508,7 @@ try {
     assert.equal(await t('drawing-panel').isVisible(), true);
     assert.deepEqual(await sizeNow(), ['136', '60'], 'the plate, the leader and the block: -20 to 116');
     assert.equal(await t('selrow').isVisible(), false);
-    assert.equal(await entitiesNow(), 'Entities 15');
+    assert.equal(await entitiesNow(), 'Objects 15');
     assert.equal(await t('undo').isDisabled(), true);
     await page.locator('[data-tool=select]').click();
     assert.match(await t('cmd-hist').textContent(), /Command: SELECT/);
@@ -7559,15 +7559,15 @@ try {
   await step('edit: Delete removes the selection, Ctrl+Z brings it back, Ctrl+Y does it again; the tab is marked unsaved', async () => {
     await click(38, 30); await waitSel('1 selected');
     await page.keyboard.press('Delete');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 14');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 14');
     assert.match((await tabs()).at(-1), /^outline\.dxf •/);
     assert.equal(await selCount(), '0 selected');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
     await page.keyboard.press('Control+y');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 14');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 14');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
   await step('Select all: Ctrl+A and Edit → Select all pick every visible entity of a drawing (not while typing in an input); Delete then works; Ctrl+Z brings them back', async () => {
@@ -7589,9 +7589,9 @@ try {
     await page.keyboard.press('Control+a');
     await waitSel('15 selected');
     await page.keyboard.press('Delete');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 0');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 0');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
   }, { needs: ['edit: a DXF tab gets the Drawing panel with W × H in mm; no selection, no Keep only'] });
 
   await step('TODO 329b: the latest selection paints before the ribbon and Properties refresh', async () => {
@@ -7602,7 +7602,7 @@ try {
       addEntities(raw, [dxfLine(10, 10, 90, 10, { aci: 1 }), dxfCircle(50, 45, 20, { aci: 5 }), ...Array.from({ length: 2000 }, (_, i) => dxfLine(200 + i, 0, 200 + i, 5, { aci: 1 }))]);
       await p.goto(URL_);
       await p.getByTestId('picker').setInputFiles({ name: 'selection-329b.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(raw)) });
-      await p.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent === 'Entities 2002');
+      await p.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent === 'Objects 2002');
       await p.getByTestId('ptab-objects').click();
       await p.locator('.obj[data-e="1"]').waitFor();
       const result = await p.evaluate(async () => {
@@ -7648,7 +7648,7 @@ try {
   await step('edit: Keep only this leaves just the outline; the size is the plate\'s 100 × 60', async () => {
     await clickConnected(50, 0); await waitSel('8 selected');
     await t('keep-only').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 8');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 8');
     await waitSize('100', '60');
     assert.equal(await t('selrow').isVisible(), false);
     assert.ok((await tabs()).at(-1).includes('•'), 'unsaved');
@@ -7708,7 +7708,7 @@ try {
     await page.keyboard.press('Control+z'); await waitSize('250', '150');
     await page.keyboard.press('Control+z'); await waitSize('100', '60');
     await page.keyboard.press('Control+z'); await waitSize('136', '60');
-    assert.equal(await entitiesNow(), 'Entities 15');
+    assert.equal(await entitiesNow(), 'Objects 15');
     assert.equal(await t('undo').isDisabled(), true);
     await page.keyboard.press('Control+y'); await waitSize('100', '60');
     await t('redo').click(); await waitSize('250', '150');
@@ -7859,7 +7859,7 @@ try {
     assert.equal(await partText(), 'outline · 100 × 60');
     await drawingTab().click();
     await waitSize('100', '60');
-    assert.equal(await entitiesNow(), 'Entities 8', 'the edits are still there');
+    assert.equal(await entitiesNow(), 'Objects 8', 'the edits are still there');
     assert.equal(await t('undo').isDisabled(), false, 'and undoable');
   });
 
@@ -8168,7 +8168,7 @@ try {
     assert.match((await tabNames()).at(-1), /^Layout 1$/);
     assert.equal(await t('count').textContent(), '0');
     assert.equal(await partText(), '', 'no parts yet');
-    assert.match(await t('step-hint').textContent(), /Add a part from the Parts library, or paste one: it is repeated over the sheet/);
+    assert.match(await t('step-hint').textContent(), /Add a part from the Parts library, or paste one\. The app repeats it over the sheet/);
     assert.equal(await t('step-foot').evaluate((e) => e.classList.contains('idle')), true, 'no grid part: only the hint');
     await setSheet(420, 297);                                                                       // this layout's own sheet
     assert.equal(await panelControl(page, page.locator('[data-key=sheetW]')).inputValue(), '42');
@@ -9026,7 +9026,7 @@ try {
     await page.screenshot({ path: shotDir + '/s8-background-light.png' });
     const dl = await downloaded(() => page.keyboard.press('Control+s'));
     assert.ok(!/PNG|bg\.png/.test(dl.text), 'the DXF has no picture');
-    assert.match(await t('cmd-prompt').textContent(), /The background picture is not saved in the DXF/);
+    assert.match(await t('cmd-prompt').textContent(), /The DXF does not keep the background picture/);
     await menuItem('View', 'Theme: dark'); await page.waitForTimeout(150);
     await page.screenshot({ path: shotDir + '/s8-background-dark.png' });
     await menuItem('View', 'Theme: light');
@@ -9126,7 +9126,7 @@ try {
     await t('new-tab').click();
     await page.locator('[data-tool=line]').click();
     await page.keyboard.press('Escape');
-    assert.equal(await t('entities').textContent(), 'Entities 0');
+    assert.equal(await t('entities').textContent(), 'Objects 0');
     await t('bg-picker').setInputFiles('fixtures/bg.png');
     await page.waitForFunction(() => document.querySelector('[data-testid=bg-name]').textContent === 'bg.png');
     const before = await tabNames(), keptName = before.at(-1);
@@ -9461,7 +9461,7 @@ try {
     await page.waitForFunction(() => ![...document.querySelectorAll('.tabs .dtab')].some((d) => d.textContent.startsWith('vector.dxf')));
     await t('picker').setInputFiles('fixtures/vector.pdf');
     await page.waitForFunction(() => document.querySelector('.tabs .dtab.on').textContent.startsWith('vector.dxf'), null, { timeout: 60000 });
-    assert.match(await t('cmd-prompt').textContent(), /Opened vector\.pdf as a drawing \(page 1 of 1\): \d+ entities, 1 texts, 200 × 120 mm/);
+    assert.match(await t('cmd-prompt').textContent(), /Opened vector\.pdf as a drawing, page 1 of 1: \d+ objects, 1 texts, 200 × 120 mm/);
     assert.equal(await page.locator('.tabs .dtab.on').getAttribute('data-kind'), 'drawing');
     await inkedWhen((n) => n > 150);
     assert.deepEqual(await sizeNow(), ['175', '80'], 'the drawing: 5 to 180, 20 to 100');
@@ -10001,7 +10001,7 @@ try {
   await step('TODO 305a: pictures in a vector PDF are IMAGE objects: under the lines, F9 hides them, click / window / crossing select, Delete and Undo, PDF preview, light, dark, 1024 px', async () => {
     await t('picker').setInputFiles(picturesPdf());
     await page.waitForFunction(() => document.querySelector('.tabs .dtab.on').textContent.startsWith('pictures.dxf'), null, { timeout: 60000 });
-    assert.match(await t('cmd-prompt').textContent(), /Opened pictures\.pdf as a drawing \(page 1 of 1\): .*1 stencil pictures not shown/);
+    assert.match(await t('cmd-prompt').textContent(), /Opened pictures\.pdf as a drawing, page 1 of 1: .*1 stencil pictures not shown/);
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
     assert.ok((await page.locator('.layer .nm').allTextContents()).includes('PDF pictures'));
     await t('ptab-drawing').click();
@@ -10225,7 +10225,7 @@ try {
     assert.match(await t('cmd-prompt').textContent(), /Distance 36\.06 mm   ΔX 30   ΔY 20   Angle 33\.69°/);
     assert.equal(await t('meas-keep').isVisible(), true);
     await t('meas-keep').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 16');
     assert.match(await t('cmd-prompt').textContent(), /Dimension kept: 36\.06 mm  \(ΔX 30\.00, ΔY 20\.00\)/);
     assert.equal(await t('meas-keep').isVisible(), false);
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
@@ -10234,7 +10234,7 @@ try {
     // Enter keeps a second one
     await click(10, 0); await click(90, 0);
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 17');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 17');
     await page.screenshot({ path: shotDir + '/s10-dimension-light.png' });
     await menuItem('View', 'Theme: dark'); await page.waitForTimeout(150);
     await page.screenshot({ path: shotDir + '/s10-dimension-dark.png' });
@@ -10243,9 +10243,9 @@ try {
     await page.locator('[data-tool=select]').click();
     await click(65, 30); await waitSel('1 selected');
     await page.keyboard.press('Delete');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 16');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 17');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 17');
     // saved, and scaled it says its new length
     let dl = await downloaded(() => page.keyboard.press('Control+s'));
     let doc = readDxf(dl.text);
@@ -10260,7 +10260,7 @@ try {
     // the status bar's decimal places re-label every kept dimension; Ctrl+Z undoes it
     assert.equal(await t('decimals').inputValue(), '2');
     await t('decimals').selectOption('1');
-    assert.match(await t('cmd-prompt').textContent(), /Dimensions: 1 decimal place \(re-labelled in 1 drawing/);
+    assert.match(await t('cmd-prompt').textContent(), /Dimensions: 1 decimal place\. Re-labelled 1 drawing/);
     dl = await downloaded(() => page.keyboard.press('Control+s'));
     assert.deepEqual(labels(readDxf(dl.text)), ['160.0  (ΔX 160.0, ΔY 0.0)', '72.1  (ΔX 60.0, ΔY 40.0)']);
     await t('decimals').selectOption('0');
@@ -10306,7 +10306,7 @@ try {
     const a2 = await at(50, 20), b2 = await at(80, 40), gap2 = await gapToTag(a2, b2);
     assert.ok(gap2 >= 20 && gap2 <= 60, 'the tag follows a zoom, it is ' + gap2);
     await tag.locator('[data-testid=meas-keep]').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 16');
     await tag.waitFor({ state: 'hidden', timeout: 5000 });                // Keep hides the tag
     await click(50, 20); await click(80, 40);                              // still zoomed in: these two are on screen
     await tag.waitFor({ state: 'visible', timeout: 5000 });
@@ -10316,7 +10316,7 @@ try {
     await tag.waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('[data-tool=select]').click();
     await tag.waitFor({ state: 'hidden', timeout: 5000 });                // a tool switch hides it
-    assert.equal((await entities()).trim(), 'Entities 16', 'only one dimension was kept');
+    assert.equal((await entities()).trim(), 'Objects 16', 'only one dimension was kept');
     // a layout: the readout, no Keep
     const raw = newDoc(4);
     addEntities(raw, [dxfPoly([[10, 20], [50, 20], [50, 40], [10, 40]], true), dxfCircle(30, 30, 4)]);
@@ -10353,7 +10353,7 @@ try {
     await t('picker').setInputFiles('fixtures/outline.dxf');
     await page.waitForFunction(() => document.querySelector('.tabs .dtab.on').textContent.startsWith('outline.dxf'));
     const count = async () => Number((await t('entities').textContent()).replace(/\D/g, ''));
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
     const n0 = await count();
     const dims = async () => { const dl = await downloaded(() => page.keyboard.press('Control+s')); const doc = readDxf(dl.text); return { doc, ps: doc.entities.filter((e) => e.type === 'INSERT' && e.layer === 'Dimensions').map((e) => dimParams(doc.blocks[e.r.v[e.r.c.indexOf(2)]])) }; };
     await page.locator('[data-tool=dimension]').click();
@@ -10435,7 +10435,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid=bg-name]').textContent === 'bg.png');
     await page.locator('[data-tool=measure]').click();
     await click(10, 0); await click(90, 0); await t('meas-keep').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 16');
     await page.locator('[data-tool=select]').click();
     await t('pdf-open').click(); await dialog.waitFor();
     assert.equal(await t('pdf-tab-batch').isVisible(), false, 'no folder tab for one part');
@@ -10593,7 +10593,7 @@ try {
   await step('extract: a selection with a kept dimension is sized without it; a taken name is refused; the command line and the dial work too', async () => {
     await page.locator('[data-tool=measure]').click();
     await click(10, 0); await click(90, 0); await t('meas-keep').click();         // 80 mm: its 3.5 mm "<>  (ΔX, ΔY)" text fits inside (TODO 345a best fit puts a text too wide for its line outside, here past the box)
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 16');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 16');
     await page.locator('[data-tool=select]').click();
     const a = await at(-5, -5), b = await at(101, 61);
     await boxSelect('window', [a, b]);                                           // TODO 391a: a click-click window (a drag is a lasso)
@@ -10673,7 +10673,7 @@ try {
     await t('panel-library').click();
     assert.equal(await page.locator('[data-ribbon-tab=Part]').count(), 0);
     await libCard('Plate A').locator('[data-testid=lib-add]').click();                 // the first part is the live grid (TODO 364b1)
-    assert.match(await t('cmd-prompt').textContent(), /Plate A \(100\.00 × 60\.00 mm\) added to Layout 1/);
+    assert.match(await t('cmd-prompt').textContent(), /Added Plate A, 100\.00 × 60\.00 mm, to Layout 1/);
     const gridCopies = Number(await t('count').textContent());
     assert.ok(gridCopies > 4, 'the grid is on the sheet: ' + gridCopies);
     await libCard('Plate A').locator('[data-testid=lib-add]').click();                 // the second is a placed part
@@ -10810,7 +10810,7 @@ try {
     await t('picker').setInputFiles({ name: 'Layout 1.dxf', mimeType: 'text/plain', buffer: Buffer.from(dl.text, 'latin1') });
     await page.waitForFunction(() => { const b = document.querySelector('.tabs .dtab.on'); return b && b.dataset.kind === 'layout' && b.textContent.startsWith('Layout 1.dxf'); });
     assert.deepEqual(await tabNames(), ['Layout 1.dxf'], 'the empty tab was used up');
-    assert.match(await t('cmd-prompt').textContent(), /Opened Layout 1\.dxf as a layout: 12 placed parts, 2 parts, its sheet and settings as saved/);
+    assert.match(await t('cmd-prompt').textContent(), /Opened Layout 1\.dxf as a layout: 12 placed parts, 2 parts\. The sheet and settings are as saved/);
     assert.ok(!(await tabs()).some((x) => x.includes('•')), 'just opened: no dot');
     await t('ptab-drawing').click();
     const val = (k) => panelControl(page, page.locator(`[data-key=${k}]`)).inputValue();
@@ -10873,7 +10873,7 @@ try {
     assert.match(await panelControl(p2, p2.locator('[data-testid=cmd-prompt]')).textContent(), /storage is not available: it stays until the app is closed/);
     await panelControl(p2, p2.locator('[data-testid=panel-library]')).click();
     assert.deepEqual(await panelControl(p2, p2.locator('[data-testid=lib-list] .card .cname')).allTextContents(), ['Mem part']);
-    assert.match(await panelControl(p2, p2.locator('[data-testid=lib-foot]')).textContent(), /storage is not available here, so parts last until the app is closed/);
+    assert.match(await panelControl(p2, p2.locator('[data-testid=lib-foot]')).textContent(), /storage is not available here\. Parts stay only until you close the app\./);
     await panelControl(p2, p2.locator('[data-testid=lib-add]')).click();                                         // Add to sheet still works: a new layout tab
     assert.equal(await p2.locator('.tabs .dtab.on').getAttribute('data-kind'), 'layout');
     assert.deepEqual(errs2, []);
@@ -10890,7 +10890,7 @@ try {
     await closeTabs(/./);
     await t('picker').setInputFiles('fixtures/outline.dxf');
     await waitTab(page, 'outline.dxf');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
     for (const id of ['tog-grid']) {
       assert.equal(await t(id).getAttribute('aria-disabled'), null, id);
       assert.equal(await t(id).getAttribute('aria-pressed'), 'false', id + ' is not on');
@@ -10984,20 +10984,20 @@ try {
     await page.keyboard.press('Escape');
     await click(38, 30); await waitSel('1 selected');
     await menuItem('Edit', 'Delete');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 14');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 14');
     await menuItem('Edit', 'Undo');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
     await menuItem('Edit', 'Redo');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 14');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 14');
     await menuItem('Edit', 'Undo');
-    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Entities 15');
+    await page.waitForFunction(() => document.querySelector('[data-testid=entities]').textContent.trim() === 'Objects 15');
     await shotBoth('edit-menu', async () => { await page.locator('[data-menu=Edit]').click(); }, async () => { await page.keyboard.press('Escape'); });
   });
 
   await step('review: opening a picture says what opens and where pictures go', async () => {
     if (only) { await t('picker').setInputFiles('fixtures/outline.dxf'); await waitTab(page, 'outline.dxf'); }
     await t('picker').setInputFiles('fixtures/bg.png');
-    await page.waitForFunction(() => /Opens DXF, PDF or 3D models \(STL, OBJ, PLY, glTF, 3MF, STEP, IGES, BREP\); pictures go in as a background \(Background…\)/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+    await page.waitForFunction(() => /Open takes DXF, PDF or 3D models: STL, OBJ, PLY, glTF, 3MF, STEP, IGES, BREP\. For a picture, use Background…/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
     assert.deepEqual(await tabNames(), ['outline.dxf'], 'no new tab');
   });
 
@@ -11098,7 +11098,7 @@ try {
       assert.match(await t('cmd-prompt').textContent(), /Rows must be 1 or more/, v);
     }
     await rows.fill('500');
-    assert.match(await t('cmd-prompt').textContent(), /Rows: 500 will not fit on a sheet \(200 at most\)/);
+    assert.match(await t('cmd-prompt').textContent(), /Rows: 500 will not fit on a sheet\. The maximum is 200/);
     await rows.fill('3'); await rows.press('Tab');
     assert.equal(await rows.inputValue(), '3');
     await rows.fill(''); await rows.press('Tab');
@@ -11678,7 +11678,7 @@ try {
     await page.keyboard.press('Control+d');
     assert.deepEqual(await pos(), [p0[0] + 20, p0[1] + 20], 'Ctrl+D copies the copy');
     assert.equal(await nParts(), 8);
-    assert.match(await prompt(), /^Plate A duplicated: the copy is at X /);
+    assert.match(await prompt(), /^Plate A duplicated\. The copy is at X /);
     // Delete removes the selected part; Ctrl+Z brings it back
     await page.keyboard.press('Delete');
     assert.equal(await nParts(), 7);
@@ -11687,7 +11687,7 @@ try {
     assert.equal(await nParts(), 8);
     // moving one part off the sheet says so once, and a part back on the sheet loses the tint
     await partTab(); await t('px').fill('950'); await t('px').press('Enter');
-    assert.match(await prompt(), /Plate A moved to X 950\.00 Y \d+\.\d\d\. Plate A is off the sheet \(drawn in orange\)\. It is still placed:?$/);
+    assert.match(await prompt(), /Plate A moved to X 950\.00 Y \d+\.\d\d\. Plate A is off the sheet\. It shows in orange\. It is still placed:?$/);
     await partTab(); await t('px').fill('900'); await t('px').press('Enter');
     assert.doesNotMatch(await prompt(), /off the sheet/);
   });
@@ -14328,7 +14328,7 @@ try {
     assert.equal(await page.locator('[data-testid=sec-arrange]').isVisible(), true);
     assert.equal(await page.locator('[data-group=tools] .pick-badge').count(), 2);
     assert.match(await prompt(), /^Align or distribute \[Left \/ Centre on first \/ Right \/ Top \/ Middle \/ Bottom \/ Horizontal \/ Vertical\]:?$/);
-    assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}2 parts selected \(Shift-click adds or removes a part\)$/);
+    assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}2 parts selected\. Shift-click adds or removes a part$/);
     // ... and takes a part out
     await click(150, 450, { shift: true });
     assert.equal(await page.locator('[data-testid=sec-arrange]').isVisible(), true, 'back to one part: Centre on page is available');
@@ -14344,7 +14344,7 @@ try {
     assert.equal(await page.locator('[data-group=tools] .sel-union').count(), 0, 'no group box line (TODO 352)');
     assert.equal(await page.locator('[data-group=tools] .grip-sq rect').count(), 8);
     assert.equal(await t('members').locator('li').count(), 3);
-    assert.equal(await t('hint-pill').textContent(), 'Rubber-band or Shift-click to select several parts · the number is the pick order');
+    assert.equal(await t('hint-pill').textContent(), 'Rubber-band or Shift-click to select several parts · the number shows the selection order');
     const heads = await page.locator('[data-docker=drawing] section.placedsec:not([hidden]) h2.sec').allTextContents();      // 282b Q6 (board A2): Rotate, Mirror, Nudge sit in Transform
     assert.deepEqual(heads.slice(0, 7), ['Selected parts', 'Arrange', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock']);
     assert.deepEqual(await page.locator('[data-testid=sec-arrange] .section-body button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
@@ -14453,7 +14453,7 @@ try {
     const g1 = b[1][0] - b[0][2], g2 = b[2][0] - b[1][2];
     approx(g1, g2, 0.02, 'equal gaps');
     approx(b[0][0], Math.min(...before.map((q) => q[0])), 0.02, 'the outer two stay'); approx(b[2][2], Math.max(...before.map((q) => q[2])), 0.02);
-    assert.match(await prompt(), /^3 parts distributed horizontally with equal gaps, gaps of -?[\d.]+ mm \(the selection\):?$/);
+    assert.match(await prompt(), /^3 parts distributed horizontally with equal gaps, gaps of -?[\d.]+ mm\. Relative to: the selection:?$/);
     await page.keyboard.press('Control+z');
     await t('distribute-vertical').click();
     b = (await selBoxes()).slice().sort((p, q) => p[1] - q[1]);
@@ -14476,7 +14476,7 @@ try {
     await click(150, 450, { shift: true });                       // Plate A goes out
     assert.equal(await t('pp-name').textContent(), '2 parts');
     await t('distribute-horizontal').click();
-    assert.match(await prompt(), /^Distribute needs three or more objects \(a group counts as one\):?$/);
+    assert.match(await prompt(), /^Distribute needs three or more objects\. A group counts as one:?$/);
   });
 
   await step('TODO 36: dragging any selected part moves them all; arrows nudge, Mirror and Delete act on all; a click on one of them selects just it', async () => {
@@ -14555,7 +14555,7 @@ try {
     assert.equal(await t('pp-name').textContent(), '3 parts');
     assert.equal((await t('bar-group').getAttribute('title')).split('\n')[0], 'Group (G, Ctrl+G)');
     await page.keyboard.press('Control+g');
-    assert.match(await prompt(), /^Grouped 3 parts: a click on one selects the group, and it moves, turns and copies as one \(Ctrl\+Shift\+G ungroups\):?$/);
+    assert.match(await prompt(), /^Grouped 3 parts\. Click one to select the group\. The group moves, turns and copies as one part\. Ctrl\+Shift\+G ungroups:?$/);
     assert.equal(await t('placed-name').textContent(), 'Group of 3');
     assert.equal(await t('pp-name').textContent(), 'Group of 3');
     assert.equal(await page.locator('[data-testid=sec-part] h2').textContent(), 'Selected group');
@@ -14564,7 +14564,7 @@ try {
     assert.equal(await page.locator('[data-group=tools] .group-tag').count(), 1);
     assert.equal(await page.locator('[data-group=tools] .pick-badge').count(), 0, 'no pick-order numbers on a whole group');
     assert.equal(await t('members').locator('li').count(), 3);
-    assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}Group of 3 /);
+    assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}Group of 3\. /);
     assert.equal(await t('hint-pill').textContent(), 'A group moves, turns and copies as one part · Ctrl+Shift+G ungroups');
     const heads = await page.locator('[data-docker=drawing] > section.placedsec:not([hidden]) h2.sec').allTextContents();
     assert.deepEqual(heads.slice(0, 4), ['Selected group', 'Arrange', 'Duplicate', 'Group and lock']);      // 282b Q6 (board A2 order)
@@ -14595,7 +14595,7 @@ try {
     for (let i = 0; i < 3; i++) approx(a4[i][0] - a4[0][0], b4[i][0] - b4[0][0], 0.02, 'the group kept its shape');
     await page.keyboard.press('Control+z');
     await t('distribute-horizontal').click();
-    assert.match(await prompt(), /^Distribute needs three or more objects \(a group counts as one\):?$/);
+    assert.match(await prompt(), /^Distribute needs three or more objects\. A group counts as one:?$/);
     await click(858, 608, { shift: true });                        // takes the Dial out again
     assert.equal(await t('pp-name').textContent(), 'Group of 3');
     // a copy of a group is a group of its own
@@ -14608,7 +14608,7 @@ try {
     assert.equal(await nParts(), 4);
     // Ctrl+Shift+G ungroups: the parts stay selected, separate
     await page.keyboard.press('Control+Shift+g');
-    assert.match(await prompt(), /^Ungrouped: 3 parts are separate again, still selected:?$/);
+    assert.match(await prompt(), /^Ungrouped\. 3 parts are separate again and stay selected:?$/);
     assert.equal(await t('pp-name').textContent(), '3 parts');
     assert.equal(await t('bar-group').innerText(), 'Group');
     assert.equal(await page.locator('[data-group=tools] .pick-badge').count(), 3);
@@ -14653,7 +14653,7 @@ try {
     assert.equal(await padlocks(), 0);
     const p0 = await pos();
     await partTab(); await t('bar-lock').click();
-    assert.match(await prompt(), /^Plate A locked: it cannot be moved, turned, mirrored or deleted until you unlock it:?$/);
+    assert.match(await prompt(), /^Plate A locked\. Unlock before you move, turn, mirror or delete:?$/);
     assert.equal(await padlocks(), 1);
     assert.equal(await t('bar-lock').innerText(), 'Unlock'); assert.equal(await t('pp-lock').isVisible(), true);
     assert.equal(await t('bar-lock').innerText(), 'Unlock');
@@ -14903,7 +14903,7 @@ try {
     const lp2 = await at(60, (await guideVals())[0][1]), r2 = await rulerPoint('top', 300);
     await page.mouse.move(lp2.x, lp2.y); await page.mouse.down(); await page.mouse.move(r2.x, r2.y + 40, { steps: 3 }); await page.mouse.move(r2.x, r2.y, { steps: 3 }); await page.mouse.up();
     assert.equal(await guideLines(), 1);
-    assert.match(await prompt(), /^Guide Y \d+\.\d\d deleted: dropped on the ruler:?$/);
+    assert.match(await prompt(), /^Guide Y \d+\.\d\d deleted\. You dropped it on the ruler:?$/);
     // undo brings it back; the steps are named
     await page.keyboard.press('Control+z');
     assert.equal(await guideLines(), 2);
@@ -18007,7 +18007,7 @@ try {
     assert.equal(await t('text-hint').isVisible(), false);
     await page.locator('[data-tool=text]').click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Text');
-    assert.equal(await t('text-hint').textContent(), 'Text tool (T): click to place · type · drag a corner to change the height');
+    assert.equal(await t('text-hint').textContent(), 'Text tool: press T. Click to place. Type. Drag a corner to change the height');
     assert.equal(await t('textbar').isVisible(), true);
     assert.equal(await t('selbar').isVisible(), false, 'the text bar takes the place of the selection bar');
     assert.equal(await t('textbar').locator('strong').textContent(), 'Text');
@@ -23882,7 +23882,7 @@ try {
     await fire('drop', m.x, m.y);
     assert.deepEqual(await tabNames(), ['T50 part']);
     assert.equal(await entCount(), 2);
-    assert.match(await t('cmd-prompt').textContent(), /^T50 part opened as a new drawing: 2 entities\. Not saved yet: Save asks where$/);
+    assert.match(await t('cmd-prompt').textContent(), /^Opened T50 part as a new drawing: 2 objects\. Not saved yet\. Save asks for a location$/);
     await closeTabs(/./);
 
     // a drawing tab: the entities go in at the drop point, the app stays on the tab
@@ -23916,7 +23916,7 @@ try {
     await t('new-layout').click();
     m = await mid();
     await fire('drop', m.x, m.y);
-    assert.match(await t('cmd-prompt').textContent(), /^T50 part \(100\.00 × 60\.00 mm\) added to Layout 1/);
+    assert.match(await t('cmd-prompt').textContent(), /^Added T50 part, 100\.00 × 60\.00 mm, to Layout 1/);
     assert.deepEqual(await tabNames(), ['t50-target.dxf', 'Layout 1']);
     await page.locator('.tabs .dtab', { hasText: 't50-target' }).click();
     assert.equal(await entCount(), 2, 'the drawing tab is untouched');
@@ -24588,7 +24588,7 @@ try {
     p = await dim('PD_DIM_1'); near(p.a, [30, 60], 'the linked dimension follows the rectangle after its text grip was used'); near(p.b, [230, 60], 'both ends'); assert.ok(Math.abs(p.shift - 40) < 1, 'and keeps its text shift: ' + p.shift);
     await pick('aligned', 'PD_DIM_1'); await gripWhen(5);
     await drag([30, 60], [30, 90]);        // the first origin grip up 30: the line turns about its middle, the value is the new length
-    await said(/Dimension point moved: it measures 202\.\d\d/);
+    await said(/Dimension point moved\. It now measures 202\.\d\d/);
     p = await dim('PD_DIM_1'); near(p.a, [30, 90], 'the origin grip moved that measured point'); near(p.b, [230, 60], 'the other stays');
     assert.ok((await dimBlocks()).PD_DIM_1 && Math.abs(p.offset - -30) > 1, 'the dimension line stayed through its middle, so its offset from the new points changed: ' + p.offset);
     await undo(); p = await dim('PD_DIM_1'); near(p.a, [30, 60], 'one Undo puts the point back');
@@ -25337,7 +25337,7 @@ try {
     assert.deepEqual(await page.locator('[data-testid=bal-row].hi').evaluateAll((r) => r.map((x) => x.dataset.n)), ['2']);
     assert.equal(await t('bal-pick').getAttribute('aria-disabled'), 'false');
     await t('bal-pick').click();
-    assert.equal(await t('bal-dim').inputValue(), '120.0 ±0.1'); assert.match(await prompt(), /dimension "120\.0 ±0\.1" taken from the text under the arrow/);
+    assert.equal(await t('bal-dim').inputValue(), '120.0 ±0.1'); assert.match(await prompt(), /took dimension "120\.0 ±0\.1" from the text under the arrow/);
     await t('bal-tp').fill('+0.1'); await t('bal-tp').press('Enter');
     await t('bal-tm').fill('-0.1'); await t('bal-tm').press('Enter');
     await t('bal-note').fill('Overall <b>length</b>'); await t('bal-note').press('Enter');
@@ -25442,7 +25442,7 @@ try {
     await page.locator('[data-tool=select]').click();
     const bb = await boxOf(page.locator('[data-testid=balloon] .bal-c').first()); await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
     assert.equal(await t('bal-pick').getAttribute('aria-disabled'), 'true');
-    await t('bal-pick').click({ force: true }); assert.match(await prompt(), /this page has no text \(it is a picture\)/); assert.equal(await t('bal-dim').inputValue(), '');
+    await t('bal-pick').click({ force: true }); assert.match(await prompt(), /this page is a picture and has no text/); assert.equal(await t('bal-dim').inputValue(), '');
     await t('bal-dim').fill('42'); await t('bal-dim').press('Enter');
     assert.equal(await t('bal-sheets').isVisible(), false, 'one page: no switcher');
     const dls = await downloadsUtf8(() => page.keyboard.press('Control+s'), 1);
@@ -25934,10 +25934,10 @@ try {
     assert.ok((await prompt()).startsWith(MAIN), 'Esc drops the window'); assert.equal(await entCount(), 4);
     // eRase: click objects, Enter deletes them all in one step and Trim goes on
     await typeCmd('r');
-    assert.match(await prompt(), /^Select objects to erase \(0 picked/);
+    assert.match(await prompt(), /^Select objects to erase, then press Enter\. 0 selected/);
     await click(80, 50); await click(160, 50); await frames();
-    assert.match(await prompt(), /\(2 picked/); assert.equal(await t('trim-erase').count(), 2, 'what will go is marked');
-    await click(160, 50); assert.match(await prompt(), /\(1 picked/, 'a second click takes it out again');
+    assert.match(await prompt(), /Enter\. 2 selected\./); assert.equal(await t('trim-erase').count(), 2, 'what will go is marked');
+    await click(160, 50); assert.match(await prompt(), /Enter\. 1 selected\./, 'a second click takes it out again');
     await click(160, 50);
     await page.keyboard.press('Enter');
     assert.equal(await entCount(), 2); assert.equal(await t('tool-chip').textContent(), 'Tool: Trim', 'eRase does not leave Trim');
@@ -26106,7 +26106,7 @@ try {
     await click(150, 30);
     assert.match(await histLine(), /On a locked layer/); assert.ok((await prompt()).startsWith(MAIN), 'no fence was started');
     await typeCmd('r'); await click(150, 30); await click(80, 80);
-    assert.match(await prompt(), /\(1 picked/, 'only the unlocked line is picked');
+    assert.match(await prompt(), /Enter\. 1 selected\./, 'only the unlocked line is picked');
     await click(80, 80); await page.keyboard.press('Enter');
     assert.match(await histLine(), /Nothing picked to erase/); assert.equal(await entCount(), 2, 'the locked line is not deleted');
     await page.keyboard.press('Escape');
@@ -26776,7 +26776,7 @@ try {
     assert.match(await prompt(), /^Angle: \[Copy \/ Reference \/ Esc\]/);
     await page.keyboard.press('x'); await t('cmd-bar').waitFor(); await page.keyboard.press('Backspace');       // any key opens the bar during a command
     assert.deepEqual(await t('cmd-chip').allTextContents(), ['Copy', 'Reference']);
-    await typeCmd('r'); assert.match(await prompt(), /^Angle: Specify the reference angle <0>:/);
+    await typeCmd('r'); assert.match(await prompt(), /^Angle: Specify the reference angle in degrees, or click two points <0>:/);
     await typeCmd('30'); assert.match(await prompt(), /Specify the new angle or \[Points \/ Esc\] <0>:/);
     await shotBoth('rotate-reference', async () => { await hoverPreview(20, 60); });
     await typeCmd('90');
@@ -26813,7 +26813,7 @@ try {
 
     await start('sc');
     assert.match(await prompt(), /^Scale factor: \[Copy \/ Reference \/ Esc\]/);
-    await typeCmd('r'); assert.match(await prompt(), /^Scale factor: Specify reference length <1\.0000>:/);
+    await typeCmd('r'); assert.match(await prompt(), /^Scale factor: Specify reference length in mm, or click two points <1\.0000>:/);
     await typeCmd('0'); assert.match(await histLine(), /reference length must be above 0/);
     assert.match(await prompt(), /Specify reference length/); assert.deepEqual(end(await savedDoc()), [60, 30]);
     await typeCmd('10'); assert.match(await prompt(), /Specify the new length or \[Points \/ Esc\] <1\.0000>:/);
@@ -26849,14 +26849,14 @@ try {
     await page.locator('.dtab.on .tname').filter({ hasText: 'ref-layout.dxf' }).waitFor();
     await page.locator('[data-group=parts] [data-i="0"] .part-hit').click({ force: true });
     await typeCmd('ro'); assert.match(await prompt(), /\[Pivot \/ Copy \/ Reference \/ Esc\]/);
-    await typeCmd('r'); assert.match(await prompt(), /Specify the reference angle <0>:/);
-    await typeCmd('30'); assert.match(await prompt(), /Specify the new angle <0>:/); await typeCmd('90');
+    await typeCmd('r'); assert.match(await prompt(), /Specify the reference angle in degrees/);
+    await typeCmd('30'); assert.match(await prompt(), /Specify the new angle in degrees <0>:/); await typeCmd('90');
     assert.equal(await t('rot-angle').inputValue(), '60°');
     await page.keyboard.press('Escape');
     // Enter takes the <0> default at both layout prompts: reference 20, Enter (new 0) turns by -20
     await typeCmd('ro'); await typeCmd('r'); await typeCmd('20'); await typeCmd('');
     assert.equal(await t('rot-angle').inputValue(), '40°', 'Enter at the new angle takes 0');
-    await typeCmd('ro'); await typeCmd('r'); await typeCmd(''); assert.match(await prompt(), /Specify the new angle <0>:/); await typeCmd('25');
+    await typeCmd('ro'); await typeCmd('r'); await typeCmd(''); assert.match(await prompt(), /Specify the new angle in degrees <0>:/); await typeCmd('25');
     assert.equal(await t('rot-angle').inputValue(), '65°', 'Enter at the reference angle takes 0');
     // Esc partway through Reference changes nothing
     await typeCmd('ro'); await typeCmd('r'); await typeCmd('10'); await page.keyboard.press('Escape');
@@ -26941,7 +26941,7 @@ try {
     // typed 90 about a pivot outside the picture: the corner (0, 0) goes to (-20, 20), the picture is drawn turned
     await typeCmd('rotatebackground'); await said(/^Pivot:/);
     await typeCmd('-20,0'); await said(/^Angle: \[Reference \/ Esc\]/);        // no Copy for a picture
-    await typeCmd('c'); assert.match(await histLine(), /Copy is not offered/);
+    await typeCmd('c'); assert.match(await histLine(), /Copy is not available for the background picture/);
     await typeCmd('90');
     await inkIs(corners(-20, 20, 90), 'typed 90 about (-20, 0)');
     await waitSize('105.83', '52.92');                                          // Size stays the picture's own
@@ -26961,7 +26961,7 @@ try {
 
     // Reference with two typed points (45°), Esc half way, then the new angle 90: turned by 45
     await typeCmd('rbg'); await typeCmd('0,0'); await typeCmd('r');
-    await said(/Specify the reference angle <0>:/);
+    await said(/Specify the reference angle in degrees/);
     await typeCmd('0,0'); await said(/second point/);
     await page.keyboard.press('Escape'); await inkIs(corners(0, 0, 0), 'Esc mid-Reference');
     await typeCmd('rbg'); await typeCmd('0,0'); await typeCmd('r'); await typeCmd('0,0'); await typeCmd('10,10');
@@ -27019,7 +27019,7 @@ try {
     };
     await page.keyboard.press('Control+a'); await waitSel('5 selected');
     await typeCmd('mv'); assert.match(await prompt(), /Specify base point or \[Displacement\] <Displacement>:/);
-    await typeCmd('1,'); assert.match(await histLine(), /I do not understand/);
+    await typeCmd('1,'); assert.match(await histLine(), /Unknown input/);
     await click(20, 30); assert.match(await prompt(), /Specify second point or <use first point as displacement>:/);
     const target = await at(50, 50); await page.mouse.move(target.x, target.y); await frames();
     assert.equal(await t('mod-line').count(), 1);
@@ -27145,7 +27145,7 @@ try {
     await page.keyboard.press('Escape'); await page.keyboard.press('Control+a');
     await typeCmd('co'); await typeCmd('0,0'); await blur(); await page.keyboard.press('Control+z');
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
-    assert.match(await prompt(), /Copy ended: drawing or source objects changed/);
+    assert.match(await prompt(), /Copy ended because the drawing or source objects changed/);
     assert.deepEqual((await savedDoc()).entities, before.entities);
 
     await page.keyboard.press('Control+a'); await typeCmd('copy'); await typeCmd('0,0');
@@ -27198,7 +27198,7 @@ try {
       [97, 0], [75, 0], [76, 1], [98, 0]]));
     await openGrips(writeDxf(mixed), 'copy-mixed.dxf'); const mixedBefore = await savedDoc();
     await page.keyboard.press('Control+a'); await menuItem('Modify', 'Copy');
-    await typeCmd('1,'); assert.match(await histLine(), /I do not understand/);
+    await typeCmd('1,'); assert.match(await histLine(), /Unknown input/);
     await typeCmd('0,0');
     await shotBoth('copy', async () => { const p = await at(20, 10); await page.mouse.move(p.x, p.y); await cmdLine().focus(); await frames(); });
     assert.equal(await t('mod-line').count(), 1);
@@ -27422,7 +27422,7 @@ try {
     await page.keyboard.press('Control+a'); await typeCmd('ro');
     assert.equal(await prompt(), 'Pivot:'); assert.equal(await t('tool-chip').textContent(), 'Tool: Rotate');
     assert.equal(await page.locator('nav.rail [data-tool=rotate]').count(), 0);
-    await typeCmd('1,'); assert.match(await histLine(), /I do not understand/);
+    await typeCmd('1,'); assert.match(await histLine(), /Unknown input/);
     await click(20.2, 30.2); assert.match(await prompt(), /^Angle:/);
     const p = await at(20, 70); await page.mouse.move(p.x, p.y); await frames();
     assert.equal(await t('mod-line').count(), 1);
@@ -27517,10 +27517,10 @@ try {
     await page.keyboard.press('Control+a'); await typeCmd('sc');
     assert.equal(await prompt(), 'Base point:'); assert.equal(await t('tool-chip').textContent(), 'Tool: Scale');
     assert.equal(await page.locator('nav.rail [data-tool=scale]').count(), 0);
-    await typeCmd('1,'); assert.match(await histLine(), /I do not understand/);
+    await typeCmd('1,'); assert.match(await histLine(), /Unknown input/);
     await click(20.2, 30.2); assert.match(await prompt(), /^Scale factor:/);
     for (const invalid of ['0', '-2', '1,', '1e309']) {
-      await typeCmd(invalid); assert.match(await histLine(), /I do not understand.*number above 0/);
+      await typeCmd(invalid); assert.match(await histLine(), /Unknown input.*number above 0/);
       assert.match(await prompt(), /^Scale factor:/); assert.deepEqual((await savedDoc()).entities, before.entities);
     }
     for (const word of ['abc', 'NaN', 'Infinity']) {
@@ -27593,7 +27593,7 @@ try {
       assert.deepEqual((await savedDoc()).entities, before.entities);
     };
     await extStd();
-    assert.equal(await prompt(), 'Select boundary edges (click adds or takes out), Enter = all [mOde]:'); assert.equal(await t('tool-chip').textContent(), 'Tool: Extend');
+    assert.equal(await prompt(), 'Select boundary edges. Click adds or removes one. Enter = all [mOde]:'); assert.equal(await t('tool-chip').textContent(), 'Tool: Extend');
     assert.equal(await page.locator('nav.rail [data-tool=extend]').count(), 0);
     await click(80, 30); await frames(); assert.equal(await t('trim-edge').count(), 1);
     await page.keyboard.press('Enter'); assert.equal(await prompt(), 'Click near the end of a line, arc, spline or open polyline to extend [mOde]. Enter or Esc ends:');
@@ -27887,7 +27887,7 @@ try {
     assert.equal(await prompt(), 'Select first object or [Undo/Polyline/Radius/Trim/Multiple]:'); assert.equal(await t('tool-chip').textContent(), 'Tool: Fillet');
     assert.equal(await page.locator('nav.rail [data-tool=fillet]').count(), 0);
     await typeCmd('r'); assert.equal(await prompt(), 'Fillet radius <5>:');
-    await typeCmd('-1'); assert.match(await histLine(), /I do not understand.*0 or more/); await typeCmd('5');
+    await typeCmd('-1'); assert.match(await histLine(), /Unknown input.*0 or more/); await typeCmd('5');
     await click(40, 20); assert.match(await prompt(), /^Select second object or shift-select/);
     const hover = await at(60, 40); await page.mouse.move(hover.x, hover.y); await frames();
     assert.equal(await t('mod-preview').count(), 3, 'two trimmed lines and the arc are previewed');
@@ -28987,7 +28987,7 @@ try {
     for (const [name, n] of Object.entries(objN)) assert.equal(layN[name], n, name);
     await t('ptab-objects').click();
     assert.match(await t('obj-count').textContent(), /^20 objects/);
-    assert.equal(await t('entities').textContent(), 'Entities 20');
+    assert.equal(await t('entities').textContent(), 'Objects 20');
     await t('ptab-drawing').click();
     await closeTabs(/sample/);                                                  // back to the objects.dxf tab for the steps below
   });
@@ -29003,7 +29003,7 @@ try {
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
     const later = page.locator('.layer[data-file-layer]', { hasText: 'Later' });
     assert.equal(await later.locator('.lbl').textContent(), '2');
-    assert.equal(await t('entities').textContent(), 'Entities 3');
+    assert.equal(await t('entities').textContent(), 'Objects 3');
     await t('ptab-objects').click();
     assert.match(await t('obj-count').textContent(), /^3 objects/);
     assert.equal(await oLayer('Later').locator('.ocnt').textContent(), '2');
@@ -29536,7 +29536,7 @@ try {
         assert.equal(await page.locator('.dtab.on .dot').count(), 1, 'a failed backup keeps the edit dirty');
       }
       await page.evaluate((path) => { window.__fail308 = ''; delete window.__files308[path]; }, path);
-      await page.keyboard.press('Control+s'); await said(/No backup: the original was not found/);
+      await page.keyboard.press('Control+s'); await said(/No backup\. Could not find the original file/);
       assert.deepEqual((await disk())[path], first, 'one Undo restores the drawing, even when the original was deleted');
       assert.deepEqual(await page.evaluate(() => window.__log308.dialogs), []);
       const beforeAs = (await disk())[path];
@@ -29979,7 +29979,7 @@ try {
         }, { exists, message });
         await p.locator('[data-menu=File]').click();
         await p.getByRole('menuitem').filter({ hasText: '1  recent.dxf' }).click();
-        const expected = forget ? 'recent.dxf: not found (moved or deleted), so it is off Recent files' : 'Open failed: ' + message;
+        const expected = forget ? 'recent.dxf: not found. The file was moved or deleted. Removed it from Recent files' : 'Open failed: ' + message;
         await p.waitForFunction((expected) => document.querySelector('[data-testid=cmd-prompt]').textContent === expected, expected);
         assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('pd-recent'))), forget ? [] : ['C:/jobs/recent.dxf'], exists);
       }
@@ -30376,7 +30376,7 @@ try {
       assert.equal(await page.evaluate(() => window.__exp109c2.svgs.length), 1, 'only the SVG went through the text write');
       // a canvas that makes no picture: a note, no file (never a blank one)
       await page.evaluate(() => { window.__toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (cb) { cb(null); }; });
-      await pngOpen(); await t('export-dxf-go').click(); await said(/PNG not written/);
+      await pngOpen(); await t('export-dxf-go').click(); await said(/Could not write the PNG at this size/);
       await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = window.__toBlob; });
       assert.equal(await page.evaluate(() => window.__exp109c2.wrote.length), 3, 'a null toBlob writes no file');
       assert.equal(await page.locator('.tabs .dtab.on .dot').count(), 0, 'the open drawing stays clean');
@@ -30386,7 +30386,7 @@ try {
       await t('picker').setInputFiles({ name: 'png-flat.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(flat)) });
       await waitTab(page, 'png-flat.dxf'); await pngOpen(); await t('export-dxf-scale').fill('20'); await t('export-dpi').fill('1200'); await t('export-dxf-go').click();
       const capped = Buffer.from((await pngWrote(4)).bytes), ci = await pngInfo(capped);
-      const said2 = (await said(/Exported png-flat-export\.png\. PNG at (\d+) dpi \(largest that fits\)/)).match(/PNG at (\d+) dpi/);
+      const said2 = (await said(/Exported png-flat-export\.png\. PNG at (\d+) dpi\. This is the largest that fits/)).match(/PNG at (\d+) dpi/);
       assert.ok(ci.w <= 16384 && ci.w > 16000, 'width under the side cap: ' + ci.w);
       assert.ok(Math.abs(ci.w - 602 / 25.4 * Number(said2[1])) <= 1, `width ${ci.w} = 602 mm at ${said2[1]} dpi`);
       for (const theme of ['light', 'dark']) assert.ok(readFileSync(`${shotDir}/export-png-${theme}.png`).length > 1000);
@@ -30628,7 +30628,7 @@ try {
     await menuItem('File', 'Export for cutter…'); await dlg.waitFor();
     assert.equal(await t('cutter-name').textContent(), 'cut-plate-cutter.dxf');
     assert.equal(await t('cutter-tol').inputValue(), '0.01');
-    assert.match(await dlg.textContent(), /Line widths are not written \(cutters ignore them\)\./);
+    assert.match(await dlg.textContent(), /The export does not write line widths\. Cutters ignore them\./);
     assert.equal(await t('cutter-left').textContent(), '1 text / fill object left out');
     for (const bad of ['abc', '0', '-1']) {
       await t('cutter-tol').fill(bad);
@@ -30860,7 +30860,7 @@ try {
     });
     await menuItem('Modify', 'Text to outlines');
     await txoDone('83 bundled');
-    assert.equal(await prompt(), '1 text → 8 outlines. Font file not found, used the fallback font (Segoe UI → Liberation Sans). Ctrl+Z takes them back', 'TODO 83: a denied Windows read still loads the embedded font');
+    assert.equal(await prompt(), '1 text → 8 outlines. Could not find a font file. Used the fallback font: Segoe UI → Liberation Sans. Ctrl+Z takes them back', 'TODO 83: a denied Windows read still loads the embedded font');
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+a');
     await page.evaluate(() => { window.__fontDenied = false; window.__fontReads.length = 0; });
@@ -30890,13 +30890,13 @@ try {
     await page.locator('[data-tool=select]').click();                                       // the text tool's own prompt would cover the message
     await menuItem('Modify', 'Text to outlines');
     await txoDone(2);
-    assert.equal(await prompt(), '1 text → 5 outlines. Font file not found, used the fallback font (Arial → Liberation Sans). Ctrl+Z takes them back');
+    assert.equal(await prompt(), '1 text → 5 outlines. Could not find a font file. Used the fallback font: Arial → Liberation Sans. Ctrl+Z takes them back');
     await page.keyboard.press('Control+z');
     // nothing selected: the command asks for text, Enter runs it on what was picked
     await page.locator('[data-tool=select]').click();
     await click(150, 20);
     await typeCmd('txo');
-    assert.equal(await prompt(), 'Text to outlines: select the texts (click or drag a box), then press Enter');
+    assert.equal(await prompt(), 'Text to outlines: select the texts, then press Enter. Click them or drag a box');
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Enter');                                                      // on the drawing, as the prompt says
     await txoDone(3);
@@ -32251,12 +32251,12 @@ try {
     await shotBoth('layout-dim-selected-grips');
     // the second origin grip goes 50 right: the dimension measures 250
     await drag([300, 150], [350, 150]);
-    await said(/Dimension point moved: it measures 2(49|50)\.\d\d/);       // a pixel is ~0.3 mm at this zoom
+    await said(/Dimension point moved\. It now measures 2(49|50)\.\d\d/);       // a pixel is ~0.3 mm at this zoom
     let p = await params('linear'); near(p.b, [350, 150], 'the origin grip moved that measured point'); near(p.a, [100, 150], 'the other stays');
     await undo(); p = await params('linear'); near(p.b, [300, 150], 'one Undo puts it back');
     await pickLinear(); await drag([300, 150], [380, 150], true);
     await said(/Move cancelled/); p = await params('linear'); near(p.b, [300, 150], 'Esc mid-drag: the point stays');
-    await pickLinear(); await drag([300, 150], [350, 150]); await said(/it measures 2(49|50)\.\d\d/);
+    await pickLinear(); await drag([300, 150], [350, 150]); await said(/It now measures 2(49|50)\.\d\d/);
     // radius: three grips; the centre grip moves it
     const rm = dimTextMiddle(dimGeom('radius', await params('radius'), 1, 2).text);
     await page.keyboard.press('Escape'); await click(...rm); await frames(); await gripWhen(3);
@@ -32300,7 +32300,7 @@ try {
     await grip([300, 150]);
     await moveTo([350, 150]);
     await shotBoth('layout-dim-grip-hot');
-    await put([350, 150]); await said(/Dimension point moved: it measures 2(49|50)\.\d\d/);
+    await put([350, 150]); await said(/Dimension point moved\. It now measures 2(49|50)\.\d\d/);
     let p = await params('linear'); near(p.b, [350, 150], 'click then click moved that measured point'); near(p.a, [100, 150], 'the other stays');
     await undo(); p = await params('linear'); near(p.b, [300, 150], 'one Undo for the two clicks');
     // Esc after the first click: nothing changes, and the next click does not put anything down
@@ -34076,7 +34076,7 @@ try {
     await menuItem('View', 'Theme: dark'); await page.screenshot({ path: `${shotDir}/combine-ribbon-1024-dark.png` });
     await page.setViewportSize(wide);
     await key('Control+l');
-    await said(/^Combine: 3 outlines are one object \(Combined 1\) with the colour, width and layer of the last one picked \(Top\); the fill has even-odd holes/);
+    await said(/^Combine: 3 outlines are one object, Combined 1\. It takes the colour, width and layer of the last selected outline, layer Top\. The fill has even-odd holes/);
     assert.equal(await entCount(), 2); await waitSel('1 selected');
     await page.waitForFunction(() => document.querySelector('[data-testid=prop-chip]')?.textContent === 'Combined (3 outlines)');
     assert.equal(await t('prop-chip').textContent(), 'Combined (3 outlines)');
@@ -34103,7 +34103,7 @@ try {
 
     // click by click: the circle first, then the big square; the square (the lowest in draw order) is the last pick and gives its layer
     await page.keyboard.press('Escape'); await click(65, 60); await click(20, 60, { shift: true }); await waitSel('2 selected');
-    await menuItem('Modify', 'Combine'); await said(/^Combine: 2 outlines are one object \(Combined 1\) .*last one picked \(Cut\)\. Ctrl\+Z/);
+    await menuItem('Modify', 'Combine'); await said(/^Combine: 2 outlines are one object, Combined 1\. .*last selected outline, layer Cut\. Ctrl\+Z/);
     saved = await savedDoc();
     assert.deepEqual(saved.entities.map((e) => [e.type, e.layer]), [['INSERT', 'Cut'], ['LWPOLYLINE', 'Top'], ['TEXT', 'Cut']]);
     await page.keyboard.press('Control+z'); assert.equal(await entCount(), 4);
@@ -34171,9 +34171,9 @@ try {
     // refusals: a placed part, a locked object, one object: a status-line reason, nothing changes, no Undo step
     const park = () => page.mouse.move(2, 2);       // a pointer resting 300 ms on a selected line's grip opens its Grip options list (163a), which eats the next click: leave the grip at once
     await click(100, 475); await park(); await page.locator('[data-group=parts] .part-hit:not(.ob)').first().click({ force: true, modifiers: ['Shift'] }); await readout(/^2 parts/);
-    await key('Control+l'); await said(/^Combine works on loose layout outlines; open the part as a drawing to combine there/);
+    await key('Control+l'); await said(/^Combine works on loose layout outlines\. To combine inside a part, open the part as a drawing/);
     await page.keyboard.press('Escape'); await click(450, 200); await park(); await click(450, 100, { shift: true }); await readout(/^2 parts/);
-    await key('Control+l'); await said(/^Combine: a locked or hidden object is in the pick/);
+    await key('Control+l'); await said(/^Combine: a locked or hidden object is in the selection/);
     await page.keyboard.press('Escape'); await click(100, 475); await park(); await one();
     await key('Control+l'); await said(/^Combine: select at least 2 outlines first/);
     assert.equal(await nParts(), n0); assert.equal((await labels()).length, l0, 'no Undo step for a refusal');
@@ -34181,7 +34181,7 @@ try {
     // Combine: the circle first, the big square, the filled crossing square last (it decides the look and the fill)
     await pickRing();
     await key('Control+l');
-    await said(/^Combine: 3 outlines are one object \(Combined 1\) with the colour, width and layer of the last one picked \(0\); the fill has even-odd holes/);
+    await said(/^Combine: 3 outlines are one object, Combined 1\. It takes the colour, width and layer of the last selected outline, layer 0\. The fill has even-odd holes/);
     assert.equal(await nParts(), n0 - 2); assert.equal((await labels()).at(-1), 'Combine'); assert.equal((await labels()).length, l0 + 1, 'one Undo step');
     await one();
     await page.waitForFunction(() => document.querySelector('[data-testid=prop-chip]')?.textContent === 'Combined (3 outlines)');
@@ -34201,14 +34201,14 @@ try {
     // Undo and Redo; Break Apart (Ctrl+K) gives the outlines back in one step; Undo brings the Combined object back
     await key('Control+z'); assert.equal(await nParts(), n0); await readout(/^3 parts/);
     await key('Control+y'); assert.equal(await nParts(), n0 - 2);
-    await click(100, 475); await key('Control+k'); await said(/^Break Apart: the Combined object is separate outlines, still selected/);
+    await click(100, 475); await key('Control+k'); await said(/^Break Apart: the Combined object is now separate outlines and stay selected/);
     assert.equal(await nParts(), n0); assert.equal((await labels()).at(-1), 'Break Apart'); await readout(/^3 parts/);
     assert.equal(await red(120, 420), true, 'each closed outline is filled again, on its own');
     await key('Control+z'); assert.equal(await nParts(), n0 - 2); assert.equal((await labels()).at(-1), 'Combine');
 
     // a group and the Combined object picked together: each splits by its own rule, one Undo
     await page.keyboard.press('Escape'); await click(450, 300); await click(100, 475, { shift: true }); await readout(/^3 parts/);
-    await key('Control+k'); await said(/^Break Apart: the Combined object is separate outlines/);
+    await key('Control+k'); await said(/^Break Apart: the Combined object is now separate outlines/);
     assert.equal(await nParts(), n0); assert.equal((await labels()).length, l0 + 2, 'one step for both');
     await page.keyboard.press('Escape'); await click(450, 300); await one();
     await key('Control+z'); assert.equal(await nParts(), n0 - 2); await page.keyboard.press('Escape'); await click(450, 300); await readout(/^2 parts|Group/);
@@ -34222,7 +34222,7 @@ try {
     assert.equal(await red(150, 475), false, 'the hole is still there'); assert.equal(await red(275, 475), false); assert.equal(await red(120, 420), true);
     await click(100, 475); await page.waitForFunction(() => document.querySelector('[data-testid=prop-chip]')?.textContent === 'Combined (3 outlines)');
     await shoot('combine-layout-reopened');
-    await key('Control+k'); await said(/^Break Apart: the Combined object is separate outlines/); assert.equal(await nParts(), n0);
+    await key('Control+k'); await said(/^Break Apart: the Combined object is now separate outlines/); assert.equal(await nParts(), n0);
     await closeTabs(/./);
 
     // Compare: the picked snapshot's drawing is combined and Compare shows it at once; a hidden snapshot gives the note
@@ -34234,7 +34234,7 @@ try {
     await waitTab(page, 'Compare');
     await t('cmp-eye').first().click(); await key('Control+l'); await said(/^Show .* to edit$/);
     await t('cmp-eye').first().click();
-    await key('Control+a'); await key('Control+l'); await said(/^Combine: 3 outlines are one object \(Combined 1\)/);
+    await key('Control+a'); await key('Control+l'); await said(/^Combine: 3 outlines are one object, Combined 1\./);
     await shoot('combine-compare');
     await page.locator('.dtab').filter({ has: page.locator('.tname', { hasText: /^cmp218b.dxf$/ }) }).click();
     assert.equal(await entCount(), 1, 'the snapshot\'s drawing holds one Combined object');
@@ -34466,7 +34466,7 @@ try {
       await page.locator('[data-menu=Modify]').click(); await tick().click(); await remembered(true);
       for (const cmd of ['frontminus', 'backminus']) {
         await page.keyboard.press('Control+a'); await typeCmd(cmd);
-        assert.match(await prompt(), /nothing is left, nothing changed/);
+        assert.match(await prompt(), /nothing is left\. Nothing changed/);
         assert.equal(await entCount(), 2);
         assert.deepEqual(await histLabels(), ['Start']);
       }
@@ -34491,7 +34491,7 @@ try {
     await waitTab(page, 'shaping-block.dxf');
     await page.keyboard.press('Control+a');
     await typeCmd('weld');
-    assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm²; 1 block skipped: explode it first. Ctrl+Z puts the originals back');
+    assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm². Skipped 1 block. Explode it first. Ctrl+Z puts the originals back');
     assert.equal(await entCount(), 2, 'the welded outline and the block, whole');
     await page.keyboard.press('Control+z');
     await closeTabs(/./);
@@ -34510,7 +34510,7 @@ try {
     await t('ptab-drawing').click();
     // clicking the locked outline does not pick it (so Weld never gets it), and says why
     await click(190, 170);
-    assert.equal(await prompt(), 'Layer Cut is locked: unlock it in the Objects tab to pick this');
+    assert.equal(await prompt(), 'Layer Cut is locked. Unlock it in the Objects tab to select this');
     await click(110, 100);
     await waitSel('1 selected');
     await typeCmd('weld');
@@ -34705,7 +34705,7 @@ try {
     assert.deepEqual(pts(again.entities.filter((e) => e.layer === 'CUT' && e.type === 'LWPOLYLINE'), 10), bx, 'the same points after reopening');
     await page.locator('[data-tool=select]').click(); await page.keyboard.press('Control+a');
     await menuItem('Modify', 'Text to outlines');
-    assert.equal(await prompt(), 'Text to outlines: select the texts (click or drag a box), then press Enter');
+    assert.equal(await prompt(), 'Text to outlines: select the texts, then press Enter. Click them or drag a box');
     await page.keyboard.press('Escape');
     await closeTabs(/./);
   });
@@ -35938,7 +35938,7 @@ try {
     const N = 20000, frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const drawn = async () => Number(await t('drawing').getAttribute('data-drawn'));
     await t('picker').setInputFiles({ name: 'big.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(bigDoc(N))) });
-    await page.waitForFunction((n) => document.body.textContent.includes('Entities ' + n), N, { timeout: 60000 });
+    await page.waitForFunction((n) => document.body.textContent.includes('Objects ' + n), N, { timeout: 60000 });
     await t('canvas').getByRole('button', { name: 'Fit', exact: true }).click(); await frame();
     const all = await drawn();
     assert.ok(all > N * 0.8, `fitted, nearly everything draws: ${all}`);
@@ -39552,12 +39552,12 @@ try {
     for (const theme of ['light', 'dark']) {
       await menuItem('View', 'Theme: ' + theme);
       await click(150, 100); await waitSel('0 selected');
-      assert.equal(await prompt(), 'Layer Locked member is locked: unlock it in the Objects tab to pick this');
+      assert.equal(await prompt(), 'Layer Locked member is locked. Unlock it in the Objects tab to pick this');
       assert.equal(await t('grip').count(), 0); assert.equal(await t('drawing-group-box').count(), 0);
       await page.screenshot({ path: `${shotDir}/97b-locked-${theme}.png` });
     }
     await menuItem('View', 'Theme: light');
-    const locked = 'Layer Locked member is locked: unlock it in the Objects tab to pick this';
+    const locked = 'Layer Locked member is locked. Unlock it in the Objects tab to pick this';
     await boxSelect('crossing', [await at(210, 120), await at(150, 90)]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'crossing a group with a locked member says why');
     await boxSelect('window', [await at(215, 125), await at(240, 145)]); assert.match(await prompt(), /^0 entities inside the box/);
     await boxSelect('window', [await at(90, 170), await at(210, 90)]); await waitSel('0 selected'); assert.equal(await prompt(), locked, 'a window round it says so too');
@@ -40141,14 +40141,14 @@ try {
     const text = await prompt(), doc = await savedDoc();
     assert.deepEqual(types97d(doc).sort(), ['ELLIPSE', 'LINE', 'LWPOLYLINE']);
     assert.match(text, /Joined 2 objects into 1 polyline/);
-    assert.match(text, /1 object not joined: ends do not touch \(Join gaps can close them\)/);
+    assert.match(text, /Did not join 1 object: ends do not touch\. Join gaps can close them/);
     assert.match(text, /1 skipped: ellipses and splines are not joined/);
     assert.equal((await histLabels()).at(-1), 'Join 2');
     await key97c('Control+z'); assert.equal((await savedDoc()).entities.length, 4);
     await key97c('Escape');
     const steps = (await histLabels()).length;
     await typeCmd('j'); await click(150, 100); await click(300, 140); await key97c('Enter');
-    assert.match(await prompt(), /Nothing joined\. 2 objects not joined: ends do not touch/);
+    assert.match(await prompt(), /Nothing joined\. Did not join 2 objects: ends do not touch/);
     assert.equal((await histLabels()).length, steps, 'nothing joined makes no undo step');
     assert.equal((await savedDoc()).entities.length, 4);
     await closeTabs(/./);
@@ -40321,7 +40321,7 @@ try {
     const gap = () => { const raw = newDoc(4); addEntities(raw, dxfLine(100, 100, 100, 160, { aci: 3 }), dxfLine(140, 200, 200, 200)); return raw; };
     await open97c(gap(), 'join290b.dxf');
     await key97c('Control+a'); await typeCmd('join');
-    await said(/Nothing joined\. 2 objects not joined: ends do not touch/);       // Far ends Off is today's Join
+    await said(/Nothing joined\. Did not join 2 objects: ends do not touch/);       // Far ends Off is today's Join
     assert.deepEqual(types97d(await savedDoc()), ['LINE', 'LINE']);
     await key97c('Escape'); await typeCmd('join'); await said(/Far ends \[Off \/ Extend \/ Straight\] <Off>/);
     await typeCmd('straight'); await said(/<Straight>/);
@@ -40868,7 +40868,7 @@ try {
     await key97c('Control+z'); await clear97g2();
     await t('ptab-objects').click(); await page.locator('.or.layer[data-layer=Locked] [data-act=lock]').click();
     await clear97g2(); await typeCmd('stretch'); assert.equal(await prompt(), 'Select objects:'); await drag97d(210, 150, 190, 90); await displacement97g2();
-    assert.match(await prompt(), /Layer Locked is locked: unlock it in the Objects tab to move this/);
+    assert.match(await prompt(), /Layer Locked is locked\. Unlock it in the Objects tab to move this/);
     const out = await savedDoc(); assert.deepEqual(lineEnds97c(out)[0], [100, 100, 210, 105]); assert.deepEqual(lineEnds97c(out).at(-1), [100, 140, 200, 140]);
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
@@ -41025,15 +41025,15 @@ try {
     await open97c(doc97h(), 'reverse97h.dxf');
     await typeCmd('reverse'); assert.equal(await prompt(), 'Select objects:');
     await click(150, 100); await click(320, 100); await key97c('Enter');
-    assert.equal(await prompt(), '2 found, 1 were filtered out. 1 object(s) direction has been reversed.');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.');
     assert.deepEqual(start97h(await savedDoc()), [200, 160], 'the start is the old end');
     assert.equal((await histLabels()).at(-1), 'Reverse');
     await key97c('Control+z'); assert.deepEqual(start97h(await savedDoc()), [100, 100]);
     const steps = (await histLabels()).length;
     await typeCmd('reverse'); await click(320, 100); await key97c('Enter');
-    assert.equal(await prompt(), '1 found, 1 were filtered out.'); assert.equal((await histLabels()).length, steps, 'nothing reversible makes no undo step');
+    assert.equal(await prompt(), 'Found 1. Filtered out 1.'); assert.equal((await histLabels()).length, steps, 'nothing reversible makes no undo step');
     await key97c('Control+a'); await typeCmd('reverse');
-    assert.equal(await prompt(), '3 found, 1 were filtered out. 2 object(s) direction has been reversed.', 'a selection made first runs at once');
+    assert.equal(await prompt(), 'Found 3. Filtered out 1. 2 object(s) direction has been reversed.', 'a selection made first runs at once');
     let raw = await savedDoc();
     assert.deepEqual(start97h(raw), [200, 160]); assert.deepEqual(lineEnds97c(raw)[0], [180, 220, 100, 220]);
     assert.deepEqual((await histLabels()).slice(steps - 1), ['Reverse'], 'one step for the whole selection (it takes the place of the one taken back)');
@@ -41047,9 +41047,9 @@ try {
     await open97c(raw, 'reverse97h-lock.dxf'); await t('ptab-objects').click();
     await page.locator('[data-testid=obj-tree] .or.layer[data-layer="Locked"] [data-act=lock]').click(); await t('ptab-drawing').click();
     await key97c('Control+a'); await typeCmd('reverse');
-    assert.equal(await prompt(), '3 found, 1 were filtered out. 2 object(s) direction has been reversed.', 'Select all leaves a locked layer out of the selection');
+    assert.equal(await prompt(), 'Found 3. Filtered out 1. 2 object(s) direction has been reversed.', 'Select all leaves a locked layer out of the selection');
     await key97c('Control+z'); await typeCmd('reverse'); await click(150, 100); await drag97d(80, 280, 200, 320); await key97c('Enter');
-    assert.equal(await prompt(), '2 found, 1 were filtered out. 1 object(s) direction has been reversed.', 'a window round the locked line counts it as filtered out');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.', 'a window round the locked line counts it as filtered out');
     assert.deepEqual(lineEnds97c(await savedDoc()), [[100, 220, 180, 220], [100, 300, 180, 300]], 'the locked line did not turn');
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
@@ -41070,11 +41070,11 @@ try {
     await page.locator('[data-ribbon-tab=Home]').click(); assert.equal(await reverseBtn97h().isEnabled(), true);
     await key97c('Escape'); await reverseBtn97h().click(); assert.equal(await prompt(), 'Select objects:');
     await click(150, 100); await click(320, 100); await key97c('Enter');
-    assert.equal(await prompt(), '2 found, 1 were filtered out. 1 object(s) direction has been reversed.');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.');
     assert.equal(await goesRight(), false); assert.equal(layoutFromRaw(await savedDoc()).placed.length, 3);
     await key97c('Control+z'); assert.equal(await goesRight(), true);
     await key97c('Control+a'); await typeCmd('reverse');
-    assert.equal(await prompt(), '2 found, 1 were filtered out. 1 object(s) direction has been reversed.', 'the placed part is not counted: it is not an object');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.', 'the placed part is not counted: it is not an object');
     assert.equal(await goesRight(), false);
     await key97c('Control+z'); assert.equal(await goesRight(), true);
     await closeTabs(/./); assert.deepEqual(errors, []);
@@ -41710,7 +41710,7 @@ try {
       for (let i = 0; i < after.length; i++) for (let axis = 0; axis < 4; axis++) approx(after[i][axis] - before[i][axis], after[0][axis] - before[0][axis], .001, 'one block keeps spacing');
       assert.equal(await t('arrange-rel').inputValue(), 'first', 'Relative to unchanged');
       assert.deepEqual((await histLabels()).slice(labels.length), ['Centre on page']);
-      await typeCmd('cp'); assert.equal(await said(/^Already centred \(nothing moved\)$/), 'Already centred (nothing moved)');
+      await typeCmd('cp'); assert.equal(await said(/^Already centred\. Nothing moved$/), 'Already centred. Nothing moved');
       assert.deepEqual((await histLabels()).slice(labels.length), ['Centre on page'], 'no-op adds no Undo');
       if (kind === 'two') for (const theme of ['light', 'dark']) {
         await menuItem('View', 'Theme: ' + theme); await t('centre-on-page').scrollIntoViewIfNeeded(); await frames();
@@ -41764,7 +41764,7 @@ try {
     approx((Math.min(...h1.map((b) => b[0])) + Math.max(...h1.map((b) => b[2]))) / 2, 500, .001, 'cph centres X on the sheet');
     for (let i = 0; i < 2; i++) { approx(h1[i][1], before[i][1], .001, 'cph keeps Y'); approx(h1[i][0] - h1[0][0], before[i][0] - before[0][0], .001, 'cph keeps the gap'); }
     assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page horizontally']);
-    await typeCmd('cph'); assert.equal(await said(/^Already centred \(nothing moved\)$/), 'Already centred (nothing moved)');
+    await typeCmd('cph'); assert.equal(await said(/^Already centred\. Nothing moved$/), 'Already centred. Nothing moved');
     await key97c('Control+z'); assert.deepEqual(await boxes(), before, 'one Undo restores');
     await typeCmd('cpv');
     const v1 = await boxes();
@@ -41796,7 +41796,7 @@ try {
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
   await step('TODO 265: center on first in drawing, layout and Compare, groups, one Undo and guards', async () => {
-    const need = 'Center: select two or more objects; the first selected stays put';
+    const need = 'Center: select two or more objects. The first selected object stays in place';
     for (const tab of ['drawing', 'layout', 'Compare', 'group']) {
       const raw = doc97i2();
       if (tab === 'group') raw.groups = [{ members: [1, 2], name: '', description: '', unnamed: true, selectable: true }];
@@ -41815,7 +41815,7 @@ try {
       const before = tab === 'layout' ? await selBoxes() : boxes97i2(raw);
       if (tab === 'drawing') {
         await typeCmd('zw'); await typeCmd('centre');
-        assert.match(await said(/^Drag a box with the left button to zoom into it \(Esc cancels\):$/), /zoom into it/, 'running command keeps the word');
+        assert.match(await said(/^Drag a box with the left button to zoom into it\. Esc cancels:$/), /zoom into it/, 'running command keeps the word');
         await key97c('Escape');
         await t('cmd-echo').click(); await cmdLine().fill('center'); await page.keyboard.press('Escape');
       }
@@ -41829,7 +41829,7 @@ try {
       for (const axis of [0, 1]) approx((second[axis] + second[axis + 2]) / 2, (after[0][axis] + after[0][axis + 2]) / 2, .001, 'both centres meet');
       if (tab === 'group') for (const axis of [0, 1, 2, 3]) approx(after[1][axis] - before[1][axis], after[2][axis] - before[2][axis], .001, 'group moves as one');
       assert.deepEqual((await histLabels()).slice(labels.length), ['Centre on first']);
-      await typeCmd('centre'); assert.equal(await said(/^Already centred \(nothing moved\)$/), 'Already centred (nothing moved)');
+      await typeCmd('centre'); assert.equal(await said(/^Already centred\. Nothing moved$/), 'Already centred. Nothing moved');
       assert.deepEqual((await histLabels()).slice(labels.length), ['Centre on first']);
       if (tab === 'drawing') for (const theme of ['light', 'dark']) {
         await menuItem('View', 'Theme: ' + theme);
@@ -41859,7 +41859,7 @@ try {
 
   await step('TODO 291: Last selected and Point align in every tab, snapped click, typed point, Esc and one Undo', async () => {
     const shotDir = 'shots-291'; mkdirSync(shotDir, { recursive: true });
-    const pointPrompt = 'Align: click the point (snaps on), or type X,Y';
+    const pointPrompt = 'Align: click the point, or type X,Y. Snaps are on';
     for (const tab of ['drawing', 'layout']) {
       const raw = doc97i2(); raw.entities.pop();
       const lay = layout97i2(); lay.placed.pop();
@@ -41878,10 +41878,10 @@ try {
       await key97c('Control+z'); assert.deepEqual(await boxes(), before);
       await t('arrange-rel').selectOption('point');
       const pendingLabels = await histLabels();
-      await t('align-left').click(); assert.equal(await said(/^Align: click the point \(snaps on\), or type X,Y$/), pointPrompt);
+      await t('align-left').click(); assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt);
       await key97c('Escape'); assert.deepEqual(await boxes(), before); assert.deepEqual(await histLabels(), pendingLabels);
       if (await t('tog-snap').getAttribute('aria-pressed') !== 'true') await t('tog-snap').click();
-      await t('align-left').click(); assert.equal(await said(/^Align: click the point \(snaps on\), or type X,Y$/), pointPrompt);
+      await t('align-left').click(); assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt);
       if (tab === 'drawing') for (const theme of ['light', 'dark']) {
         await menuItem('View', 'Theme: ' + theme); await t('arrange-rel').scrollIntoViewIfNeeded(); await frames();
         await page.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').textContent.includes('Align: click the point'));
@@ -41892,12 +41892,12 @@ try {
       for (const b of await boxes()) approx(b[0], 180, .001, 'click snaps to the first line endpoint');
       assert.deepEqual((await histLabels()).slice(labels.length), [tab === 'layout' ? 'Align left 2 parts' : 'Align left']);
       await key97c('Control+z'); assert.deepEqual(await boxes(), before);
-      await t('align-left').click(); assert.equal(await said(/^Align: click the point \(snaps on\), or type X,Y$/), pointPrompt);
+      await t('align-left').click(); assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt);
       await typeCmd('150,250');
       for (const b of await boxes()) approx(b[0], 150, .001, 'typed point X');
       await key97c('Control+z'); assert.deepEqual(await boxes(), before);
       await key97c('Escape'); await click(140, 100);
-      await t('align-top').click(); assert.equal(await said(/^Align: click the point \(snaps on\), or type X,Y$/), pointPrompt);
+      await t('align-top').click(); assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt);
       await typeCmd('150,250');
       approx((await boxes())[0][3], 250, .001, 'one object aligns to point Y');
       await key97c('Control+z');
@@ -41908,7 +41908,7 @@ try {
     const raw = doc97i2(); raw.entities.pop();
     await open97c(raw, 'align291-compare.dxf'); await typeCmd('compare'); await key97c('Control+a');
     await t('arrange-rel').selectOption('point'); await t('align-left').click();
-    assert.equal(await said(/^Align: click the point \(snaps on\), or type X,Y$/), pointPrompt); await key97c('Escape');
+    assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt); await key97c('Escape');
     await t('arrange-rel').selectOption('last'); await t('align-left').click();
     const sourceTab = page.locator('.dtab').filter({ has: page.locator('.tname', { hasText: /^align291-compare(?:-edited)*\.dxf$/ }) });
     await sourceTab.click();
@@ -41916,7 +41916,7 @@ try {
     await key97c('Control+z'); assert.deepEqual(boxes97i2(await savedDoc()), boxes97i2(raw));
     await page.locator('.dtab').filter({ has: page.locator('.tname', { hasText: /^Compare$/ }) }).click(); await key97c('Control+a');
     await t('arrange-rel').selectOption('point'); await t('align-left').click();
-    assert.equal(await said(/^Align: click the point \(snaps on\), or type X,Y$/), pointPrompt); await typeCmd('150,250');
+    assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt); await typeCmd('150,250');
     await sourceTab.click();
     assert.deepEqual(boxes97i2(await savedDoc()).map((b) => b[0]), [150, 150]);
     await key97c('Control+z'); assert.deepEqual(boxes97i2(await savedDoc()), boxes97i2(raw));
@@ -41924,7 +41924,7 @@ try {
     await open97c(doc97i2(), 'distribute291.dxf'); await key97c('Control+a');
     const before = boxes97i2(await savedDoc());
     await t('arrange-rel').selectOption('point'); await t('distribute-horizontal').click();
-    await said(/the selection; Point uses Selection for Distribute/);
+    await said(/the selection\. Distribute uses Selection when Relative to is Point/);
     const after = boxes97i2(await savedDoc());
     assert.deepEqual(after[0], before[0]); assert.deepEqual(after[2], before[2]);
     approx(after[1][0] - after[0][2], after[2][0] - after[1][2], .001, 'equal gaps');
@@ -41973,7 +41973,7 @@ try {
     await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/); await click(300, 250);
     await expectNote(/^Distribute cancelled$/); assert.deepEqual(await boxes(), before);
     await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/); await click(140, 100);
-    await expectNote(/an object in the selection cannot be the rectangle/); assert.deepEqual(await boxes(), before);
+    await expectNote(/Select a rectangle that is not in the selection/); assert.deepEqual(await boxes(), before);
     await click(450, 225); await expectNote(/^Distributed left edges \(the rectangle\)$/);
     const area = await boxes();
     approx(area[0][0], 50, .001, 'near edge flush'); approx(area[2][2], 500, .001, 'far edge uses whole group');
@@ -41992,7 +41992,7 @@ try {
       await open97c(inch, 'distribute292-inch.dxf');
       await click(38.1, 25.4); await click(114.3, 50.8, { shift: true });
       await t('arrange-rel').selectOption('rectangle'); await t('distribute-horizontal').click(); await expectNote(/^Pick the rectangle$/);
-      await click(260.35, 76.2); await expectNote(/equal gaps, gaps of -38.10 mm \(the rectangle\)/);
+      await click(260.35, 76.2); await expectNote(/equal gaps, gaps of -38.10 mm\. Relative to: the rectangle/);
       const moved = boxes97i2(await savedDoc());
       approx(moved[0][0], 10, .000001, 'rectangle converted with d.factor'); approx(moved[1][2], 10.5, .000001, 'two objects flush in inch drawing');
       await key97c('Control+z'); assert.deepEqual(boxes97i2(await savedDoc()), boxes97i2(inch));
@@ -42027,7 +42027,7 @@ try {
     assert.deepEqual(lineEnds97c(await savedDoc()), [[100, 100, 180, 100], [100, 180, 140, 220], [100, 300, 160, 340]]);
     assert.equal((await histLabels()).at(-1), 'Align left');
     assert.equal((await histLabels()).length, count + 1);
-    await t('align-left').click(); assert.equal(await prompt(), 'Already aligned (nothing moved)');
+    await t('align-left').click(); assert.equal(await prompt(), 'Already aligned. Nothing moved');
     assert.equal((await histLabels()).length, count + 1);
     await key97c('Control+z'); assert.deepEqual(lineEnds97c(await savedDoc()), before);
     await key97c('Escape'); assert.equal(await t('sec-arrange').isVisible(), false);
@@ -42042,12 +42042,12 @@ try {
     await t('arrange-rel').selectOption('selection');
     const circles = async () => (await savedDoc()).entities.map((e) => [10, 20, 40].map((c) => fieldOf(e, c))), before = await circles();
     await t('distribute-horizontal').click();
-    assert.equal(await prompt(), '3 objects distributed horizontally with equal gaps, gaps of 85.00 mm (the selection)');
+    assert.equal(await prompt(), '3 objects distributed horizontally with equal gaps, gaps of 85.00 mm. Relative to: the selection');
     const after = await circles();
     assert.deepEqual(after, [[100, 100, 10], [215, 200, 20], [350, 300, 30]]);
     assert.equal(after[1][0] - after[1][2] - after[0][0] - after[0][2], after[2][0] - after[2][2] - after[1][0] - after[1][2]);
     assert.equal((await histLabels()).at(-1), 'Distribute horizontal');
-    await t('distribute-horizontal').click(); assert.equal(await prompt(), 'Already evenly spaced (nothing moved)');
+    await t('distribute-horizontal').click(); assert.equal(await prompt(), 'Already evenly spaced. Nothing moved');
     await key97c('Control+z'); assert.deepEqual(await circles(), before);
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
@@ -42104,7 +42104,7 @@ try {
     await t('ptab-drawing').click(); await t('outlines').locator('[data-outline="1"]').click(); await waitSel('4 selected');
     const before = lineEnds97c(await savedDoc()), history = await histLabels();
     for (const button of ['align-left', 'distribute-horizontal']) {
-      await t(button).click(); assert.equal(await prompt(), 'Layer Locked is locked: unlock it in the Objects tab to align this');
+      await t(button).click(); assert.equal(await prompt(), 'Layer Locked is locked. Unlock it in the Objects tab to align this');
       assert.deepEqual(lineEnds97c(await savedDoc()), before); assert.deepEqual(await histLabels(), history);
     }
     await closeTabs(/./); assert.deepEqual(errors, []);
@@ -42137,7 +42137,7 @@ try {
     await open97c(grouped, 'group97i2.dxf'); await key97c('Control+a'); await t('align-right').click();
     assert.deepEqual(lineEnds97c(await savedDoc()), [[220, 100, 300, 100], [340, 180, 380, 220], [320, 300, 380, 340]]);
     await key97c('Control+z'); assert.deepEqual(lineEnds97c(await savedDoc()), lineEnds97c(grouped));
-    await t('distribute-horizontal').click(); assert.equal(await prompt(), 'Distribute needs three or more objects (a group counts as one)');
+    await t('distribute-horizontal').click(); assert.equal(await prompt(), 'Distribute needs three or more objects. A group counts as one');
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
 
@@ -42235,10 +42235,10 @@ try {
     await t('ptab-objects').click(); await page.locator('.or.layer[data-layer=Locked] [data-act=lock]').click();
     await t('ptab-drawing').click(); await t('outlines').locator('[data-outline="1"]').click(); await waitSel('4 selected');
     const before = lineEnds97c(await savedDoc());
-    const note = /Layer Locked is locked: unlock it in the Objects tab to align this/;
+    const note = /Layer Locked is locked\. Unlock it in the Objects tab to align this/;
     await typeCmd('align'); await label97(note, true);                          // on the visible command line at once
     await click(100, 100); await click(150, 150); await key97c('Enter');
-    assert.match(await label97(/Selection aligned/), /Layer Locked is locked: unlock it in the Objects tab to align this\. Selection aligned/);
+    assert.match(await label97(/Selection aligned/), /Layer Locked is locked\. Unlock it in the Objects tab to align this\. Selection aligned/);
     const after = lineEnds97c(await savedDoc());
     assert.notDeepEqual(after[0], before[0], 'the unlocked line was aligned'); assert.deepEqual(after[1], before[1], 'the locked line did not move');
     await key97c('Control+z'); await t('outlines').locator('[data-outline="1"]').click(); await waitSel('4 selected');
@@ -43338,7 +43338,7 @@ try {
       assert.deepEqual(await page.evaluate(() => window.__dialogFilters.map((f) => f.name + ':' + f.extensions.join())), ['Drawings:dxf,dwg,pdf,ai,tif,tiff', '3D models:stl,obj,ply,glb,gltf,3mf,step,stp,iges,igs,brep']);
       await t('mode-2d').click();
       await openMenu();
-      await page.waitForFunction(() => /bracket\.stl is already open: here is its tab/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+      await page.waitForFunction(() => /bracket\.stl is already open\. This is its tab/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
       assert.equal(await page.locator('.tabs .dtab[data-kind=model]').count(), 1, 'the same path never opens twice');
       assert.equal(await t('mode-3d').getAttribute('aria-pressed'), 'true');
     } finally { await page.evaluate(() => { delete window.__TAURI__; }); }
