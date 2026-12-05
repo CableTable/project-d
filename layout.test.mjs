@@ -1,6 +1,6 @@
 // layout.js — step and repeat.   node layout.test.mjs
 import assert from 'node:assert/strict';
-import { stepRepeat, gridCellNote, usableArea, presetFor, markGeometry, divisions, PRESETS } from './web/layout.js';
+import { stepRepeat, gridCellNote, usableArea, presetFor, markGeometry, divisions, PRESETS, contourGridGaps } from './web/layout.js';
 
 const base = { sheetW: 1000, sheetH: 700, gripTop: 10, gripRight: 10, gripBottom: 30, gripLeft: 10, partW: 120, partH: 80, gapX: 5, gapY: 5, rotate: '0', align: 'centre' };
 const near = (a, b, t = 1e-9) => assert.ok(Math.abs(a - b) <= t, a + ' != ' + b);
@@ -327,6 +327,16 @@ test('TODO 376: a grid 0.004 mm over the usable area fits (typed, fitted and lai
   assert.deepEqual([again.cols, again.count, again.dropped], [2, 6, 0], 'no cell is dropped');
   assert.equal(stepRepeat({ ...o, extraCols: [], gapX: 0, partW: 620.004 }).cols, 1, 'one item a hair wider than the area');
   assert.equal(stepRepeat({ ...o, partW: 306.51, fit: false, cols: 2, rows: 3 }).fits, false);
+});
+
+test('contourGridGaps caches by outline and arguments, and hands out copies', () => {
+  const L = [[0, 0], [40, 0], [40, 10], [10, 10], [10, 40], [0, 40]];
+  const a = contourGridGaps(L, 40, 40, 5);
+  a[0] = 999;
+  const b = contourGridGaps(L, 40, 40, 5);
+  assert.notEqual(b[0], 999);
+  assert.deepEqual(contourGridGaps(L, 40, 40, 5), b);
+  assert.notDeepEqual(contourGridGaps(L, 40, 40, 20), b);
 });
 
 console.log(n + ' tests passed');

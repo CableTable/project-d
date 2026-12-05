@@ -2,7 +2,7 @@
 // layout settings it sets, and the saved fields read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts, partMatches, partsHeading } from './web/autoplandlg.js';
+import { autoPlanDefaults, autoPlanInput, planCells, autoPlanTyped, planSettings, stripsDiffer, autoPlanRun, autoPlanStale, autoPlanRule, manyInput, manyCells, thisSheetInput, manySettings, autoPlanManyRun, sameParts, sheetBase, stripCutOf, stripLayouts, partMatches, partsHeading, canMinimise, planClock, planChipText, minimisedPlan } from './web/autoplandlg.js';
 import { autoPlan } from './web/autoplan.js';
 import { stepRepeat } from './web/layout.js';
 import { jumboView } from './web/printsize.js';
@@ -325,4 +325,13 @@ test('TODO 379: the Parts search is trimmed, any case, contains; the heading cou
   assert.equal(partsHeading(parts, new Set(['a', 'b', 'c']), 'zzz'), 'Parts (3 ticked hidden)');
   assert.equal(partsHeading(parts, new Set(['a', 'c']), 'bracket'), 'Parts');          // hidden but unticked: plain
   assert.equal(partsHeading(parts, new Set(), 'zzz'), 'Parts');
+});
+
+test('TODO 408: Minimise only for a running No time limit search outside New layout; the clock and the chip text', () => {
+  assert.equal(canMinimise(true, true, undefined), true);
+  assert.deepEqual([canMinimise(false, true, undefined), canMinimise(true, false, undefined), canMinimise(true, undefined, undefined), canMinimise(true, true, () => {})], [false, false, false, false]);
+  assert.deepEqual([0, 999, 1000, 59999, 60000, 192500, 3600000, -5].map(planClock), ['0:00', '0:00', '0:01', '0:59', '1:00', '3:12', '60:00', '0:00']);
+  assert.equal(planChipText(192500, { w: 54.5, h: 36 }), 'Auto plan 3:12 · best 54.5 x 36.0');
+  assert.equal(planChipText(5000, undefined), 'Auto plan 0:05');
+  assert.equal(minimisedPlan(), null);                          // nothing is minimised until a run is
 });

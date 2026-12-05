@@ -26,7 +26,11 @@ export function kitTests(root, kit, list = (d) => (existsSync(d) ? readdirSync(d
 }
 
 export function runUnitTests(files, argv, run = spawnSync) {
-  const r = run(process.execPath, ['--test', '--test-timeout=120000', ...files], { stdio: 'inherit' });
+  const regular = files.filter((file) => file !== 'kit.test.mjs');
+  const runFiles = (timeout, paths) => run(process.execPath, ['--test', `--test-timeout=${timeout}`, ...paths], { stdio: 'inherit' }).status ?? 1;
+  const regularStatus = regular.length ? runFiles(120000, regular) : 0;
+  // kit.test.mjs runs two full unit suites back to back on slow CI runners.
+  const kitStatus = files.includes('kit.test.mjs') ? runFiles(300000, ['kit.test.mjs']) : 0;
   let pluginStatus = 0;
   if (!argv.length) {
     const plugin = run('claude', ['plugin', 'test', 'tools/pd-runs'], { stdio: 'inherit' });
@@ -36,7 +40,7 @@ export function runUnitTests(files, argv, run = spawnSync) {
       pluginStatus = plugin.status ?? 1;
     }
   }
-  return (r.status ?? 1) || pluginStatus;
+  return regularStatus || kitStatus || pluginStatus;
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

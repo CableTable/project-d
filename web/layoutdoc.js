@@ -16,8 +16,8 @@ import { readDxf, flatten, ownBlock, mapply } from './drawing.js';
 import { writeDxf, text as dxfText, addBlock, addEntities, newDoc, insert } from './dxf-write.js';
 import { explodeInsert, explodeDimension, explodeSelection } from './explode.js';
 import { unitFactor, startHidden } from './doc.js';
-import { stepRepeat, markGeometry, MAX_LINE, gripOf } from './layout.js';
-import { buildLayoutDoc, gridPlacements, placedBox, partFromDrawing, placement1, placedMat, GRID_KEYS, gridSig, gridArea, hullOf } from './apply.js';
+import { markGeometry, MAX_LINE, gripOf } from './layout.js';
+import { buildLayoutDoc, gridPlacements, placedBox, partFromDrawing, placement1, placedMat, GRID_KEYS, gridSig, gridLayout, hullOf } from './apply.js';
 import { keepOnly, newLayerName, DIM_LAYER, DIM_BLOCK, LDR_BLOCK, dimTag, freeNameWithPrefix } from './edit.js';
 import { followDimensions } from './linked-dimensions.js';
 import { isDimPart, dimName, isSettled, bakeBlock, turnedTag, freeBlockName } from './layoutdim.js';
@@ -497,7 +497,7 @@ export function gridOf(lay) {
     const [x0, y0, x1, y1] = boxOfPlaced(lay, pl);
     return { ...pl, box: [x0, lay.s.sheetH - y1, x1, lay.s.sheetH - y0] };
   });
-  return p ? stepRepeat({ ...gridArea(lay), partW: p.w, partH: p.h, placed }) : null;
+  return p ? gridLayout(lay, lay.s, placed) : null;
 }
 
 /** Every placed part: the grid's copies, then the loose ones — [{ partId, x, y, rot, mirrorX, mirrorY, src, i }]. */
@@ -695,6 +695,7 @@ export function cleanSettings(s) {
     fit: s.fit !== false, rows: Math.min(MAX_LINE, Math.max(1, Math.floor(num(s.rows, 1)))), cols: Math.min(MAX_LINE, Math.max(1, Math.floor(num(s.cols, 1)))),     // rows / cols per line: the step-and-repeat limit, so a saved Fit result reads back as saved
     extraRows: gaps(s.extraRows), extraCols: gaps(s.extraCols), gridPart: typeof s.gridPart === 'string' ? s.gridPart : null,
     ...(typeof s.gridPart === 'string' && Number.isSafeInteger(s.gridPerSet) && s.gridPerSet > 1 && { gridPerSet: s.gridPerSet }),
+    ...(typeof s.gridPart === 'string' && Number.isFinite(s.gridOffset) && s.gridOffset >= 0.5 && s.gridOffset <= 50 && { gridOffset: s.gridOffset }),
     guides: cleanGuides(s.guides), guidesShow: s.guidesShow !== false, guidesLock: s.guidesLock === true,
     attmode: [0, 1, 2].includes(s.attmode) ? s.attmode : 1,
     jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0), rollLen: num(s.rollLen, 0, 0),
@@ -783,7 +784,7 @@ function layoutFromMeta(raw, name) {
       ...(typeof p.gid === 'string' && p.gid ? { gid: p.gid } : {}) }));        // gid: the applied grid the copy belongs to
   lay.grids = cleanGrids(m.grids, lay);
   if (m.autoPlan && typeof m.autoPlan === 'object') lay.autoPlan = m.autoPlan;     // cleaned where it is read (autoplandlg.js autoPlanTyped)
-  if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) { lay.s.gridPart = null; delete lay.s.gridPerSet; }
+  if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) { lay.s.gridPart = null; delete lay.s.gridPerSet; delete lay.s.gridOffset; }
   for (const pm of parts) if (pm.obj === true && lay.parts[pm.id]) {
     const part = lay.parts[pm.id]; part.obj = true;       // an object kept as a block brings its layer colour back too
     for (const e of part.raw.entities) if (raw.layers[e.layer]) layersOf(lay)[e.layer] = raw.layers[e.layer];

@@ -1,14 +1,15 @@
 // autoplanmany.js — pure: the Auto plan search for two or more parts (no DOM) — autoplanmany.test.mjs; TODO 373b.
 // Every jumbo division the one-part path can print (autoplan.js) is packed by nest.js. Outlines, gap and gripper in mm; sizes in cm.
 import { printSizeFits } from './autoplan.js';
-import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, MAX_PIECES } from './nest.js';
+import { packSteps, compact, largerFirst, cellFor, freeTry, mulberry32, lru, thinOutline, polyAt, polyBox, polyArea, edgeDistance, clear, beamCache as newBeamCache, MAX_PIECES } from './nest.js';
 import { roundUpHalf } from './printsize.js';
+import { rankedSearch, rankedOutlines, RANKED_PIECES } from './autoplanranked.js';
 
 // ms of search on one print size, BUDGET for Best fit (grill-373 F5), STEP_BUDGET for an angle step; CAP: ms for a whole Run
 export const BUDGET = 5000, STEP_BUDGET = 400, CAP = 120000;
 const TOP = 10, MAX_TRIES = 300;
 const DROPS = 4, BEAM = 8, STAGES = [[180, 15], [10, 5], [4, 2], [2, 1]];      // No time limit (TODO 398): the 403 packer's drop spacing (mm) and beam width; the angle descent's stages [span, step] round a part's best angle
-// shortcut: the packer takes whole degrees (nest.js packSteps), so the 0.5° step of the brief is left out
+const FINE = [[0.5, 0.5], [0.25, 0.25]];      // TODO 410d: a fine job tries each part at ±0.5° then ±0.25° round its angle on the best row (nest.js job.fine keeps the quarter degree)
 const THIN = 0.05, GREEDY_TURNS = Array.from({ length: 24 }, (_, i) => i * 15);
 const division = (side, n) => Math.floor(side / n * 100 + 1e-6) / 100;   // cm, cut down to 0.01 as printsize.js fitDivision
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -37,6 +38,12 @@ export function divisions(input) {
 }
 
 const placedPoly = (parts, pl) => polyAt(parts.find((p) => p.id === pl.partId).poly, pl.rot, pl.x, pl.y);
+/** TODO 410e: do the placed FULL outlines (not the thinned packing ones) stay inside the area and at least `gap` apart? The one check a ranked row must pass. */
+export function fullOutlinesHold(parts, placements, area, gap) {
+  const polys = placements.map((pl) => placedPoly(parts, pl));
+  return polys.every((poly, i) => { const [x0, y0, x1, y1] = polyBox(poly);
+    return x0 >= area.x - 1e-6 && y0 >= area.y - 1e-6 && x1 <= area.x + area.w + 1e-6 && y1 <= area.y + area.h + 1e-6 && polys.slice(i + 1).every((other) => clear(poly, other, gap)); });
+}
 const item = (part, count) => ({ id: part.id, count, poly: part.packed || part.poly, outline: part.packed && part.poly });
 const shuffle = (list, rnd) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } };
 
@@ -45,8 +52,21 @@ export function shuffleCombo(head, seed, q) {
   return head;
 }
 
-export function* manySeeds(worker = 0, workers = 1) {
-  for (let seed = 1 + worker; ; seed += workers) yield seed;
+export function* manySeeds(worker = 0, workers = 1, offset = 0) {      // offset: the bench's --seed (TODO 410e), added to every worker's seed
+  for (let seed = 1 + worker + offset; ; seed += workers) yield seed;
+}
+
+/**
+ * No time limit (TODO 410e): how many pieces of each part the ranked-start job places, or null when it does not run: only worker 0, only Best fit's free angles,
+ * and only when the count is fixed (Sets with one set, or Ups (all parts) min = max with one of each), as 2 to 4 pieces, on a roll with nothing fixed.
+ */
+export function rankedCounts(input) {
+  const { parts, mode, maxSets, minParts, maxParts, rotations, noLimit, sheet, fixed, rollW } = input;
+  if (!noLimit || rotations !== 'free' || (input.worker ?? 0) !== 0 || sheet || fixed?.length || !(rollW > 0)) return null;
+  const counts = mode === 'sets' ? (maxSets === 1 ? parts.map((p) => p.perSet ?? 1) : null)
+    : minParts > 0 && minParts === maxParts && minParts === parts.length ? parts.map(() => 1) : null;
+  const total = counts?.reduce((s, c) => s + c, 0);
+  return total >= 2 && total <= RANKED_PIECES ? counts : null;
 }
 
 /**
@@ -214,7 +234,8 @@ function stepped({ min, max, step }, floor = min) {
 
 /** The distinct scalar gaps and grippers to try. On This sheet there is one fixed set of grippers. */
 export function searchClearances(input) {
-  const { gapX = single(input.gap ?? 0), gapY = gapX, grippers = single(input.grip ?? 0), sheet } = input;
+  const { offset, grippers = single(input.grip ?? 0), sheet } = input;
+  const { gapX = single(input.gap ?? 0), gapY = gapX } = offset === undefined ? input : { gapX: single(offset) };
   const minGap = Math.max(gapX.min, gapY.min), grip = sheet ? single(Math.max(0, ...(sheet.grippers || []))) : grippers;
   const axes = [stepped(gapX, minGap), stepped(gapY, minGap)].filter(({ count }) => count !== 0);
   const gr = stepped(grip);
@@ -231,14 +252,15 @@ export function searchClearances(input) {
 
 // Grippers in sheet coordinates: top, right, bottom, left. This sheet carries its own four grippers and the title strip separately.
 function nearInput(input) {
-  const { tolerance, gap, grip = 0, sheet } = input;
+  const { tolerance, gap, grip = 0, sheet, offset } = input;
   if (!(tolerance > 0)) return null;
   const lower = (v) => Math.max(0, r6(v - tolerance));
-  if (!sheet) return gap > 0 || grip > 0 ? { ...input, gap: lower(gap), grip: lower(grip) } : null;
+  const canLowerGap = offset === undefined && gap > 0, nearGap = canLowerGap ? lower(gap) : gap;
+  if (!sheet) return canLowerGap || grip > 0 ? { ...input, gap: nearGap, grip: lower(grip) } : null;
   const { area, grippers = [0, 0, 0, 0] } = sheet;
-  if (!(gap > 0 || grippers.some((v) => v > 0))) return null;
+  if (!(canLowerGap || grippers.some((v) => v > 0))) return null;
   const [top, right, bottom, left] = grippers.map((v) => v - lower(v));
-  return { ...input, gap: lower(gap), sheet: { ...sheet, grippers: grippers.map(lower),
+  return { ...input, gap: nearGap, sheet: { ...sheet, grippers: grippers.map(lower),
     area: { x: area.x - left, y: area.y - bottom, w: area.w + left + right, h: area.h + bottom + top } } };
 }
 
@@ -267,7 +289,7 @@ function nearSettings(row, input, near) {
 }
 
 /** The best of one print size (a row), or null when one of each part does not go on it. end: when the whole Run is over (now()'s clock). */
-function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice }) {
+function* plan(input, size, { now, budget, end, hard, slice, round, variants, found, cutHit, shareSlice, beamCache, fine, lead }) {
   const { gap, grip, rotations, mode, parts } = input, better = order(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
@@ -332,11 +354,29 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
       for (let seed = 1; !cut(); seed++) attempt(freeTry(seed, parts.length).angles, cut);
     }
   };
+  if (input.noLimit && lead) {
+    // `lead` (TODO 410e): { row (the incumbent), counts, current() (the best legal row of this size now) }. Ranked starts aim at the next print length below it. The search only
+    // proposes placements: a row is kept through the full-outline check below and keep(), like any try's.
+    best = lead.row;
+    const target = () => { const latest = lead.current(); if (latest && beats(latest, best)) best = latest; return (best.h - 0.5) * 10; };
+    const search = rankedSearch(rankedOutlines(parts), lead.counts, { width: size.w * 10, wall: grip, gap, seeds: manySeeds(input.worker, input.workers, input.seed), target, cut: hard });
+    let kept = false;
+    for (let r = search.next(); !r.done; r = search.next(kept)) {
+      kept = false;
+      if (r.value) {
+        const next = row(r.value.map(({ part, x, y, rot }) => ({ partId: parts[part].id, x, y, rot })), mode === 'sets' ? 1 : 0);
+        if (fullOutlinesHold(parts, next.placements, area, gap)) { keep(next); kept = best === next; }
+      } else if (hard()) break;
+      else if (now() >= slice.end) yield;
+    }
+    return best;
+  }
   if (input.noLimit) {
-    quick();
+    // `fine` (TODO 410d): a row to refine, not searched afresh. It is the incumbent, so only a row that beats it is kept (through the same exact outline check as any try).
+    if (fine) best = fine; else quick();
     // Rounds: this runs until the slice (ms, set by the caller each round) is over, then settles (compacts the best found) and pauses.
     const cutSlice = () => hard() || ((shareSlice || !!best) && now() >= slice.end);
-    const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard };
+    const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard, beamCache, ...(fine && { fine: true }) };     // no beamCache for a fine job: its quarter-degree states are not stored
     const settle = () => {
       if (!dirty || !best) return;
       dirty = false;
@@ -353,7 +393,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     // one part's angle at a time: the sweep (Best fit: 15° steps round its best angle, Angle step: its own angles), then Best fit's smaller steps round the best;
     // passes until none helps. Returns { cur (the angles), row }
     const sweep = free ? GREEDY_TURNS : degs;
-    const descend = function* (cur, order) {
+    const descend = function* (cur, order, stages = free ? STAGES : [[0, 1]]) {
       let curRow = yield* look(cur);
       const test = function* (p, a) {
         const next = cur.map((v, i) => (i === p ? a : v));
@@ -364,7 +404,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
         curRow = r;
         return true;
       };
-      for (const [span, step] of free ? STAGES : [[0, 1]]) {
+      for (const [span, step] of stages) {
         const ks = [];
         for (let k = -span; k <= span; k += step) if (k) ks.push(k);
         for (let moved = true; moved && !hard();) {
@@ -376,11 +416,16 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
       }
       return { cur, row: curRow };
     };
+    if (fine) {      // each part's angle on the row (its first piece's), at ±0.5° then ±0.25°
+      yield* descend(largest.map((p) => fine.placements.find((pl) => pl.partId === p.id)?.rot ?? 0), largest.map((_, i) => i), FINE);
+      settle();
+      return best;
+    }
     const { start, order } = descentStarts(largest, degs, input.worker);
     if (hard()) return best;
     const { cur } = yield* descend([...start], order);
     // settled: the best angles stay, each try a new order of the parts (the seed keeps growing, so a later round never replays an earlier one)
-    for (const seed of manySeeds(input.worker, input.workers)) {
+    for (const seed of manySeeds(input.worker, input.workers, input.seed)) {
       if (hard()) break;
       yield* look(cur, seed);
     }
@@ -393,7 +438,8 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
 /**
  * The top 10 print sizes for two or more parts, best first.
  * input: parts [{ id, poly (mm, lower-left 0,0), perSet (optional, default 1) }]; jumboL + jumboW and / or rollW (cm); printL, printW
- * (autoplan.js printSizeFits); gapX, gapY, grippers ({ min, max, step } in mm), or scalar gap, grip; mode 'fill' | 'sets',
+ * (autoplan.js printSizeFits); gapX, gapY, grippers ({ min, max, step } in mm), or scalar gap, grip; offset (mm) replaces both gap ranges;
+ * mode 'fill' | 'sets',
  * maxSets (0 = as many as fit); rotations 'free' (any whole degree) or
  * the degrees a part may be turned to; minParts, maxParts (all parts on one print sheet, 0 = none). Size and parts limits only drop rows,
  * they are never aimed for. fixed: [poly in sheet mm] kept clear of on every print size (the title block, which stays where it is).
@@ -418,8 +464,10 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   const { gaps, grips } = searchClearances(input);
   const minimum = { ...input, gap: gaps[0], grip: grips[0] }, near = nearInput(minimum);
   const end = now() + cap, hard = () => !!stop?.() || now() >= end;
-  const round = { n: 1 }, slice = { end: 0 }, cutHit = { on: false };
+  const round = { n: 1 }, slice = { end: 0 }, cutHit = { on: false }, beamCache = noLimit ? newBeamCache() : undefined;     // TODO 410c: one for the whole No time limit search, its keys name the size
   const legal = new Map(), close = new Map();
+  let led = false;
+  const made = new WeakMap(), fines = [], fined = new Set();     // made: a stored row -> the pass and size that found it; fines: the live fine jobs; fined: the angles already refined (TODO 410d)
   const passOf = (job, bySize, budget) => {
     // Gap masks are specific to the clearance pair, even if the cell size is the same.
     const caches = new Map(), variants = (C) => caches.get(C) || caches.set(C, lru()).get(C);
@@ -445,6 +493,7 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
     const previous = pass.bySize.get(i);
     if (previous && better(r, previous) > 0) return;
     pass.bySize.set(i, r);
+    made.set(r, { pass, i });
     if (noLimit && !candidates) {
       const first = rows()[0];
       if (!top || better(first, top) < 0) foundAt = now();
@@ -463,16 +512,58 @@ export function autoPlanMany(input, { stop, progress, allTried, candidates = fal
   if (noLimit) {
     // A slice per size and clearance pair in each round; each search goes on where it paused.
     for (round.n = 1; ; round.n++) {
+      // Use the previous round's best legal size so every job in this round uses the same leader.
+      let bestSize, bestRow, bestSlice = 0;
+      for (const [i, row] of legal) {
+        if (!bestRow || better(row, bestRow) < 0) { bestSize = i; bestRow = row; }
+      }
+      // TODO 410d, Best fit only (Angle step keeps its own angles): from round 2 a fine job on the best legal row and on the best near row, once per set of angles
+      if (round.n > 1 && input.rotations === 'free') {
+        const nearBest = qualifyingNear(ranked(close.values(), score).slice(0, 1), bestRow, score);
+        for (const row of [bestRow, ...nearBest]) {
+          const key = row && `${made.get(row)?.i}|${row.gap}|${row.grip}|${row.placements.map((pl) => pl.rot)}`;
+          if (!row || !made.has(row) || fined.has(key)) continue;
+          fined.add(key);
+          const { pass, i } = made.get(row), { budget, variants } = pass;
+          fines.push({ pass, i, gen: plan(pass.job, sizes[i], { ...ctx, budget, variants, fine: row, found: (r) => { store(pass, i, r); post(total); } }) });
+        }
+      }
+      // TODO 410e: worker 0 only, once: the ranked-start job on the roll's full width, from the best legal row there; it keeps its ranked list from round to round
+      if (round.n > 1 && !led) {
+        const at = sizes.findIndex((s) => s.kind === 'roll' && s.w === division(input.rollW, 1)), counts = rankedCounts(input), row = legal.get(at);
+        if (counts && row && made.has(row)) {
+          led = true;
+          const { pass } = made.get(row), { budget, variants } = pass;
+          fines.push({ pass, i: at, gen: plan(pass.job, sizes[at], { ...ctx, budget, variants, lead: { row, counts, current: () => legal.get(at) }, found: (r) => { store(pass, at, r); post(total); } }) });
+        }
+      }
+      if (bestRow) {
+        let bestJobs = 0;
+        for (const { i, pass } of jobs) {
+          if (pass.gens.get(i) === null) continue;
+          if (i === bestSize) bestJobs++;
+          else bestSlice += pass.budget;
+        }
+        for (const { pass } of fines) bestSlice += pass.budget;       // a fine job is an other job
+        if (bestJobs) bestSlice /= bestJobs;
+      }
       let alive = false;
       for (const [index, { size, i, pass }] of jobs.entries()) {
         if (hard()) return rows();
         const { gens, job, variants, budget } = pass, done = index + 1;
         if (gens.get(i) === null) continue;
-        if (!gens.has(i)) gens.set(i, plan(job, size, { ...ctx, budget, variants, found: (r) => { store(pass, i, r); post(done); } }));
-        slice.end = now() + budget;
+        if (!gens.has(i)) gens.set(i, plan(job, size, { ...ctx, budget, variants, beamCache, found: (r) => { store(pass, i, r); post(done); } }));
+        slice.end = now() + (i === bestSize && bestSlice > 0 ? bestSlice : budget);
         const r = gens.get(i).next();
         if (r.done) { gens.set(i, null); store(pass, i, r.value); } else alive = true;
         post(done);
+      }
+      for (const f of [...fines]) {       // a fine job runs a slice of its own each round, until its angles are all tried
+        if (hard()) return rows();
+        slice.end = now() + f.pass.budget;
+        const r = f.gen.next();
+        if (r.done) { fines.splice(fines.indexOf(f), 1); store(f.pass, f.i, r.value); }
+        post(total);
       }
       if (!alive) break;
     }

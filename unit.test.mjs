@@ -17,6 +17,16 @@ test('TODO 196a: unit.mjs --skip leaves the named files out; an unknown name or 
   assert.match(r.stderr, /no unit file named nope\.test\.mjs/);
 });
 
+test('TODO 66ci: kit.test.mjs gets 300 s and other unit files get 120 s', () => {
+  const calls = [];
+  const run = (...args) => { calls.push(args); return { status: 0 }; };
+  assert.equal(unit.runUnitTests(['kit.test.mjs', 'a.test.mjs'], ['--skip', 'b.test.mjs'], run), 0);
+  assert.deepEqual(calls, [
+    [process.execPath, ['--test', '--test-timeout=120000', 'a.test.mjs'], { stdio: 'inherit' }],
+    [process.execPath, ['--test', '--test-timeout=300000', 'kit.test.mjs'], { stdio: 'inherit' }],
+  ]);
+});
+
 test('TODO 219p: no args runs the plugin after node tests, preserves failures, and skips only a missing claude', (t) => {
   assert.equal(typeof unit.runUnitTests, 'function');
   const calls = [];

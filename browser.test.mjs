@@ -13103,9 +13103,14 @@ try {
     await shut(); await openDlg();
     assert.deepEqual([await nolimit.isChecked(), await rows.allTextContents()], [true, kept], 'the tick and the rows are there on reopen');
 
-    // Esc mid-run: the dialog closes, what was found stays
+    // Esc mid-run (TODO 408): No time limit minimises the dialog, the run goes on; the chip brings it back, Stop keeps the rows
     await t('ap-run').click();
     await inRound(1);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await t('plan-chip').waitFor();
+    await t('plan-chip').click(); await dlg.waitFor();
+    assert.equal(await dlg.getAttribute('data-state'), 'running', 'Esc did not stop the run');
+    await t('ap-stop').click(); await becomes(() => status(), 'Stopped');
     await shut();
     await openDlg();
     assert.ok(await rows.count() > 0, 'Esc mid-run keeps the rows');
@@ -13186,6 +13191,113 @@ try {
       await page.evaluate(() => window.restoreAutoPlanWorkers());
     }
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 408: Auto plan Minimise while No time limit runs: the workers go on, a chip counts and reopens it, Apply elsewhere says where to go, edited parts refuse, closing the drawing stops it', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan min');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    const other = newDoc(4); addEntities(other, roundRect(0, 0, 20, 20, 0));
+    await t('picker').setInputFiles({ name: 'plan-other.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(other)) });
+    await waitTab(page, 'plan-other.dxf');
+    await t('picker').setInputFiles({ name: 'plan-min.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-min.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), chip = t('plan-chip'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    const tabOf = (name) => page.locator('.tabs .dtab:not([aria-label])', { hasText: name }).first();
+    const secs = async () => { const m = /^Auto plan (\d+):(\d\d)/.exec(await chip.textContent()); return m ? +m[1] * 60 + +m[2] : -1; };
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const entities = async () => Number((await t('entities').textContent()).replace(/\D+/g, ''));
+    const startRun = async () => {
+      await typeCmd('autoplan'); await dlg.waitFor();
+      if (!(await t('ap-nolimit').isChecked())) {
+        const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+        await tick('Plan B').check(); await tick('Plan C').check();
+        for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+        await t('ap-nolimit').check();
+      }
+      await t('ap-run').click();
+      await inRound(1);
+    };
+    const workers = () => page.evaluate(() => window.apWorkers);
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      window.apWorkers = { started: 0, stopped: 0 };
+      window.Worker = class extends WorkerClass {
+        constructor(url, options) { super(url, options); window.apWorkers.started++; }
+        terminate() { window.apWorkers.stopped++; super.terminate(); }
+      };
+      window.restoreAutoPlanWorkers = () => { window.Worker = WorkerClass; };
+    });
+    try {
+      // Minimise: the window and its backdrop leave the page, the workers keep running, the dialog shows how long
+      await startRun();
+      await page.waitForFunction(() => /^Running \d+:\d\d$/.test(document.querySelector('[data-testid=ap-elapsed]').textContent));
+      const { started } = await workers();
+      assert.ok(started >= 1);
+      await t('ap-minimise').click();
+      assert.deepEqual([await page.locator('.autoplandlg').count(), await page.locator('.pdlg-back').count(), await workers()], [0, 0, { started, stopped: 0 }], 'hidden, no backdrop, no worker stopped');
+      await chip.waitFor();
+      await page.waitForFunction(() => /^Auto plan \d+:\d\d · best \d+\.\d x \d+\.\d$/.test(document.querySelector('[data-testid=plan-chip]').textContent));
+      // other drawing: it works normally (Esc is not eaten), the chip counts on and names the drawing
+      await tabOf('plan-other').click(); await waitTab(page, 'plan-other.dxf');
+      await page.waitForFunction(() => /· plan-min\.dxf$/.test(document.querySelector('[data-testid=plan-chip]').textContent));
+      const before = await secs(), lines = await entities();
+      await typeCmd('line'); await typeCmd('2,2'); await typeCmd('18,9'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+      await becomes(() => entities(), lines + 1, 'a line was drawn while Auto plan runs');
+      await page.waitForFunction((s) => { const m = /^Auto plan (\d+):(\d\d)/.exec(document.querySelector('[data-testid=plan-chip]').textContent); return m && +m[1] * 60 + +m[2] > s; }, before, { timeout: 10000 });
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo408-chip-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+      // the chip: back to the owning drawing, the dialog as it was, still running
+      await chip.click(); await dlg.waitFor(); await waitTab(page, 'plan-min.dxf');
+      assert.deepEqual([await dlg.getAttribute('data-state'), await chip.isHidden(), (await workers()).stopped], ['running', true, 0], 'reopened as it was');
+      // Auto plan opened on the other drawing while minimised: the run comes back, no second dialog
+      await t('ap-minimise').click(); await tabOf('plan-other').click(); await waitTab(page, 'plan-other.dxf');
+      await typeCmd('autoplan'); await dlg.waitFor(); await waitTab(page, 'plan-min.dxf');
+      assert.deepEqual([await page.locator('.autoplandlg').count(), await dlg.getAttribute('data-state'), (await workers()).started], [1, 'running', started], 'one run, reopened');
+      await t('ap-stop').click(); await becomes(() => t('ap-status').textContent(), 'Stopped');
+      assert.ok(await rows.count() > 0);
+      // Apply with another drawing in front (the tab is clicked under the backdrop): nothing is applied, the note says where to go
+      await tabOf('plan-other').dispatchEvent('click'); await waitTab(page, 'plan-other.dxf');
+      await rows.first().locator('td').nth(2).click(); await dlg.waitFor({ state: 'detached' });
+      assert.equal(await said(/Switch back to plan-min\.dxf to apply/), 'Switch back to plan-min.dxf to apply');
+      await tabOf('plan-min').click(); await waitTab(page, 'plan-min.dxf');
+      // parts edited while minimised: Apply refuses, the window stays
+      await startRun();
+      await t('ap-minimise').click(); await chip.waitFor();
+      const placed = () => page.evaluate(() => document.querySelector('[data-testid=part-count]')?.textContent);
+      const had = await placed();
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('Control+a'); await page.keyboard.press('Delete');
+      assert.notEqual(await placed(), had, 'the placed parts were deleted');
+      await chip.click(); await dlg.waitFor();
+      await t('ap-stop').click(); await becomes(() => t('ap-status').textContent(), 'Stopped');
+      await rows.first().locator('td').nth(2).click();
+      await becomes(() => t('ap-warn').textContent(), 'Parts changed since the run started; run again');
+      assert.equal(await dlg.count(), 1, 'the dialog stays open');
+      // closing the drawing that owns a minimised run stops it, with a note
+      await t('ap-run').click(); await inRound(1);
+      await t('ap-minimise').click(); await chip.waitFor();
+      const open = (await workers()).started - (await workers()).stopped;
+      assert.ok(open >= 1, 'the run is alive');
+      await closeTabs(/plan-min/);
+      assert.equal(await said(/Auto plan stopped: plan-min\.dxf was closed/), 'Auto plan stopped: plan-min.dxf was closed');
+      assert.deepEqual([await chip.isHidden(), (await workers()).started - (await workers()).stopped], [true, 0], 'chip gone, every worker terminated');
+    } finally {
+      await page.evaluate(() => window.restoreAutoPlanWorkers());
+    }
     await closeTabs(/./);
   });
 
@@ -13831,6 +13943,66 @@ try {
     await reopen('ap-before.dxf', old.text);
     assert.deepEqual([await t('ap-none').textContent(), await t('ap-table').isVisible(), await stale.isVisible()], ['Press Run to search.', false, false]);
     await shut();
+    await closeTabs(/./);
+  });
+
+  await step('TODO 409: Auto plan Contour offset runs a legal grid and saves the spacing choice', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Contour spacing'), doc = newDoc(4);
+    const outline = [[0, 0], [10, 0], [50, 40], [40, 40]];
+    addEntities(doc, [dxfPoly(outline, { closed: true })]);
+    made.parts.a = makePart('a', 'Slanted part', doc, 1);
+    Object.assign(made.s, { gridPart: 'a', jumboL: 30, jumboW: 30 });
+    const openFile = async (name, source) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(source, 'latin1') });
+      await waitTab(page, name);
+      await t('ptab-step').click();
+    };
+    const dlg = t('ap-dialog'), offset = t('ap-offset'), x = t('ap-gapX-min'), y = t('ap-gapY-min');
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const close = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const save = () => downloaded(() => page.keyboard.press('Control+s'));
+    const parsed = (file) => layoutFromRaw(readDxf(file.text));
+    await openFile('ap-contour.dxf', writeDxf(layoutRaw(made)));
+    await open();
+    await becomes(() => t('ap-spacing-gap').getAttribute('aria-pressed'), 'true');
+    await t('ap-spacing-contour').click();
+    await becomes(() => offset.inputValue(), '5');
+    assert.ok(await x.isDisabled() && await y.isDisabled());
+    await offset.fill('0.49');
+    assert.ok(await t('ap-run').isDisabled());
+    await offset.fill('5');
+    await close();
+    await open();
+    await becomes(() => t('ap-spacing-contour').getAttribute('aria-pressed'), 'true');
+    await becomes(() => offset.inputValue(), '5');
+    for (const key of ['upsAcross', 'upsAlong']) {
+      await t(`ap-${key}-min`).fill('3');
+      await t(`ap-${key}-max`).fill('3');
+    }
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'));
+    const row = t('ap-table').locator('tbody tr[data-kind]').first();
+    await row.getByText('Contour offset 5', { exact: true }).waitFor();
+    await becomes(() => row.locator('.apnear').count(), 0);
+    await row.getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const file = await save(), lay = parsed(file), grid = gridOf(lay);
+    assert.deepEqual([lay.autoPlan.spacing, lay.autoPlan.offset, lay.s.gridOffset], ['contour', '5', 5]);
+    assert.deepEqual([grid.cols, grid.rows, grid.count, grid.fits], [3, 3, 9, true]);
+    assert.ok(grid.gapX < 0, 'applied contour grid can overlap part boxes');
+    await page.keyboard.press('Control+z');
+    assert.equal(parsed(await save()).s.gridOffset, undefined);
+
+    await closeTabs(/./);
+    await openFile('ap-contour-reopened.dxf', file.text);
+    await open();
+    await becomes(() => t('ap-spacing-contour').getAttribute('aria-pressed'), 'true');
+    assert.ok(await x.isDisabled() && await y.isDisabled());
+    await becomes(() => offset.inputValue(), '5');
+    await offset.fill('6');
+    await row.getByText('Contour offset 5', { exact: true }).waitFor();
+    await close();
     await closeTabs(/./);
   });
 

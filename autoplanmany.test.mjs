@@ -245,3 +245,44 @@ test('TODO 406: parts of equal area (a part and its mirror image differ by round
   assert.equal(placed[0].partId, 'rh');
   assert.ok(largerFirst(polyArea(rect(10)), polyArea(rect(20))) > 0, 'a smaller part still comes later');
 });
+
+// TODO 410d: a bar drawn 0.25° off level; level it (359.75) and the roll is a mm shorter. Only a fine job turns a part by a quarter degree.
+const tilted = (id, l, tilt) => ({ id, poly: polyAt([[0, 0], [l, 0], [l, 10], [0, 10]], tilt, 0, 0) });
+const fineRun = (more, rounds, onRound = () => {}) => {
+  const input = { parts: [tilted('a', 180, 0.25), tilted('b', 120, 0)], mode: 'sets', maxSets: 1, rotations: 'free', rollW: 20, gap: 2, grip: 3, printL: { min: 0, max: 30 }, printW: { min: 0, max: 20 }, noLimit: true, ...more };
+  let t = 0, stopNow = false;
+  const rows = autoPlanMany(input, { now: () => (t += 1), budget: 100, stop: () => stopNow, progress: (done, total, list, info) => {
+    if (info.round > rounds) stopNow = true; else onRound(list, info.round);
+  } });
+  return { input, rows };
+};
+const topOf = (row, parts) => Math.max(...row.placements.map((pl) => polyBox(polyAt(parts.find((p) => p.id === pl.partId).poly, pl.rot, pl.x, pl.y))[3]));
+
+test('TODO 410d: round 1 turns parts by whole degrees; from round 2 a fine job levels the tilted bar to 359.75, and the row stays exactly clear', () => {
+  const early = [], fractional = [];
+  const { input, rows } = fineRun({}, 20, (list, round) => { if (round === 1) early.push(...list); fractional.push(...list.filter((r) => r.placements.some((pl) => pl.rot % 1))); });
+  assert.ok(early.length && early.every((r) => r.placements.every((pl) => Number.isInteger(pl.rot))), 'a normal job rounds (R5)');
+  const [row] = rows, rots = row.placements.map((pl) => pl.rot).sort((a, b) => a - b);
+  assert.deepEqual(rots, [0, 359.75]);
+  // the exact full-outline check, on every fine row shown: each pair a gap apart, each part inside the roll's usable area
+  assert.ok(fractional.length);
+  for (const r of fractional) {
+    const polys = r.placements.map((pl) => polyAt(input.parts.find((p) => p.id === pl.partId).poly, pl.rot, pl.x, pl.y));
+    assert.ok(edgeDistance(polys[0], polys[1]) >= input.gap - 1e-6, 'gap ' + edgeDistance(polys[0], polys[1]));
+    for (const poly of polys) { const [x0, y0, x1, y1] = polyBox(poly); assert.ok(x0 >= input.grip - 1e-6 && y0 >= input.grip - 1e-6 && x1 <= r.w * 10 - input.grip + 1e-6 && y1 <= r.h * 10 - input.grip + 1e-6); }
+  }
+  // never worse than round 1's best (405 / 406: the best row only improves)
+  const first = early.sort((a, b) => b.total - a.total || a.waste - b.waste)[0];
+  assert.ok(row.total > first.total || (row.total === first.total && row.waste <= first.waste + 1e-9));
+  assert.ok(topOf(row, input.parts) <= topOf(first, input.parts) + 1e-6);
+});
+
+test('TODO 410d: Angle step (its own angles) and the 5 s Run never get a quarter degree; no legal row, no fine job', () => {
+  const step = fineRun({ rotations: [0, 90] }, 12).rows;
+  assert.ok(step.length && step.every((r) => r.placements.every((pl) => Number.isInteger(pl.rot))));
+  let t = 0;
+  const five = autoPlanMany({ ...fineRun({}, 0).input, noLimit: false }, { now: () => (t += 2), budget: 200 });
+  assert.ok(five.length && five.every((r) => r.placements.every((pl) => Number.isInteger(pl.rot))));
+  const none = fineRun({ parts: [tilted('a', 900, 0), tilted('b', 900, 0)] }, 6).rows;
+  assert.deepEqual(none, []);
+});

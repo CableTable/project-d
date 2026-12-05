@@ -161,6 +161,16 @@ test('TODO 156b1: scaled, turned and mirrored placements round-trip as INSERT sc
   }
 });
 
+test('TODO 410d: a part placed at 12.25 degrees keeps it through placement1, the DXF write and the read back', () => {
+  const { raw, fl } = load('sample.dxf'), part = A.partFromDrawing('sample.dxf', raw, fl, unitFactor(fl.units));
+  const pl = A.placement1('p', 300, 200, 12.25);
+  assert.equal(pl.rot, 12.25);
+  const { doc } = A.buildLayoutDoc({ parts: { p: part }, placed: [pl], ...base });
+  const text = W.writeDxf(doc), ins = inserts(D.readDxf(text));
+  assert.equal(ins.length, 1);
+  assert.equal(+pair(ins[0], 50), 12.25);
+});
+
 test('preview slots: each copy lands on its slot, its base where Apply puts the INSERT (also rotated)', () => {
   const { raw, fl } = load('sample.dxf');
   const part = A.partFromDrawing('sample.dxf', raw, fl, unitFactor(fl.units));

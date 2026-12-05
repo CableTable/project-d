@@ -9,7 +9,7 @@
 // is not used by other parts). The packer is deterministic: the same job always gives the same result.
 //
 // A try (optional, freeTry(seed, total)): job.angles (a degree per piece, that piece is tried at it alone) and job.order (the pieces' order), both by the piece's
-// place in the largest-first list; without them the run is as before. Also optional (TODO 403): job.drops (mm) and job.beam (B), see beamSteps; compact() after a pack.
+// place in the largest-first list; without them the run is as before. Also optional (TODO 403): job.drops (mm) and job.beam (B), see beamSteps; compact() after a pack. job.fine (TODO 410d): job.angles keep a quarter degree, else they round to a whole one.
 // A job:   { area: { x, y, w, h } (mm, y up: where parts may go), gap (mm), rotations: 'none' | 'flip' | 'all' | 'free' (free: as 'all'; nestrun.js adds the random tries), or a list of degrees,
 //            items: [{ id, count, poly: [[x, y], …] }]  poly: the part's outline in mm, its own lower-left corner is 0,0, y up,
 //            fixed: [poly in sheet mm, …]  (parts already on the sheet: kept clear of, never moved), cell (mm, optional) }
@@ -69,6 +69,27 @@ export function lru(cap = CACHE_MAX) {
     get(k) { if (!m.has(k)) return undefined; const v = m.get(k); m.delete(k); m.set(k, v); return v; },
     set(k, v) { m.delete(k); m.set(k, v); if (m.size > cap) m.delete(m.keys().next().value); },
     get size() { return m.size; },
+  };
+}
+/**
+ * TODO 410c: the beam's partial sheets after the first k pieces, kept for the next try that starts with the same pieces (see beamSteps). Least recently
+ * used first out, once `limit` bytes (an estimate: the grids, the logs and the outlines the states hold) are over. A state is never changed after it is stored.
+ */
+export function beamCache(limit = 32 << 20) {
+  const m = new Map(), scopes = new Map();
+  let bytes = 0, hits = 0;
+  return {
+    limit,
+    get bytes() { return bytes; },
+    get hits() { return hits; },
+    /** A short id of one size / clearance / cell / beam / part set: keys of two scopes never meet. */
+    scope(s) { if (!scopes.has(s)) { scopes.set(s, scopes.size); bytes += 2 * s.length; } return scopes.get(s); },
+    get(k) { const e = m.get(k); if (!e) return undefined; m.delete(k); m.set(k, e); hits++; return e.states; },
+    set(k, states) {
+      const size = 2 * k.length + 64 + states.reduce((s, st) => s + st.bytes, 0);
+      if (size > limit || m.has(k)) return;
+      for (m.set(k, { states, size }), bytes += size; bytes > limit && m.size;) { const [old, e] = m.entries().next().value; m.delete(old); bytes -= e.size; }
+    },
   };
 }
 
@@ -143,20 +164,36 @@ function crosses(a, b, c, d) {
 }
 const boxGap = (a, b) => Math.max(0, a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3]);
 
-/** The least distance between two outlines' edges (0 when they cross); outlines that lie one inside the other are NOT told apart here. */
-export function edgeDistance(A, B) {
-  let best = Infinity;
+function edgeBox(a, b) {
+  // segDist's rounded projection at t = 1 can extend past b.
+  const x = a[0] + (b[0] - a[0]), y = a[1] + (b[1] - a[1]);
+  return [Math.min(a[0], b[0], x), Math.min(a[1], b[1], y), Math.max(a[0], b[0], x), Math.max(a[1], b[1], y)];
+}
+
+// With a clearance cutoff, only a distance strictly below it matters.
+function scanEdges(A, B, cutoff = 0) {
+  let best = cutoff || Infinity;
+  const boxes = B.map((b, j) => edgeBox(b, B[(j + 1) % B.length]));
   for (let i = 0; i < A.length; i++) {
-    const a0 = A[i], a1 = A[(i + 1) % A.length];
+    const a0 = A[i], a1 = A[(i + 1) % A.length], box = edgeBox(a0, a1);
     for (let j = 0; j < B.length; j++) {
       const b0 = B[j], b1 = B[(j + 1) % B.length];
-      if (crosses(a0, a1, b0, b1)) return 0;
+      // clear() checks crossings and containment together in overlaps().
+      if (!cutoff && crosses(a0, a1, b0, b1)) return 0;
+      if (boxGap(box, boxes[j]) >= best) continue;
       const d = Math.min(segDist(a0[0], a0[1], b0, b1), segDist(a1[0], a1[1], b0, b1), segDist(b0[0], b0[1], a0, a1), segDist(b1[0], b1[1], a0, a1));
+      if (d === 0 || d < cutoff) return d;
       if (d < best) best = d;
     }
   }
   return best;
 }
+
+/** The least distance between two outlines' edges (0 when they cross); outlines that lie one inside the other are NOT told apart here. */
+export function edgeDistance(A, B) {
+  return scanEdges(A, B);
+}
+
 /** Do the two outlines share any area (cross, or one lies inside the other)? Touching along an edge is not overlap. */
 export function overlaps(A, B) {
   for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (crosses(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true;
@@ -173,9 +210,9 @@ export function overlaps(A, B) {
 }
 /** Are two outlines clear of each other: at least `gap` apart (gap 0: no shared area, touching is fine)? */
 export function clear(A, B, gap) {
-  const g = boxGap(polyBox(A), polyBox(B));
-  if (g > 0 && g >= gap - EPS) return true;
-  if (gap > 0) return edgeDistance(A, B) >= gap - EPS && !overlaps(A, B);
+  const g = boxGap(polyBox(A), polyBox(B)), cutoff = gap - EPS;
+  if (g > 0 && g >= cutoff) return true;
+  if (cutoff > 0 && scanEdges(A, B, cutoff) < cutoff) return false;
   return !overlaps(A, B);
 }
 
@@ -362,7 +399,7 @@ export function* packSteps(job) {
     for (let i = 0; i < Math.min(MAX_PIECES, Math.max(0, Math.floor(it.count) || 0)); i++) pieces.push({ it, n, i, a });
   });
   pieces.sort((p, q) => largerFirst(p.a, q.a) || p.n - q.n || p.i - q.i);
-  if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = ((Math.round(job.angles[k]) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone
+  if (job.angles) pieces.forEach((pc, k) => { if (job.angles[k] != null) pc.deg = (((job.fine ? Math.round(job.angles[k] * 4) / 4 : Math.round(job.angles[k])) % 360) + 360) % 360; });     // a try's angle: that piece is tried at it alone; job.fine (TODO 410d): to a quarter degree
   if (job.order && job.order.length === pieces.length) pieces = job.order.map((k) => pieces[k]);
   const placements = [], left = {}, cache = lru();           // one cache for the masks (`id|deg`) and the no-fit marks (`\0id|deg`)
   const variants = job.variants || cache;                    // greedy orders can share masks, but have different fixed pieces
@@ -457,8 +494,18 @@ export function* packSteps(job) {
       return out;
     };
     const base = { grid, polys: placedPolys.map((q) => q.poly), log: [], n: 0, top: 0, sum: 0 };
-    let states = [base];
-    for (const pc of pieces) {
+    let states = [base], from = 0;
+    // TODO 410c: job.beamCache (nest.js beamCache) hands back the states of an earlier try that began with the same pieces, in the same order, each at the same angle.
+    // The scope is everything else the states depend on, so no other size, clearance, cell or beam meets them. A try cut by timeUp stores nothing for its unfinished piece.
+    const store = job.beamCache, keys = [];
+    if (store) {
+      const ids = [...new Set(items.map((it) => it.id))], parts = ids.map((id) => items.find((it) => it.id === id));
+      const scope = store.scope(JSON.stringify([area, gap, clearGap, C, job.drops, B, rots, job.fixed, parts.map((it) => [it.id, it.poly, it.outline])]));
+      pieces.forEach((pc, k) => keys.push((keys[k - 1] ?? scope + ':') + JSON.stringify([pc.it.id, pc.i, pc.deg ?? null])));
+      for (let k = pieces.length; k > 0 && !from; k--) { const hit = store.get(keys[k - 1]); if (hit) { states = hit; from = k; } }
+    }
+    for (const [k, pc] of pieces.entries()) {
+      if (k < from) continue;
       const next = [];
       for (const st of states) {
         const cs = candidates(pc, st);
@@ -470,11 +517,13 @@ export function* packSteps(job) {
       states = next.slice(0, B).map(({ st, c, n, top, sum }) => {
         const g = new Grid(gw, gh);
         g.bits.set(st.grid.bits);
-        if (!c) return { grid: g, polys: st.polys, log: [...st.log, null], n, top, sum };
+        const bytes = g.bits.byteLength + 16 * (st.log.length + st.polys.length + 2);
+        if (!c) return Object.freeze({ grid: g, polys: st.polys, log: [...st.log, null], n, top, sum, bytes });
         for (let k = 0, r = insideRuns(c.abs, area.x, area.y, C, gh); k < r.length; k += 3) g.set(r[k], r[k + 1], r[k + 2]);
         const X = area.x + c.ox * C, Y = area.y + c.oy * C;
-        return { grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum };
+        return Object.freeze({ grid: g, polys: [...st.polys, c.abs], log: [...st.log, { partId: pc.it.id, i: pc.i, rot: c.v.deg, x: X - c.v.mx, y: Y - c.v.my }], n, top, sum, bytes: bytes + 64 * c.abs.length + 64 });
       });
+      store?.set(keys[k], Object.freeze(states));
     }
     for (const [k, pc] of pieces.entries()) {
       const pl = states[0].log[k];
