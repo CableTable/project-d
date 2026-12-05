@@ -577,16 +577,24 @@ function recentItems() {
 function startMode() {
   try { return localStorage.getItem('pd-start-mode') === 'blank' ? 'blank' : 'start'; } catch { return 'start'; }
 }
+const RIGHT_CLICK_HOLD_MS = 250;
+function quickRightClick() {
+  try { return localStorage.getItem('pd-quick-right-click') === '1'; } catch { return false; }
+}
 function showOptions() {
   const mode = select([['start', 'Start screen'], ['blank', 'Blank drawing']], startMode(), (value) => {
     try { localStorage.setItem('pd-start-mode', value); } catch { note('Could not remember At start'); }
   });
   const count = h('input', { type: 'number', min: 0, max: 50, step: 1, value: recentCount(), 'data-testid': 'opt-recent-count' });
   count.addEventListener('change', () => { count.value = setRecentCount(count.value); });
+  const quick = h('input', { type: 'checkbox', checked: quickRightClick(), onchange: () => {
+    try { localStorage.setItem('pd-quick-right-click', quick.checked ? '1' : '0'); } catch { note('Could not remember quick right-click'); }
+  } });
   const close = () => { back.remove(); document.removeEventListener('keydown', onKey, true); ui.menuBtns.find((b) => b.dataset.menu === 'Tools').focus(); };
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const back = h('div', { class: 'pop-back' }, h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Options' },
     h('strong', null, 'Options'), labelled('At start:', mode), labelled('Recent files:', count),
+    h('label', { class: 'lbl inline' }, quick, 'Quick right-click = Enter, hold = menu'),
     h('button', { class: 'btn', type: 'button', onclick: close }, 'Close')));
   document.body.append(back); document.addEventListener('keydown', onKey, true); mode.focus();
 }
@@ -3850,17 +3858,24 @@ function layoutMenu(e) {
 }
 const deselectAll = () => { const d = editable(); if (d) setSel(d, new Set()); else if (curLay()) { selectMany([]); update(); } };
 const canvasRow = (name, fn, hint, reason) => [name, fn, hint, !reason, null, reason || undefined];
+const canvasSubmenu = (name, rows, open = popMenu) => [name, null, '›', true, null, undefined, (x, y) => open(x, y, rows)];
+const canvasCommand = (name) => () => runCommand(ownCommands.find((c) => c.name === name));
+function canvasViewRows(tab) {
+  const noView = !tab && 'Open a tab first';
+  return [canvasRow('Pan', canvasCommand('pan'), null, noView), canvasSubmenu('Zoom', [
+    canvasRow('Window', zoomWindow, 'ZW', noView),
+    canvasRow('Previous', zoomPrevious, 'ZP', !tab?.viewHist?.length && 'There is no earlier view on this tab'),
+    canvasRow('Extents', canvasCommand('fit'), 'Ctrl+0', noView)])];
+}
 /** TODO 392a: AutoCAD's Default and Edit menus, with this tab's own actions at the top. */
 function canvasMenu(e, own = []) {
   const tab = curDoc(), lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
-  if (!n && activeCmd()) return;                                   // a tool is on: right-click is Enter there, not a menu
-  const cmd = (name) => () => runCommand(ownCommands.find((c) => c.name === name));
+  if (!n && activeCmd()) return;
+  const cmd = canvasCommand, submenu = canvasSubmenu;
   const noTarget = !lay && !d && (tab?.cmp ? 'Show and select a snapshot with an open source drawing' : 'Open a drawing or layout first');
-  const noView = !tab && 'Open a tab first';
   const noSelection = noTarget || ((lay ? state.hidden.parts || !placedNow.some((p) => !partHid(p)) : !edIndex(d).shown.some((i) => !lockedEnt(d, i))) && 'There are no selectable objects here');
   const repeat = canvasRow(last ? 'Repeat ' + last.toUpperCase() : 'Repeat', () => ui.cmdUI.repeat(), null, !last && 'No commands run yet');
   const all = canvasRow('Select all', cmd('selectall'), 'Ctrl+A', noSelection);
-  const submenu = (name, rows, open = popMenu) => [name, null, '›', true, null, undefined, (x, y) => open(x, y, rows)];
   if (!n) {
     const hist = historyOf(tab), hiddenSource = tab?.cmp && cmpSelected(tab.cmp)?.visible === false;
     const historyReason = (forward) => {
@@ -3873,8 +3888,7 @@ function canvasMenu(e, own = []) {
     popMenu(e.clientX, e.clientY, [repeat, '-',
       canvasRow('Undo', () => undoCurrent(), 'Ctrl+Z', historyReason(false)), canvasRow('Redo', () => undoCurrent(true), 'Ctrl+Y', historyReason(true)), '-',
       submenu('Clipboard', [canvasRow('Paste', paste(false), 'Ctrl+V', pasteReason), canvasRow('Paste to original place', paste(true), 'Ctrl+Shift+V', pasteReason)], pasteCanvasMenu),
-      canvasRow('Pan', cmd('pan'), null, noView), submenu('Zoom', [canvasRow('Window', zoomWindow, 'ZW', noView),
-        canvasRow('Previous', zoomPrevious, 'ZP', !tab?.viewHist?.length && 'There is no earlier view on this tab'), canvasRow('Extents', cmd('fit'), 'Ctrl+0', noView)]), '-',
+      ...canvasViewRows(tab), '-',
       all, canvasRow('Quick select…', cmd('qselect'), null, noTarget), ['Options…', showOptions]]);
     return;
   }
@@ -6890,6 +6904,29 @@ function attachCanvasEvents() {
     if (e.key === 'Alt') { if (suppressAltUp) e.preventDefault(); suppressAltUp = false; }
   }, true);
   window.addEventListener('blur', () => { suppressAltUp = false; });
+  // Chromium can send contextmenu at either end of the press. Handle a timed press once and swallow its contextmenu.
+  let rightPress = null;
+  function cancelRightHold() {
+    if (!rightPress) return;
+    clearTimeout(rightPress.timer);
+    rightPress.timer = null;
+  }
+  window.addEventListener('pointerdown', (e) => {
+    cancelRightHold();
+    if (e.button === 2) rightPress = null;
+  }, true);
+  window.addEventListener('pointerup', (e) => {
+    if (e.button !== 2 || rightPress?.id !== e.pointerId || rightPress.timer === null) return;
+    const { tab, run, down } = rightPress;
+    cancelRightHold();
+    if (tab === curDoc() && run === toolAsks()) {
+      if (e.timeStamp - down.timeStamp >= RIGHT_CLICK_HOLD_MS) toolMenu(down, true);
+      else toolMenuEnter();
+    }
+  }, true);
+  window.addEventListener('pointercancel', cancelRightHold, true);
+  window.addEventListener('blur', cancelRightHold);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelRightHold(); }, true);
   for (const type of ['pointerup', 'click', 'dblclick']) c.addEventListener(type, (e) => {
     if (altPick && e.button === 0) {
       if (type === 'pointerup' && pdrag) { if (pdrag.moved) placedUp(); else pdrag = null; }
@@ -6915,6 +6952,16 @@ function attachCanvasEvents() {
   c.addEventListener('pointerdown', (e) => {
     areaUp = false;
     if (e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;
+    if (e.button === 2 && !e.shiftKey && quickRightClick()) {
+      const run = toolAsks(), tab = curDoc();
+      if (run) {
+        const timer = setTimeout(() => {
+          rightPress.timer = null;
+          if (tab === curDoc() && run === toolAsks()) toolMenu(e, true);
+        }, RIGHT_CLICK_HOLD_MS);
+        rightPress = { id: e.pointerId, tab, run, down: e, timer };
+      }
+    }
     if (state.paste && e.button === 0) { e.preventDefault(); if (pasteMove(e)) placePaste(); return; }
     if (state.eatteditAsk && e.button === 0) { attributePick(e, true); e.preventDefault(); return; }
     if (state.orthoAsk || state.attdispAsk) return;
@@ -7131,19 +7178,17 @@ function attachCanvasEvents() {
   c.addEventListener('mousedown', (e) => { if (e.button === 0 && state.tool === 'text' && !e.target.closest('.texted, .zoombox, .contourpanel')) e.preventDefault(); });      // the click places a text: it must not take the focus from the box it opens
   c.addEventListener('pointercancel', () => { cancelSelectionArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
   c.addEventListener('auxclick', (e) => e.preventDefault());
-  c.addEventListener('contextmenu', (e) => {                       // right-click an outline on a drawing tab: Extract part… and the other things to do with it
+  c.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (rightPress && e.button === 2) return;
     if (state.grip) { gripMenu(e); return; }                       // a grip run: its own menu (155e3)
-    if (e.shiftKey && toolMenu(e)) return;                       // Shift+right-click while a tool is on: its menu (plain right-click finishes, below)
     if (shapeMenu(e)) return;                                    // the Shape tool with nodes selected: Break at node / Join nodes (139c)
+    if (state.setlen) return;
+    if (toolAsks()) { toolMenu(e); return; }
     const gh =e.target.closest && e.target.closest('[data-guide]');
-    if (state.draw && (!curLay() || state.draw.kind === 'pen' && DR.toolBusy(state.draw))) { if (DR.toolBusy(state.draw)) drawFinish(); return; }
-    if (modLive()) { modEnter(editable()); return; }
-    if (layModLive()) { modEnter(curDoc()); return; }
     if (gh && guideTarget()) { guideMenu(e, Number(gh.dataset.guide)); return; }
     if (curLay()) { layoutMenu(e); return; }
     const d = editable();
-    if (state.setlen) return;
     if (!d) { canvasMenu(e); return; }                           // a Compare tab with nothing editable picked, a PDF: the Default menu
     const p = toDrawing(d, e.clientX, e.clientY), hit = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d));
     if (hit >= 0 && !d.sel.has(hit)) clickSelect(d, p, false);
@@ -9879,22 +9924,41 @@ function drawFinish() { state.draw.cursorInput = null; trackClear(); snapOneEnd(
 function drawCancel() { state.penDrag = null; state.draw.cursorInput = null; trackClear(); drawApply(DR.toolCancel(state.draw)); }
 const lastDrawn = new WeakMap();                                    // tab document → { shape (mm), live() }: the last shape drawn in it, where the Arc's Continue starts (347c)
 const contFrom = (d) => { const l = lastDrawn.get(d); return l && l.live() ? l.shape : null; };       // null once Undo or Erase took that shape out
-/** Shift+right-click while a tool asks for a point (TODO 72): Enter, Cancel, Close and Undo last point where they apply, then the snap types. → false when no such tool is on */
-const toolAsks = () => drawLive() || modLive() || (state.tool === 'measure' && !!measureTarget()) || (state.tool === 'dimension' && !!dimTarget());
-function toolMenu(e) {
-  const T = drawLive() ? state.draw : null;
-  if (!toolAsks()) return false;
-  const rows = [];
+/** The run that owns the command menu and its one-shot snap, if any. */
+function toolAsks() {
+  if (state.grip || state.setlen) return null;
+  if (drawLive()) return state.draw;
+  if (modLive() || layModLive()) return state.mod;
+  if (state.tool === 'measure' && measureTarget()) return state.meas;
+  if (state.tool === 'dimension' && dimTarget()) return state.dim;
+  return null;
+}
+function toolMenuEnter() {
+  snapOneEnd();
+  if (drawLive()) { state.msg = null; drawFinish(); }
+  else if (modLive() || layModLive()) modEnter(editable() || curDoc());
+  else if (state.tool === 'measure') keepMeasure();
+  else if (dimAutoLive()) dimAutoEnd();
+}
+function toolMenu(e, held = false) {
+  const snaps = [...SNAP_MENU.map((kind) => kind === '-' ? kind : ['Snap: ' + SNAP_NAME[kind], () => snapOneSet(kind)]),
+    ['Snap: None', () => snapOneSet('none')], '-', ['Snap settings...', () => document.getElementById('snap-types')?.showPopover()]];
+  if (e.shiftKey) { popMenu(e.clientX, e.clientY, snaps); return; }
+  const T = drawLive() ? state.draw : null, options = [];
   if (T) {
-    rows.push(['Enter', () => { state.msg = null; drawFinish(); }, 'Enter']);
-    const count = (d) => (d.lay ? d.lay.placed.length : d.raw.entities.length);
-    rows.push(['Cancel', () => { const d = state.drawDoc, before = count(d); if (DR.toolBusy(T)) drawFinish(); const made = count(d) > before && state.msg; setTool('select'); note(made || 'Cancelled'); }]);   // setTool clears the msg: keep drawCommit's "made on layer" line
-    if (T.kind === 'polyline' || T.kind === 'pen') rows.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
-    rows.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
-  } else rows.push(['Cancel', () => { setTool('select'); note('Cancelled'); }]);
-  rows.push('-', ...SNAP_MENU.map((kind) => (kind === '-' ? kind : ['Snap: ' + SNAP_NAME[kind], () => snapOneSet(kind)])), ['Snap: None', () => snapOneSet('none')], '-', ['Snap settings...', () => document.getElementById('snap-types')?.showPopover()]);       // TODO 390: a pick is for the next point only; the ticked types stay
-  popMenu(e.clientX, e.clientY, rows);
-  return true;
+    if (T.kind === 'polyline' || T.kind === 'pen') options.push(['Close', () => drawTyped('c'), null, T.pts.length >= 3]);
+    options.push(['Undo last point', () => drawTyped('u'), null, DR.toolBusy(T)]);
+  }
+  if (!held && !options.length) { toolMenuEnter(); return; }
+  const cancel = () => {
+    const d = state.drawDoc, count = () => d.lay ? d.lay.placed.length : d.raw.entities.length;
+    const before = T ? count() : 0;
+    if (T && DR.toolBusy(T)) drawFinish();
+    const made = T && count() > before && state.msg;              // setTool clears the message: keep drawCommit's "made on layer" line
+    setTool('select'); note(made || 'Cancelled');
+  };
+  popMenu(e.clientX, e.clientY, [['Enter', toolMenuEnter, 'Enter'], ['Cancel', cancel], ...options, '-',
+    canvasSubmenu('Snap overrides', snaps), ...canvasViewRows(curDoc())]);
 }
 /** Drawn shapes on a layout: each is a layout object on the current layer (layoutdoc.js objectPart), all in ONE undo step. */
 function layObjectsAdd(d, label, ents, blocks = {}, dimNames) {

@@ -17581,7 +17581,7 @@ try {
     assert.deepEqual([10, 20, 11, 21].map((c) => fieldOf(doc.entities[1], c)), [120, 20, 120, 70]);
   });
 
-  await step('Line: clicks snap to ends and middles of what is drawn; Shift keeps it straight; right-click ends; Ctrl+Z takes it back', async () => {
+  await step('Line: clicks snap to ends and middles of what is drawn; Shift keeps it straight; right-click Enter ends; Ctrl+Z takes it back', async () => {
     await page.locator('[data-tool=line]').click();
     await click(120.4, 69.7);                                  // within a few pixels of the end (120, 70): snaps to it exactly
     const free = await at(60, 90);
@@ -17596,7 +17596,8 @@ try {
     await page.waitForTimeout(150);
     await page.mouse.click(mid.x, mid.y);
     assert.equal(await entCount(), 3, 'the click made the segment');
-    await page.mouse.click(mid.x, mid.y, { button: 'right' });  // right-click ends the command, the segment stays
+    await page.mouse.click(mid.x, mid.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Enter', exact: true }).click(); // ends the command, the segment stays
     assert.equal(await entCount(), 3);
     const doc = await savedDoc(), e = doc.entities[2];
     assert.deepEqual([10, 20].map((c) => fieldOf(e, c)), [120, 70], 'its start is the snapped end, to the digit');
@@ -17605,7 +17606,7 @@ try {
     assert.equal(await entCount(), 2, 'one Ctrl+Z took the segment (one step)');
   });
 
-  await step('Line, the AutoCAD way: Ctrl+Z or U mid-command takes the last segment back and goes on from the one before; Esc after the first point adds nothing; Esc / right-click keep the segments', async () => {
+  await step('Line, the AutoCAD way: Ctrl+Z or U mid-command takes the last segment back and goes on from the one before; Esc after the first point adds nothing; Esc keeps the segments', async () => {
     await page.locator('[data-tool=line]').click();
     await typeCmd('300,100');
     assert.equal(await entCount(), 2, 'the first point adds nothing');
@@ -37284,52 +37285,53 @@ try {
     } finally { await ctx.close(); }
   });
 
-  const shiftRight = async (x, y) => {
+  const toolRight = async (x, y, shift = false) => {
     const p = await at(x, y);
-    await page.keyboard.down('Shift');
-    try { await page.mouse.click(p.x, p.y, { button: 'right' }); } finally { await page.keyboard.up('Shift'); }
+    if (shift) await page.keyboard.down('Shift');
+    try { await page.mouse.click(p.x, p.y, { button: 'right' }); } finally { if (shift) await page.keyboard.up('Shift'); }
     await t('ctx-menu').waitFor();
   };
+  const shiftRight = (x, y) => toolRight(x, y, true);
   const menuRows = () => page.locator('[data-testid=ctx-menu] .mi').evaluateAll((bs) => bs.map((b) => [b.childNodes[0].textContent, b.disabled]));
   const SNAP_ROWS = [...SNAP_MENU.filter((kind) => kind !== '-').map((kind) => 'Snap: ' + SNAP_NAME[kind]), 'Snap: None', 'Snap settings...'].map((name) => [name, false]);       // TODO 388c: AutoCAD's order; 390: no ticks, None and Snap settings... at the end
 
-  await step('TODO 72: Shift+right-click while a tool is on opens Enter / Cancel / Close / Undo last point and the snap types; plain right-click still finishes', async () => {
+  await step('TODO 72: right-click in a tool opens Enter / Cancel / Close / Undo last point; Shift+right-click opens the snap types', async () => {
     await openGrips(); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
     await page.locator('[data-tool=polyline]').click();
     await click(40, 50); await click(70, 70); await click(100, 50);
-    await shiftRight(110, 60);
-    assert.deepEqual(await menuRows(), [['Enter', false], ['Cancel', false], ['Close', false], ['Undo last point', false], ...SNAP_ROWS]);
-    await shotBoth('rightclick-menu', async () => { if (!(await t('ctx-menu').count())) await shiftRight(110, 60); }, async () => { await page.keyboard.press('Escape'); });
-    await shiftRight(110, 60);
+    await toolRight(110, 60);
+    assert.deepEqual((await menuRows()).slice(0, 4), [['Enter', false], ['Cancel', false], ['Close', false], ['Undo last point', false]]);
+    await shotBoth('rightclick-menu', async () => { if (!(await t('ctx-menu').count())) await toolRight(110, 60); }, async () => { await page.keyboard.press('Escape'); });
+    await toolRight(110, 60);
     await page.getByRole('menuitem', { name: 'Undo last point', exact: true }).click();
     assert.equal(await t('ctx-menu').count(), 0, 'a row closes the menu');
     assert.equal(await entCount(), 4, 'nothing is made by an undo');
-    await shiftRight(110, 60);
+    await toolRight(110, 60);
     assert.equal((await menuRows())[2][1], true, 'Close needs three points: greyed with two');
     await page.keyboard.press('Escape');
     await click(100, 50);
-    await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
+    await toolRight(110, 60); await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
     assert.equal(await entCount(), 5, 'Close made the polyline');
     assert.equal((await histLabels()).at(-1), 'Polyline');
     const doc = await savedDoc();
     assert.equal(fieldOf(doc.entities.at(-1), 70) & 1, 1, 'the polyline is closed');
     await click(40, 50); await click(70, 70);
-    await page.mouse.click((await at(70, 70)).x, (await at(70, 70)).y, { button: 'right' });
-    assert.equal(await t('ctx-menu').count(), 0, 'plain right-click: no menu');
-    assert.equal(await entCount(), 6, 'plain right-click still finishes the polyline');
+    await toolRight(70, 70); await page.getByRole('menuitem', { name: 'Enter', exact: true }).click();
+    assert.equal(await t('ctx-menu').count(), 0, 'Enter closes the menu');
+    assert.equal(await entCount(), 6, 'Enter finishes the polyline');
     await page.locator('[data-tool=line]').click();
-    await shiftRight(110, 60);
+    await toolRight(110, 60);
     assert.deepEqual((await menuRows()).slice(0, 3), [['Enter', false], ['Cancel', false], ['Undo last point', true]], 'a Line: no Close, nothing to undo yet');
     await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
   });
 
-  await step('fix72: Shift+right-click Cancel keeps a pending polyline and returns to Select; one Undo removes it', async () => {
+  await step('fix72: right-click Cancel keeps a pending polyline and returns to Select; one Undo removes it', async () => {
     await openGrips();
     await page.locator('[data-tool=polyline]').click();
     await click(40, 50); await click(70, 70); await click(100, 50);
     assert.equal(await entCount(), 4, 'the polyline is still pending');
-    await shiftRight(110, 60);
+    await toolRight(110, 60);
     await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     assert.equal(await entCount(), 5, 'Cancel keeps the polyline');
@@ -37345,7 +37347,7 @@ try {
     const history = await histLabels();
     await page.locator('[data-tool=polyline]').click();
     await click(40, 50);
-    await shiftRight(110, 60);
+    await toolRight(110, 60);
     await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     assert.equal(await entCount(), 4, 'Cancel with one point makes no polyline');
@@ -37353,26 +37355,31 @@ try {
     assert.deepEqual(await histLabels(), history, 'Cancel with one point adds no Undo step');
   });
 
-  await step('TODO 72: the menu in Move, Measure and Dimension has Cancel and the snap types; a snap row is a one-shot override and the ticked type stays', async () => {
+  await step('TODO 72: the Shift+right-click menu in Move, Measure and Dimension has the snap types; a snap row is a one-shot override and the ticked type stays', async () => {
     await openGrips();
     await click(70, 30); await waitSel('1 selected');
     await typeCmd('mv'); assert.match(await prompt(), /Specify base point/);
     await shiftRight(110, 60);
-    assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS]);
+    assert.deepEqual(await menuRows(), SNAP_ROWS);
     await page.getByRole('menuitem', { name: 'Snap: end', exact: true }).click();
     assert.match(await hintWait(/Next point snaps to: end/), /Next point snaps to: end/, 'the status line names the override');
     assert.equal(await t('snap-type-end').isChecked(), true, 'a snap row is a one-shot override: the ticked type stays');
     assert.equal(await t('tool-chip').textContent(), 'Tool: Move', 'a snap row keeps the tool on');
     await shiftRight(110, 60);
-    assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS], 'the rows show no ticks');
+    assert.deepEqual(await menuRows(), SNAP_ROWS, 'the rows show no ticks');
     await page.getByRole('menuitem', { name: 'Snap: None', exact: true }).click();
     assert.match(await hintWait(/Next point: no snap(?!.*snaps to)/), /Next point: no snap/, 'a second override replaces the first');
-    await shiftRight(110, 60); await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
+    await page.evaluate(() => localStorage.setItem('pd-quick-right-click', '1'));
+    try {
+      const p = await at(110, 60);
+      await page.mouse.click(p.x, p.y, { button: 'right', delay: 300 });
+      await page.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
+    } finally { await page.evaluate(() => localStorage.removeItem('pd-quick-right-click')); }
     assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     for (const tool of ['measure', 'dimension']) {
       await page.locator(`[data-tool=${tool}]`).click();
       await shiftRight(110, 60);
-      assert.deepEqual(await menuRows(), [['Cancel', false], ...SNAP_ROWS], tool);
+      assert.deepEqual(await menuRows(), SNAP_ROWS, tool);
       await page.keyboard.press('Escape');
       assert.equal(await t('ctx-menu').count(), 0, 'Esc closes the menu');
       assert.equal(await t('tool-chip').textContent(), 'Tool: ' + (tool === 'measure' ? 'Measure' : 'Dimension'), 'Esc only closed the menu');
@@ -40725,7 +40732,8 @@ try {
     found = await splines(); assert.equal(found.length, 1); assert.equal(controls(found[0]), 7, 'the double-click ends with 3 nodes: its 2nd click is the same point, not a 4th');
     await key97c('Control+z');
     await click(100, 100); await click(200, 100); await click(200, 200); const rc = await at(200, 200); await page.mouse.click(rc.x, rc.y, { button: 'right' });
-    found = await splines(); assert.equal(found.length, 1); assert.equal(controls(found[0]), 7, 'right-click ends and keeps');
+    await page.getByRole('menuitem', { name: 'Enter', exact: true }).click();
+    found = await splines(); assert.equal(found.length, 1); assert.equal(controls(found[0]), 7, 'right-click Enter ends and keeps');
     await key97c('Control+z');
     await click(100, 100); await key97c('Enter');
     await page.waitForFunction(() => /needs two points/.test(document.querySelector('[data-testid=cmd-hist]').textContent)); assert.equal((await splines()).length, 0, 'one node makes nothing');
@@ -40742,7 +40750,8 @@ try {
     assert.equal(await nParts(), n0 + 1, 'a click on node 1 closes it'); found = await splines(); assert.equal(controls(found[0]), 10); assert.equal(fieldOf(found[0], 70) & 1, 1);
     await key97c('Control+z');
     await three(); const lrc = await at(200, 200); await page.mouse.click(lrc.x, lrc.y, { button: 'right' });
-    assert.equal(await nParts(), n0 + 1, 'right-click ends and keeps it on a layout too'); await key97c('Control+z'); await key97c('Escape'); await key97c('Escape');
+    await page.getByRole('menuitem', { name: 'Enter', exact: true }).click();
+    assert.equal(await nParts(), n0 + 1, 'right-click Enter ends and keeps it on a layout too'); await key97c('Control+z'); await key97c('Escape'); await key97c('Escape');
     // Compare (edits the linked drawing)
     await open97f1(rawDoc(), 'compare140a.dxf'); await snapOn();
     await typeCmd('compare'); await typeCmd('pen'); await toolIsPen();
@@ -40795,7 +40804,7 @@ try {
     const n0 = await nParts();
     await typeCmd('pen'); await toolIsPen();
     const rc = await at(100, 100); await page.mouse.click(rc.x, rc.y, { button: 'right' });
-    await t('ctx-menu').waitFor(); await key97c('Escape'); await t('ctx-menu').waitFor({ state: 'detached' });       // 140a review Low 1: with no node placed, a right-click on a layout opens its menu again
+    await t('ctx-menu').waitFor(); await key97c('Escape'); await t('ctx-menu').waitFor({ state: 'detached' });       // Esc dismisses the Pen's menu before its first node on a layout
     await click(100, 100); await press(200, 100, 230, 140); await click(200, 200); await key97c('Enter'); await made();
     assert.equal(await nParts(), n0 + 1, 'one layout object'); ({ e } = await curve()); assert.equal(nodeType(e, 'n1'), 'Symmetrical');
     await key97c('Control+z'); assert.equal(await nParts(), n0, 'one Undo'); await key97c('Escape'); await key97c('Escape');
@@ -43672,8 +43681,10 @@ try {
     await page.keyboard.press('Escape');
     await page.locator('[data-tool=line]').click();
     const lp = await at(60, 25);
-    await page.mouse.click(lp.x, lp.y, { button: 'right' }); await page.waitForTimeout(250);
-    assert.equal(await t('ctx-menu').count(), 0, 'a tool is on: right-click stays Enter, no menu');
+    await page.mouse.click(lp.x, lp.y, { button: 'right' });
+    await t('ctx-menu').waitFor();
+    assert.equal((await rows())[0][0], 'Enter', 'Line takes priority over the Default menu');
+    await page.getByRole('menuitem', { name: 'Enter', exact: true }).click();
     await page.locator('[data-tool=select]').click();
     // a layout: its own items on top of the same Edit menu
     await threeParts();
@@ -43717,9 +43728,9 @@ try {
     const GRIPS = (mode, copied = false) => ['Enter', '-', ...['Stretch', 'Move', 'Rotate', 'Scale', 'Mirror'].map((m) => m + (m === mode ? '✓' : '')), '-', 'Base Point', 'Copy' + (copied ? ' (off)' : ''),
       'Reference' + (/Rotate|Scale/.test(mode) ? '' : ' (off)'), 'Undo' + (copied ? '' : ' (off)'), '-', 'Properties', 'Exit'];
     const SNAPS = [...SNAP_MENU.map((k) => (k === '-' ? k : 'Snap: ' + SNAP_NAME[k])), 'Snap: None', '-', 'Snap settings...'];
-    const snapMenu = async (toolRows) => {
+    const snapMenu = async () => {
       await rc(110, 60, true);
-      assert.deepEqual(await rows(), [...toolRows, '-', ...SNAPS]);
+      assert.deepEqual(await rows(), SNAPS);
     };
     const raw = newDoc(4); addEntities(raw, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(raw), 'rc388c.dxf'); await page.evaluate(() => localStorage.removeItem('pd-snap-types'));
@@ -43733,12 +43744,11 @@ try {
     await pickRow('Copy'); await typeCmd('90'); await rc(70, 45);
     assert.deepEqual(await rows(), GRIPS('Rotate', true));
     await pickRow('Exit'); await page.keyboard.press('Escape');
-    // Shift+right-click in a Line: Enter / Cancel / Undo last point, then the snap types in AutoCAD's order
-    const TOOL = ['EnterEnter', 'Cancel', 'Undo last point'];       // Enter's key hint is in its text
+    // Shift+right-click in a Line: the snap types in AutoCAD's order
     await page.locator('[data-tool=line]').click(); await click(40, 50); await click(70, 70);
-    await snapMenu(TOOL);
+    await snapMenu();
     await shotBoth('rc388c-snaps', async () => { if (!(await t('ctx-menu').count())) await rc(110, 60, true); }, async () => { await page.keyboard.press('Escape'); });
-    await rc(110, 60, true); await pickRow('Cancel');
+    await rc(110, 60); await pickRow('Cancel');
     // no tool: Shift+right-click is the Default menu, as a plain right-click
     await rc(110, 60); const plain = await rows(); await page.keyboard.press('Escape');
     await rc(110, 60, true);
@@ -43760,8 +43770,8 @@ try {
     assert.deepEqual(await rows(), GRIPS('Stretch').map((r) => (/^(Move|Rotate|Scale|Mirror)$/.test(r) ? r + ' (off)' : r)), 'a Part in the selection: the modes are greyed');
     await pickRow('Exit'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await typeCmd('line'); await typeCmd('100,700'); await typeCmd('150,700');
-    await snapMenu(TOOL);
-    await pickRow('Cancel');
+    await snapMenu(); await page.keyboard.press('Escape');
+    await rc(110, 60); await pickRow('Cancel');
     await rc(500, 500); const lplain = await rows(); await page.keyboard.press('Escape');
     await rc(500, 500, true);
     assert.deepEqual(await rows(), lplain, 'a layout: Shift+right-click with no tool is the same menu');
@@ -44144,6 +44154,108 @@ try {
       assert.equal(await q('cmd-input').evaluate((el) => el.selectionStart === 0 && el.selectionEnd === 3), true, 'Select all');
       await p.keyboard.press('Escape');
     } finally { await context.close(); }
+  });
+
+  await step('TODO 392c: command right-click, snap overrides and quick Enter on a drawing, layout and Compare', async () => {
+    const menu = t('ctx-menu'), row = (name) => menu.getByRole('menuitem', { name, exact: true });
+    const tool = (name) => page.locator(`[data-tool=${name}]`).click();
+    const escape = () => page.keyboard.press('Escape');
+    const right = async () => {
+      const p = await at(110, 60);
+      await page.mouse.click(p.x, p.y, { button: 'right' });
+    };
+    const hold = async () => {
+      const p = await at(110, 60);
+      await page.mouse.move(p.x, p.y); await page.mouse.down({ button: 'right' });
+      try { await menu.waitFor({ timeout: 2000 }); } finally { await page.mouse.up({ button: 'right' }); }
+    };
+    const options = async () => {
+      await menuItem('Tools', 'Options…');
+      return page.getByRole('checkbox', { name: 'Quick right-click = Enter, hold = menu', exact: true });
+    };
+    const poly = async () => {
+      await tool('polyline'); await typeCmd('40,50'); await typeCmd('70,70'); await typeCmd('100,50');
+    };
+    const viewRows = [['Snap overrides', false], ['Pan', false], ['Zoom', false]];
+    const polyRows = [['Enter', false], ['Cancel', false], ['Close', false], ['Undo last point', false], ...viewRows];
+    try {
+      await page.evaluate(() => localStorage.removeItem('pd-quick-right-click'));
+      await openGrips();
+      await poly(); await right();
+      assert.deepEqual(await menuRows(), polyRows, 'default right-click keeps the polyline pending and opens its command menu');
+      assert.equal(await entCount(), 4);
+      await page.screenshot({ path: `${shotDir}/todo392c-command-menu.png` });
+      await row('Snap overrides').click();
+      assert.deepEqual(await menuRows(), SNAP_ROWS);
+      await row('Snap: None').click();
+      await hintWait(/Next point: no snap/);
+      await shiftRight(110, 60); assert.deepEqual(await menuRows(), SNAP_ROWS);
+      await escape();
+      await right(); await row('Zoom').click();
+      assert.deepEqual((await menuRows()).map(([name]) => name), ['Window', 'Previous', 'Extents']);
+      await row('Window').click(); await said(/Drag a box.*zoom/); await escape();
+      await right(); await row('Enter').click();
+      assert.equal(await entCount(), 5, 'Enter keeps the polyline');
+      await becomes(() => t('cmd-hist').textContent().then((s) => /Next point/.test(s)), false, 'Enter clears the snap override');
+      await escape(); await page.keyboard.press('Control+z'); assert.equal(await entCount(), 4, 'one Undo takes it back');
+      await tool('line'); await right(); await row('Pan').click();
+      await t('tool-chip').filter({ hasText: /^Tool: Pan$/ }).waitFor(); await tool('select');
+
+      await click(70, 30); await waitSel('1 selected');
+      await typeCmd('mv'); await said(/Specify base point/);
+      await right(); assert.equal(await menu.count(), 0, 'Move has no extra menu rows and takes Enter at once');
+      await said(/[Dd]isplacement/); await escape(); await escape();
+      await t('ptab-drawing').click(); await t('set-length').click();
+      await right(); assert.equal(await menu.count(), 0, 'Set length keeps its own point prompt');
+      await said(/Set length/); await escape();
+
+      let setting = await options();
+      await becomes(() => setting.isChecked(), false, 'the timing option defaults off');
+      await page.screenshot({ path: `${shotDir}/todo392c-options.png` });
+      await setting.check(); await escape();
+      assert.equal(await page.evaluate(() => localStorage.getItem('pd-quick-right-click')), '1');
+      setting = await options(); await becomes(() => setting.isChecked(), true, 'Options reads back the saved setting'); await escape();
+      await poly(); await right();
+      assert.equal(await menu.count(), 0, 'a quick click uses Enter with the option on');
+      assert.equal(await entCount(), 5);
+      await poly(); await hold();
+      assert.deepEqual(await menuRows(), polyRows, 'the menu opens while right-click is held and stays open on release');
+      await escape(); assert.equal(await menu.count(), 0);
+      assert.equal(await entCount(), 5, 'Esc in the menu leaves the pending run alone');
+      await shiftRight(110, 60); assert.deepEqual(await menuRows(), SNAP_ROWS, 'Shift ignores the timer'); await escape();
+      const p = await at(110, 60);
+      await page.mouse.move(p.x, p.y); await page.mouse.down({ button: 'right' });
+      try { await escape(); await page.waitForTimeout(300); } finally { await page.mouse.up({ button: 'right' }); }
+      assert.equal(await menu.count(), 0, 'Esc during a press cancels the timer');
+      await tool('select'); await right();
+      assert.ok((await menuRows())[0][0].startsWith('Repeat'), 'idle right-click ignores the timing setting'); await escape();
+
+      await freshLayoutWithPlate();
+      await poly(); await right(); assert.equal(await menu.count(), 0, 'quick Enter on a layout');
+      await poly(); await hold(); assert.deepEqual(await menuRows(), polyRows, 'layout commands precede the layout menu');
+      await row('Cancel').click();
+      for (const name of ['measure', 'dimension']) {
+        await tool(name);
+        await shiftRight(110, 60); assert.deepEqual(await menuRows(), SNAP_ROWS, name); await escape();
+        await hold(); assert.deepEqual(await menuRows(), [['Enter', false], ['Cancel', false], ...viewRows], name);
+        await row('Cancel').click(); await t('tool-chip').filter({ hasText: /^Tool: Select$/ }).waitFor();
+      }
+      await typeCmd('mv'); await hold();
+      assert.deepEqual(await menuRows(), [['Enter', false], ['Cancel', false], ...viewRows], 'layout Move');
+      await row('Cancel').click();
+      setting = await options(); await setting.uncheck(); await escape();
+      await poly(); await right(); assert.deepEqual(await menuRows(), polyRows, 'default right-click on a layout');
+      await row('Enter').click(); await escape();
+
+      await openGrips(); await typeCmd('compare'); await waitTab(page, 'Compare');
+      await poly(); await right(); assert.deepEqual(await menuRows(), polyRows, 'default right-click on Compare');
+      await row('Snap overrides').click(); assert.deepEqual(await menuRows(), SNAP_ROWS); await escape();
+      await shiftRight(110, 60); assert.deepEqual(await menuRows(), SNAP_ROWS); await escape();
+      await right(); await row('Enter').click(); await escape();
+    } finally {
+      await page.evaluate(() => localStorage.removeItem('pd-quick-right-click'));
+      await closeTabs(/./);
+    }
   });
 
   await step('TODO 111c: pasted picture', async () => {
