@@ -241,5 +241,3 @@ export function placeBar(cursor, size, area, gap = 20, avoid = null, corner = nu
 export const filterLines = (lines, q) => { const t = String(q || '').trim().toLowerCase(); return t ? lines.filter((l) => `${l.pre} ${l.ans || ''}`.toLowerCase().includes(t)) : lines; };
 /** The history as plain text, one line each, for Copy history. */
 export const linesText = (lines) => lines.map((l) => `${l.pre}${l.ans ? ' ' + l.ans : ''}`).join('\n');
-/** The last three lines for the fade: 1 newest, 2 and 3 older. */
-export const fadeOf = (lines) => lines.slice(-3).map((l, i, a) => ({ ...l, age: a.length - i }));

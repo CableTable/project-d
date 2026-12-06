@@ -605,6 +605,7 @@ function showStartScreen(on) {
   const fresh = on && ui.startScreen.hidden;     // coming back to Start: the search is empty again
   const model = !on && curDoc()?.model;           // a model tab's viewer is shown in the Start screen's place (TODO 10a): the same "no drawing here" gates apply
   ui.startScreen.hidden = !on && !model;
+  ui.cmdUI.messageLine.hidden = !ui.startScreen.hidden;
   ui.startScreen.classList.toggle('model', !!model);
   if (model) { if (ui.modelHost.firstChild !== model.el) ui.modelHost.replaceChildren(model.el); } else ui.modelHost.replaceChildren();
   ui.startTab.classList.toggle('on', on);
@@ -2211,7 +2212,6 @@ function buildCanvas() {
   ui.selectionPath = s('path');
   ui.selectionArea = h('div', { class: 'selection-area', hidden: true, 'aria-hidden': 'true', 'data-testid': 'selection-area' }, s('svg', {}, ui.selectionPath));
   ui.dropHint = h('div', { class: 'pop drophint', hidden: true, 'data-testid': 'drop-hint' });
-  ui.hintPill = h('div', { class: 'pop hintpill', hidden: true, 'data-testid': 'hint-pill' });
   ui.rulerTop = h('div', { class: 'ruler top', 'data-axis': 'top', 'data-testid': 'ruler-top', title: 'Drag down to make a horizontal guide' });
   ui.rulerLeft = h('div', { class: 'ruler left', 'data-axis': 'left', 'data-testid': 'ruler-left', title: 'Drag right to make a vertical guide' });
   ui.rulerCorner = h('div', { class: 'ruler corner', 'data-testid': 'ruler-corner' }, 'mm');
@@ -2236,8 +2236,6 @@ function buildCanvas() {
     return h('label', {}, h('span', {}, label), field, h('span', { class: 'cursor-lock', hidden: true, 'aria-label': 'Locked' }, '🔒'));
   }));
   ui.textHint = h('div', { class: 'pop texthint', hidden: true, 'data-testid': 'text-hint' }, 'Text tool: press T. Click to place. Type. Drag a corner to change the height');
-  ui.matchHint = h('div', { class: 'pop hintpill matchpill', hidden: true, 'data-testid': 'match-hint' });
-  ui.gripHint = h('div', { class: 'pop hintpill', hidden: true, 'data-testid': 'grip-hint' }, 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
   ui.textArea = h('textarea', { class: 'texted-area', rows: 1, wrap: 'off', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Text', 'data-testid': 'text-editor' });
   ui.textHintEd = h('div', { class: 'texted-hint', 'data-testid': 'text-editor-hint' }, h('strong', null, 'Typing in place'), h('span', null, 'Enter = done · Shift+Enter = new line'));
   ui.textEd = h('div', { class: 'texted', hidden: true, 'data-testid': 'text-edit-box' }, ui.textArea, ui.textHintEd);
@@ -2253,7 +2251,7 @@ function buildCanvas() {
   });
   ui.textArea.addEventListener('blur', () => { if (state.text.ed) textCommit(); });
   ui.canvas = h('div', { class: 'canvas', 'data-testid': 'canvas' }, ui.svg, ui.gridDisplay, ui.dcanvas, ui.ovlWrap, ui.tip, ui.measTag,ui.textHint, ui.textEd, ui.rubber, ui.selectionArea, ui.dropHint, ui.picker, ui.bgPicker, ui.rulerTop, ui.rulerLeft, ui.rulerCorner, ui.guideTip, ui.contourPanel = buildContourPanel(), ui.balPic, ui.balSheets,
-    h('div', { class: 'canvas-notices' }, ui.cmdUI.fade, ui.gripHint, ui.matchHint, ui.hintPill), ui.cmdUI.drawer, ui.cmdUI.bar, buildJumboView(),
+    ui.cmdUI.drawer, ui.cmdUI.bar, buildJumboView(),
     h('div', { class: 'zoombox', onmousedown: (e) => { if (state.text.ed) e.preventDefault(); } },       // zoom buttons keep the focus in an open edit box
       h('button', { class: 'tog', type: 'button', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, domIcon('minus', 12)),
       zoomLevel,
@@ -2263,7 +2261,7 @@ function buildCanvas() {
   ui.canvas.append(attachCrosshair(ui.canvas));
   ui.canvas.classList.toggle('dotcross', state.dotCross);
   ui.canvas.addEventListener('pointermove', (e) => ui.cmdUI.pointer(e.clientX, e.clientY));
-  return ui.canvas;
+  return h('div', { class: 'canvas-column' }, ui.canvas, ui.cmdUI.messageLine);
 }
 
 /** The divisions table under the jumbo sizes: one column per size given, /2 to /5 (or /16). */
@@ -7346,11 +7344,10 @@ function renderProps() {
     ui['bar-group'].disabled = !many; ui['bar-group'].replaceChildren(icon(ICONS[gs[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, gs[0])); ui['bar-group'].title = commandTooltip(gs[0], gs[1], gs[2]); ui['bar-group'].setAttribute('aria-label', gs[0]);
     ui['bar-lock'].replaceChildren(icon(ICONS[ls[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, ls[0])); ui['bar-lock'].title = commandTooltip(ls[0], ls[1], ls[2]); ui['bar-lock'].setAttribute('aria-label', ls[0]);
   }
-  ui.hintPill.hidden = !p;
-  ui.hintPill.textContent = state.mode === 'rotate' ? 'Drag a corner arrow to rotate. Shift gives 15° steps. Drag ◎ to move the pivot. Esc ends'
+  ui.cmdUI.setHint('hint', !p ? '' : state.mode === 'rotate' ? 'Drag a corner arrow to rotate. Shift gives 15° steps. Drag ◎ to move the pivot. Esc ends'
     : whole ? 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups'
     : many ? 'Rubber-band or Shift-click to select several parts · the number shows the selection order'
-    : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)';
+    : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)');
   renderRibbon();
   if (lay && state.ptab === 'objects') renderObjects();                    // a part picked on the sheet is lit in the tree
 }
@@ -10109,11 +10106,11 @@ function drawOvl(paint = false) {
   ui.ovl.replaceChildren(...out);
   ui.grips.replaceChildren(...grips);
   measTagPlace();
-  if (ui.gripHint) {
-    const gh = d && (d.lay ? gd : d), grips = gh && gripOn(gh) ? gripList(gh) : [];
-    ui.gripHint.hidden = !grips.length;
-    ui.gripHint.textContent = reduceRun(gh) ? 'Release the slider or press Enter to apply · Esc cancels' : state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends' : grips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels' : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels';
-  }
+  const gh = d && (d.lay ? gd : d), hintGrips = gh && gripOn(gh) ? gripList(gh) : [];
+  ui.cmdUI.setHint('grip', !hintGrips.length ? '' : reduceRun(gh) ? 'Release the slider or press Enter to apply · Esc cancels'
+    : state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends'
+    : hintGrips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels'
+    : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
   const t = ui.tip;
   for (const key of ['length', 'angle']) {
     const label = ui.cursorFields[key].parentElement;
@@ -11115,7 +11112,7 @@ function moveTake(d) {
   if (align) {
     m.sel = new Set(free); m.preview = flatten({ ...d.raw, entities: free.map((i) => m.raw[i]) });
     m.lockMessage = free.length < d.sel.size && moveLocked(d, [...d.sel].filter((i) => lockedEnt(d, i)), 'align') ? state.msg : null;
-    if (m.lockMessage) ui.cmdUI.message(m.lockMessage);       // on the visible line at once, so Esc does not hide it
+    if (m.lockMessage) ui.cmdUI.message(m.lockMessage);       // log it before Esc can change the prompt
     state.msg = m.lockMessage; renderCommand(); paintOverlay(); return;
   }
   if (m.kind === 'stretch') {
@@ -14688,7 +14685,7 @@ function renderContour() {
   if (on && !d && !lay) { setTool('select'); return; }
   ui.contourPanel.hidden = !on;
   ui.selContour.hidden = !on;
-  if (!on) { if (d) d.cRes = null; else if (state.layCt) ui.hintPill.hidden = true; state.layCt = null; return; }
+  if (!on) { if (d) d.cRes = null; else if (state.layCt) ui.cmdUI.setHint('hint'); state.layCt = null; return; }
   const cfg = state.contourCfg;
   ui.ctColours.forEach((b, i) => b.setAttribute('aria-pressed', String(PR.COLOURS[i].key === cfg.colour)));
   ui.ctCustomColour.style.background = contourColour(d);
@@ -14734,8 +14731,7 @@ function renderContour() {
       ...chains.map((p) => s('path', { class: 'ct-orig', d: path(p, false) })));
   }
   renderCommand();
-  ui.hintPill.hidden = !(cfg.live && made);
-  if (cfg.live && made) ui.hintPill.textContent = `Preview: ${made} outline${made === 1 ? '' : 's'} ${cfg.dir === 'inside' && !onlyOpen ? 'inside' : 'outside'}, ${cfg.corners} corners`;
+  ui.cmdUI.setHint('hint', cfg.live && made ? `Preview: ${made} outline${made === 1 ? '' : 's'} ${cfg.dir === 'inside' && !onlyOpen ? 'inside' : 'outside'}, ${cfg.corners} corners` : '');
   paintOverlay();
 }
 
@@ -15066,7 +15062,7 @@ function renderEdit() {
   if (state.match?.d.vlay === curDoc()) state.match.d = propDoc();
   if (state.match && (state.match.d !== propDoc() || !state.match.d.raw.entities[state.match.src])) state.match = null;
   renderPropsPanel(on ? d : null);
-  if (ui.matchHint) { ui.matchHint.hidden = !state.match; if (state.match) ui.matchHint.textContent = 'Match properties · source: ' + matchWords(state.match.d.raw.entities[state.match.src]) + ' · click what should change · Esc ends'; }
+  ui.cmdUI.setHint('match', state.match ? 'Match properties · source: ' + matchWords(state.match.d.raw.entities[state.match.src]) + ' · click what should change · Esc ends' : '');
   const tb = textBarOn(d);
   const shape = state.tool === 'shape' && !!curDoc();
   ui.shapebar.hidden = !shape;
@@ -15077,10 +15073,9 @@ function renderEdit() {
   ui.canvas.classList.toggle('texttool', on && state.tool === 'text');
   renderContour();
   if (on && state.tool !== 'contour') {
-    ui.hintPill.hidden = state.tool !== 'select' || !d.sel.size || !!state.match;
-    ui.hintPill.textContent = 'Ctrl-drag = copy';
+    ui.cmdUI.setHint('hint', state.tool === 'select' && d.sel.size && !state.match ? 'Ctrl-drag = copy' : '');
   }
-  if (state.tool === 'measure') ui.hintPill.hidden = true;
+  if (state.tool === 'measure') ui.cmdUI.setHint('hint');
   ui.canvas.classList.toggle('pick', (on && (state.tool === 'select' || state.tool === 'contour' || state.tool === 'dimension' || !!state.draw || !!L)) || (!!measureTarget() && state.tool === 'measure'));
   if (!on) { if (d?.lay) { ui.dimRow.hidden = true; renderLdrRow(d); } return; }       // a layout's selected leader has its row too (TODO 156e1b)
   renderSelection(d);
@@ -15623,7 +15618,7 @@ async function init() {
   try { const v = localStorage.getItem('pd-circlemode'); if (DR.CIRCLE_MODES.some((x) => x[0] === v)) state.circleMode = v; } catch { /* ignore */ }
   try { const v = localStorage.getItem('pd-arcmode'); if (DR.ARC_MODES.some((x) => x[0] === v)) state.arcMode = v; } catch { /* ignore */ }
   try { if (localStorage.getItem(COPY_MODE_SAVED) === 'Single') copyMode = 'Single'; } catch { /* default Multiple */ }
-  const cmdLog = buildCommand();                           // before the canvas: the bar, the fade and the history sit on it
+  const cmdLog = buildCommand();                           // before the canvas: the bar, history and message line need to exist
   try { const v = Number(localStorage.getItem('pd-baldock-height')); if (Number.isFinite(v) && v >= 90) state.balDock.h = Math.min(v, window.innerHeight * 0.6); } catch { /* ignore */ }
   const balDock = buildBalloonDock();                      // before the canvas: its picture-only chip and sheet switcher sit on the canvas
   app.append(h('div', { class: 'shell' },

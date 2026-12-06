@@ -41,7 +41,7 @@ test('411c keeps the root token names and makes system dark match explicit dark'
   // Custom properties present before 411c, including the drawing and PDF tokens read by JS.
   const names = `app panel ribbon panel-head ctx line line2 text muted mutedink canvas sheet sheetline part partline
     accent accentink accenttext sel mark grip snap-mark grip-cold grip-hover grip-hot box-window field shadow film ok
-    pdpaper r dim cmd-log-bg cmd-log-text cmd-log-error cmd-log-answer selection alignment-guide crossing edge-opacity sans mono`;
+    pdpaper r dim selection alignment-guide crossing edge-opacity sans mono`;
   const light = declarations(':root');
   for (const name of names.split(/\s+/)) assert.ok(light[`--${name}`], `--${name} still exists`);
   assert.deepEqual(declarations(":root:not([data-theme='light'])"), declarations(":root[data-theme='dark']"));
@@ -52,6 +52,7 @@ test('411c light and dark chrome text reaches 4.5:1', () => {
   const dark = { ...light, ...declarations(":root[data-theme='dark']") };
   const drawtip = declarations('.drawtip, .meas-tag');
   const dynamicTip = declarations('.drawtip.dynamic-input, .meas-tag');
+  const message = declarations('.cb-message');
   const selectedRow = rules.find(([selector]) => selector.startsWith(':where(') && selector.includes('.layer.on,'))?.[1];
   assert.equal(selectedRow?.['--muted'], 'var(--text)', 'selected rows use the body ink for muted labels');
 
@@ -74,14 +75,10 @@ test('411c light and dark chrome text reaches 4.5:1', () => {
     check('var(--muted)', tokens['--app'], 'status hint on --app', { ...tokens, ...command });
     check(dynamicTip.color, dynamicTip.background, '.drawtip.dynamic-input', { ...tokens, ...command });
 
-    // The translucent command log can sit over white paper or dark geometry.
-    const rgba = /^rgba\((\d+), (\d+), (\d+), ([.\d]+)\)$/.exec(tokens['--cmd-log-bg']);
-    assert.ok(rgba, `${theme} command log RGBA`);
-    const [r, g, b, alpha] = rgba.slice(1).map(Number);
-    for (const underlay of [0, 255]) {
-      const background = [r, g, b].map((channel) => channel * alpha + underlay * (1 - alpha));
-      contrast(tokens['--cmd-log-text'], background, `${theme} --cmd-log-text on --cmd-log-bg over ${underlay}`);
-    }
+    const palette = { ...tokens, ...command };
+    check(message.color, message.background, 'canvas message', palette);
+    check(declarations('.cb-message-text .ans').color, message.background, 'canvas message answer', palette);
+    check(declarations(".cb-message-text[data-kind='error']").color, message.background, 'canvas message error', palette);
   }
 });
 

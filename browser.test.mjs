@@ -230,6 +230,13 @@ try {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   };
   const t =(id) => panelControl(page, page.locator(`[data-testid=${id}]`));
+  const messageKind = (kind) => t('cmd-message-text').and(page.locator(`[data-kind=${kind}]`));
+  const historyMessage = async (p, text) => {
+    await p.keyboard.press('F2');
+    try {
+      await p.getByTestId('cmd-history-line').filter({ hasText: text }).last().waitFor({ timeout: 5000 });
+    } finally { await p.keyboard.press('F2'); }
+  };
   const layoutTab = () => page.locator('[data-ribbon-tab=Layout]').click();
   // TODO 364a: the Size preset list is gone; a sheet size is typed in the strip on the right panel
   // TODO 369: the sheet boxes read cm; steps keep thinking in mm
@@ -1568,7 +1575,7 @@ try {
         await q('cmd-input').fill('line'); await q('cmd-input').press('Enter');
         await q('cmd-hist').filter({ hasText: /^Command: LINE\b/ }).waitFor({ state: 'attached' });
         await selectionFits('Drawing');
-        await fits(q('cmd-fade').locator('.cb-fade-rows > div').filter({ hasText: /^Command:\s*line$/i }), 1, 'active Command: LINE');
+        await fits(q('cmd-message-text').filter({ hasText: /^Command:\s*line$/i }), 1, 'active Command: LINE');
         if (width === 1440 && process.argv.includes('--shots')) {
           const path = join(shotDir, '411a-editor.png');
           await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
@@ -2486,7 +2493,7 @@ try {
       await q('prop-similar').click(); await p.getByRole('menuitem', { name: 'Colour (1)', exact: true }).click();
       assert.match(await q('cmd-prompt').textContent(), /Selected 1 shape in colour colour 30/);
       await q('prop-match').click();
-      assert.match(await q('match-hint').textContent(), /Line \(0, Colour 30, ByLayer\)/);
+      await q('cmd-message-text').filter({ hasText: /Line \(0, Colour 30, ByLayer\)/ }).waitFor();
       await p.keyboard.press('Escape');
       for (const [control, hex, rgb, label = hex] of [[q('prop-colour'), '#FFBF00', 'rgb(255, 191, 0)', 'Colour 40'], [q('prop-colour'), '#FF8800', 'rgb(255, 136, 0)'], [ribbonColour, '#123456', 'rgb(18, 52, 86)']]) {
         await control.selectOption('custom');
@@ -4180,7 +4187,7 @@ try {
     const saved = async (expected) => {
       const [dl] = await Promise.all([p.waitForEvent('download'), q('save').click()]);
       await p.waitForFunction((text) => document.querySelector('[data-testid=cmd-prompt]').textContent.includes(text), expected);
-      const message = p.locator('.cb-fade-rows > div').filter({ hasText: expected });
+      const message = q('cmd-message-text').filter({ hasText: expected });
       await message.waitFor({ state: 'visible' });
       assert.ok((await message.getAttribute('title')).includes(expected), 'hover exposes the full one-line Save note');
       await message.hover();
@@ -4210,7 +4217,7 @@ try {
       await q('bar-extract').click();
       await q('name-input').fill('Extracted table'); await q('name-ok').click();
       await p.waitForFunction((text) => document.querySelector('[data-testid=cmd-prompt]').textContent.includes('Part Extracted table saved to the Parts library:') && document.querySelector('[data-testid=cmd-prompt]').textContent.includes(text), singleNote);
-      await p.locator('.cb-fade-rows > div').filter({ hasText: 'Part Extracted table saved to the Parts library:' }).waitFor({ state: 'visible' });
+      await historyMessage(p, 'Part Extracted table saved to the Parts library:');
       for (const theme of ['light', 'dark']) {
         await p.emulateMedia({ colorScheme: theme }); await p.waitForTimeout(150);
         await p.screenshot({ path: `${shotDir}/todo141-extract-${theme}.png` });
@@ -4229,9 +4236,7 @@ try {
       await p.keyboard.press('Control+Shift+v');
       const pasteNote = `Saved part plate paste to the Parts library and placed it at the same coordinates. Ctrl+Z removes the placement. ${singleNote}; 1 object not saved: IMAGE x1`;
       await p.waitForFunction((text) => document.querySelector('[data-testid=cmd-prompt]').textContent === text, pasteNote);
-      const pasteMessage = p.locator('.cb-fade-rows > div').filter({ hasText: pasteNote });
-      await pasteMessage.waitFor({ state: 'visible' });
-      assert.equal(await pasteMessage.getAttribute('title'), pasteNote, 'the full paste report is available on hover');
+      await historyMessage(p, pasteNote);
       const pasted = (await p.evaluate(async () => (await import('./partstore.js')).loadParts())).find((r) => r.name === 'plate paste');
       assert.equal(pasted.source, 'plate');
       assert.equal(readDxf(pasted.dxf).entities[0].type, 'INSERT');
@@ -4363,7 +4368,7 @@ try {
       await p.keyboard.press('Control+z'); assert.equal(await q('bal-count').textContent(), '1', 'Undo on sheet 3 preserves sheet 1 and cannot revive sheet 2');
       await p.keyboard.press('Control+y'); assert.equal(await q('bal-count').textContent(), '2');
       await p.waitForTimeout(400);
-      await p.waitForFunction(() => getComputedStyle(document.querySelector('.cb-fade-rows')).opacity === '0');
+      await q('cmd-message-text').waitFor({ state: 'hidden' });
       for (const theme of ['light', 'dark']) {
         await p.emulateMedia({ colorScheme: theme });
         await p.waitForTimeout(150);
@@ -7836,20 +7841,17 @@ try {
     mkdirSync(dir, { recursive: true });
     await page.waitForTimeout(600);
     // shortcut: edit: Unit fix is unmapped; add the earlier layout/PDF command-history chain before filtering checkToasts.
-    const checkToasts = async () => {
-      const canvas = await t('canvas').boundingBox(), fade = await t('cmd-fade').boundingBox();
-      assert.ok(Math.abs(fade.x + fade.width / 2 - canvas.x - canvas.width / 2) < 1, 'toasts centred in the canvas');
-      assert.ok(fade.y + fade.height < canvas.y + canvas.height, 'toasts above the status bar');
-      assert.equal(await t('cmd-fade').locator('.cb-fade-rows > div').evaluateAll((rows) => rows.length === 3 && rows.every((row) => {
-        const css = getComputedStyle(row);
-        return css.opacity === '1' && css.fontSize === '11px' && css.height === '16px' && /^rgba\(.+, 0\.88\)$/.test(css.backgroundColor);
-      })), true, 'all three toast rows use compact translucent boxes');
+    const checkMessage = async () => {
+      const canvas = await t('canvas').boundingBox(), strip = await t('cmd-message').boundingBox();
+      assert.equal(strip.y, canvas.y + canvas.height, 'the message strip sits below the canvas');
+      assert.equal(strip.width, canvas.width);
+      assert.match(await t('cmd-message-text').textContent(), /Unit fix ×25\.4/);
     };
-    await checkToasts();
+    await checkMessage();
     await page.screenshot({ path: dir + '/s11-51-light.png' });
     await page.locator('[data-menu=View]').click(); await page.getByRole('menuitemcheckbox', { name: new RegExp('Theme: dark\\b') }).click();
     await page.waitForTimeout(150);
-    await checkToasts();
+    await checkMessage();
     await page.screenshot({ path: dir + '/s11-51-dark.png' });
     await page.locator('[data-menu=View]').click(); await page.getByRole('menuitemcheckbox', { name: new RegExp('Theme: light\\b') }).click();
     await t('unit-down').click(); await waitSize('62.5', '37.5');
@@ -8999,7 +9001,7 @@ try {
       await clickAt(60.2, 120.2); await clickAt(199.8, 120.2);
       assert.equal((await readout()).trim(), 'Distance 140 mm   ΔX 140   ΔY 0   Angle 0°');
       assert.equal(await q('meas-keep').isVisible(), false);
-      await p.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').textContent.includes('Distance 140 mm'));
+      await p.getByTestId('cmd-message-text').filter({ hasText: 'Distance 140 mm' }).waitFor();
       for (const theme of ['light', 'dark']) {
         await p.locator('[data-ribbon-tab=View]').click();
         await p.locator('.ribbon-body').getByRole('button', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
@@ -11447,8 +11449,8 @@ try {
   await step('placing: a selected part shows the hint, size handles and the Part ribbon; Build B wording is gone', async () => {
     await freshLayoutWithPlate();
     assert.deepEqual(await pos(), [450, 320]);
-    assert.equal(await t('hint-pill').isVisible(), true);
-    assert.equal(await t('hint-pill').textContent(), 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)');
+    assert.equal(await messageKind('hint').isVisible(), true);
+    assert.equal(await messageKind('hint').textContent(), 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)');
     assert.equal(await page.locator('[data-group=tools] .grip-sq rect').count(), 8, 'handles at the four corners and four mid-sides');
     assert.equal(await page.locator('[data-group=tools] [data-rot]').count(), 0, 'no turn arrows until the part is clicked again');
     assert.equal(await t('pw').isEditable(), true); assert.equal(await t('ph').isEditable(), true);
@@ -14514,7 +14516,7 @@ try {
     assert.equal(await page.locator('[data-group=tools] .sel-union').count(), 0, 'no group box line (TODO 352)');
     assert.equal(await page.locator('[data-group=tools] .grip-sq rect').count(), 8);
     assert.equal(await t('members').locator('li').count(), 3);
-    assert.equal(await t('hint-pill').textContent(), 'Rubber-band or Shift-click to select several parts · the number shows the selection order');
+    assert.equal(await messageKind('hint').textContent(), 'Rubber-band or Shift-click to select several parts · the number shows the selection order');
     const heads = await page.locator('[data-docker=drawing] section.placedsec:not([hidden]) h2.sec').allTextContents();      // 282b Q6 (board A2): Rotate, Mirror, Nudge sit in Transform
     assert.deepEqual(heads.slice(0, 7), ['Selected parts', 'Arrange', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock']);
     assert.deepEqual(await page.locator('[data-testid=sec-arrange] .section-body button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
@@ -14735,7 +14737,7 @@ try {
     assert.equal(await page.locator('[data-group=tools] .pick-badge').count(), 0, 'no pick-order numbers on a whole group');
     assert.equal(await t('members').locator('li').count(), 3);
     assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}Group of 3\. /);
-    assert.equal(await t('hint-pill').textContent(), 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups');
+    assert.equal(await messageKind('hint').textContent(), 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups');
     const heads = await page.locator('[data-docker=drawing] > section.placedsec:not([hidden]) h2.sec').allTextContents();
     assert.deepEqual(heads.slice(0, 4), ['Selected group', 'Arrange', 'Duplicate', 'Group and lock']);      // 282b Q6 (board A2 order)
     assert.equal(await t('grp-group').isDisabled(), true); assert.equal(await t('grp-ungroup').isDisabled(), false);
@@ -15393,7 +15395,7 @@ try {
     assert.equal(await ctPanel('contour-outside').getAttribute('aria-pressed'), 'true');
     assert.match(await t('sel-contour').textContent(), /^Contour: Outside/);
     assert.match(await t('cmd-hist').textContent(), /^Command: CONTOUR   Outside/);
-    assert.match(await t('hint-pill').textContent(), /outline outside/);
+    assert.match(await messageKind('hint').textContent(), /outline outside/);
     await t('contour-close').click();
     const near = newDoc(4);
     addEntities(near, dxfPoly([[100, 100], [120, 100], [120, 120], [100, 120], [100, 103]]));
@@ -15586,7 +15588,7 @@ try {
     assert.equal(await t('contour-apply').isDisabled(), false);
     assert.equal(await t('contour-preview').locator('.ct-orig').count(), 1); assert.equal(await t('contour-preview').locator('.ct-out').count(), 1);
     assert.ok((await contourInkWhen((n) => n > 40)) > 40, 'the preview is drawn on the sheet');
-    assert.equal(await t('hint-pill').textContent(), 'Preview: 1 outline outside, sharp corners');
+    assert.equal(await messageKind('hint').textContent(), 'Preview: 1 outline outside, sharp corners');
     // the smallest window: the selection bar (with the Contour words) still fits on one row
     await page.setViewportSize({ width: 1024, height: 700 });
     await page.waitForTimeout(250);
@@ -15603,7 +15605,7 @@ try {
     assert.equal(await t('contour-preview').locator('.ct-out').count(), 3);
     assert.equal(await t('sel-contour').textContent(), 'Contour: Outside · 10.0 mm · 3 steps · Rounded');
     assert.equal(await t('cmd-hist').textContent(), 'Command: CONTOUR   Outside · 10.00 mm · 3 steps · Rounded corners');
-    assert.equal(await t('hint-pill').textContent(), 'Preview: 3 outlines outside, rounded corners');
+    assert.equal(await messageKind('hint').textContent(), 'Preview: 3 outlines outside, rounded corners');
     const inkOn = await contourInkWhen((n) => n > 100);
     // live preview off: the sheet shows nothing of it (the panel's small preview keeps the outline)
     await t('contour-live').uncheck();
@@ -15857,7 +15859,7 @@ try {
     await t('gap-join').click();
     await page.waitForFunction(() => document.querySelector('[data-testid=gap-count]').textContent === '0');
     assert.match(await t('cmd-prompt').textContent(), /Joined 2 gaps; 2 micro pieces removed/);
-    await t('cmd-fade').getByText(/Joined 2 gaps; 2 micro pieces removed/).waitFor({ state: 'visible' });
+    await t('cmd-message-text').filter({ hasText: /Joined 2 gaps; 2 micro pieces removed/ }).waitFor({ state: 'visible' });
     await shotBoth('104-micro-gaps');
     const saved = await downloaded(() => page.keyboard.press('Control+s'));
     const joined = readDxf(saved.text);
@@ -17496,8 +17498,8 @@ try {
     await t('picker').setInputFiles({ name: 'ctrl-drag.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(raw)) });
     await waitTab(page, 'ctrl-drag.dxf');
     await page.keyboard.press('Control+a'); await waitSel('2 selected');
-    assert.equal(await t('hint-pill').isVisible(), true);
-    assert.equal(await t('hint-pill').textContent(), 'Ctrl-drag = copy');
+    await messageKind('grip').waitFor();
+    assert.match(await messageKind('grip').textContent(), /^Grips: drag/, 'the grip hint takes precedence over Ctrl-drag');
     const before = await savedDoc(), start = await at(30, 20), end = await at(45, 30);
     await page.keyboard.down('Control');
     await page.mouse.move(start.x, start.y); await page.mouse.down();
@@ -18022,7 +18024,7 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-testid=tool-chip]').textContent.trim() === 'Tool: Line');
     assert.equal(await barOn(), false, 'Enter starts the command and shuts the bar');
-    assert.match(await t('cmd-fade').textContent(), /Command:\s*l/i, 'the fade shows the command line');
+    assert.match(await t('cmd-message-text').textContent(), /Command:\s*l/i, 'the message strip shows the command');
     assert.match(await t('cmd-echo').textContent(), /LINE/);
     await page.keyboard.press('Escape');
     assert.equal(await toolChip(), 'Tool: Select', 'Esc cancels the command');
@@ -18049,7 +18051,7 @@ try {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Space');                                         // Space on the drawing: the last command (CIRCLE) again
     await page.waitForFunction(() => document.querySelector('[data-testid=tool-chip]').textContent.trim() === 'Tool: Circle');
-    assert.match(await t('cmd-fade').textContent(), /repeats CIRCLE/);
+    assert.match(await t('cmd-message-text').textContent(), /repeats CIRCLE/);
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await t('cmd-echo').click();                                                // an empty bar: Space is Enter
     await page.keyboard.press('Space');
@@ -18983,64 +18985,124 @@ try {
       await setChip(snapOn === 'true'); await closeTabs(/own-340/);
     }
   });
-  await step('command messages: an error sits above the visible hint with a selection and grips on', async () => {
+  await step('TODO 411b: one canvas message line, hints, errors and F2 on a drawing and a layout', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const p = await context.newPage(), q = (id) => p.getByTestId(id);
+    const line = q('cmd-message-text'), strip = q('cmd-message');
+    const open = async (name, doc) => {
+      await q('picker').setInputFiles({ name, mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
+      await waitTab(p, name);
+    };
+    const publish = async (message) => {
+      await q('cmd-prompt').evaluate((prompt, text) => { prompt.textContent = text; }, message);
+      await p.waitForTimeout(400); // the prompt feeds history after a 350 ms settle
+    };
+    const checkStrip = async () => {
+      assert.equal(await strip.count(), 1, 'one canvas message strip');
+      const messageBox = await strip.boundingBox(), svgBox = await p.locator('.canvas > svg').boundingBox();
+      assert.ok(messageBox && svgBox && messageBox.y >= svgBox.y + svgBox.height, 'the canvas ends above the message strip');
+      assert.equal(messageBox.x, svgBox.x);
+      assert.equal(messageBox.width, svgBox.width);
+      assert.equal(await p.locator(':is(.hintpill, .matchpill, .cfade):visible').count(), 0);
+    };
+    const checkText = (text) => line.filter({ hasText: text }).waitFor({ timeout: 2500 });
+    const editor = addEntities(newDoc(4), dxfPoly([[0, 0], [180, 0], [180, 90], [0, 90]], { closed: true }),
+      dxfCircle(40, 45, 20), dxfCircle(140, 45, 20), dxfLine(72, 45, 108, 45));
+    try {
+      await p.goto(URL_);
+      await open('message-drawing.dxf', editor);
+      if (process.argv.includes('--shots')) {
+        await p.keyboard.press('Control+a');
+        await p.getByTestId('grip').first().waitFor();
+        for (const message of ['Drawing opened', '4 objects found', '4 objects selected']) await publish(message);
+        for (const theme of ['light', 'dark']) {
+          await p.emulateMedia({ colorScheme: theme });
+          const path = join(shotDir, `411b-editor-${theme}.png`);
+          await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
+        }
+        await p.keyboard.press('Escape');
+      }
+      const lay = newLayout('Message strip');
+      lay.parts.plate = makePart('plate', 'Plate', editor);
+      lay.placed = [{ partId: 'plate', x: 100, y: 100, rot: 0 }];
+      for (const tab of ['drawing', 'layout']) {
+        if (tab === 'layout') {
+          await open('message-layout.dxf', layoutRaw(lay));
+          await p.keyboard.press('Escape');
+        }
+        const messages = [1, 2, 3].map((n) => `${tab} message ${n}`);
+        for (const message of messages) await publish(message);
+        await checkStrip();
+        assert.deepEqual(await p.locator('[data-testid=cmd-message-text]:visible').allTextContents(), [messages[2]]);
+        await p.keyboard.press('F2');
+        const history = q('cmd-history');
+        await history.waitFor();
+        assert.deepEqual(await history.getByTestId('cmd-history-line').filter({ hasText: `${tab} message` }).allTextContents(), messages);
+        await p.keyboard.press('Escape');
+        await history.waitFor({ state: 'hidden' });
+        await line.waitFor({ state: 'hidden', timeout: 4000 });
+
+        await p.keyboard.press('Control+a');
+        const hint = tab === 'drawing' ? /^Grips: drag/ : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)';
+        await checkText(hint);
+        await checkStrip();
+        const error = `Unknown command: invalid411b${tab}`;
+        await q('cmd-echo').click();
+        await q('cmd-input').fill(`invalid411b${tab}`);
+        await q('cmd-input').press('Enter');
+        await checkText(error);
+        const errorLine = strip.locator('[data-kind=error]').filter({ hasText: error });
+        await errorLine.waitFor();
+        await p.waitForTimeout(3100);
+        assert.ok(await errorLine.isVisible(), 'the error outlasts a normal message');
+        await errorLine.waitFor({ state: 'hidden', timeout: 7000 });
+        await checkText(hint);
+      }
+    } finally { await context.close(); }
+  });
+
+  await step('command messages: an error takes precedence over the grip hint', async () => {
     await openGrips();
     await click(70, 30); await gripWhen(3);
     await typeCmd('unknowncommand');
-    await t('cmd-fade').locator('.er', { hasText: 'Unknown command: unknowncommand' }).waitFor();
+    await messageKind('error').filter({ hasText: 'Unknown command: unknowncommand' }).waitFor();
     const viewport = page.viewportSize();
     try {
       for (const size of [viewport, { width: 1280, height: 720 }]) {
         await page.setViewportSize(size);
-        await t('cmd-fade').waitFor({ state: 'visible' });
-        await t('grip-hint').waitFor({ state: 'visible' });
-        const messages = await t('cmd-fade').boundingBox(), hint = await t('grip-hint').boundingBox();
-        assert.ok(messages && hint && messages.y + messages.height <= hint.y + 1,
-          `command messages sit above the grip hint without overlapping at ${size.width}x${size.height}: ${JSON.stringify({ messages, hint })}`);
+        assert.equal(await messageKind('error').isVisible(), true);
+        assert.equal(await messageKind('grip').isVisible(), false);
+        const strip = await t('cmd-message').boundingBox(), svg = await page.locator('.canvas > svg').boundingBox();
+        assert.equal(strip.y, svg.y + svg.height, `the strip sits below the drawing at ${size.width}x${size.height}`);
       }
     } finally { await page.setViewportSize(viewport); }
   });
 
-  await step('TODO 159: command log rows small', async () => {
+  await step('TODO 159: canvas message strip stays compact and readable', async () => {
     await openGrips();
     const theme = await page.locator('html').getAttribute('data-theme');
     try {
       for (const mode of ['light', 'dark']) {
         await page.evaluate((mode) => { document.documentElement.dataset.theme = mode; }, mode);
         await typeCmd('line'); await typeCmd('0,0'); await typeCmd('10,10');
-        const rows = page.locator('.cb-fade-rows');
-        const style = await rows.evaluate((el) => {
+        const strip = t('cmd-message'), line = t('cmd-message-text');
+        const style = await strip.evaluate((el) => {
           const css = getComputedStyle(el);
-          return { gap: css.rowGap, height: css.height, background: css.backgroundColor };
+          return { font: css.fontSize, height: css.height, background: css.backgroundColor, color: css.color };
         });
-        assert.deepEqual(style, { gap: '2px', height: '52px', background: 'rgba(0, 0, 0, 0)' });
-        const boxes = await rows.locator(':scope > div').evaluateAll((els) => els.map((el) => {
-          const css = getComputedStyle(el);
-          return { font: css.fontSize, height: css.height, padding: css.padding, background: css.backgroundColor, color: css.color };
-        }));
-        assert.equal(boxes.length, 3);
-        for (const box of boxes) {
-          assert.equal(box.font, '11px'); assert.equal(box.height, '16px'); assert.equal(box.padding, '0px 6px');
-          assert.equal(box.background, mode === 'light' ? 'rgba(60, 60, 60, 0.88)' : 'rgba(74, 74, 74, 0.88)');
-          assert.equal(box.color, mode === 'light' ? 'rgb(230, 230, 230)' : 'rgb(221, 221, 221)');
-        }
-        const answerColor = await rows.locator('.ans').first().evaluate((el) => getComputedStyle(el).color);
-        assert.equal(answerColor, mode === 'light' ? 'rgb(173, 217, 255)' : 'rgb(194, 226, 255)');
-        assert.notEqual(answerColor, boxes[0].color, 'answers differ from normal row text');
+        assert.equal(style.font, '12px'); assert.equal(style.height, '30px');
+        assert.equal(await line.count(), 1);
+        const answerColor = await line.locator('.ans').evaluate((el) => getComputedStyle(el).color);
+        assert.notEqual(answerColor, style.color, 'answers differ from normal message text');
         await page.screenshot({ path: `${shotDir}/todo159-command-log-${mode}.png` });
         await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
         await typeCmd(`unknowncommand${mode}`);
-        const error = rows.locator('.er', { hasText: `Unknown command: unknowncommand${mode}` });
+        const error = messageKind('error').filter({ hasText: `Unknown command: unknowncommand${mode}` });
         await error.waitFor();
         const errorColor = await error.evaluate((el) => getComputedStyle(el).color);
-        assert.equal(errorColor, mode === 'light' ? 'rgb(255, 193, 140)' : 'rgb(255, 218, 184)');
-        assert.notEqual(errorColor, await rows.locator(':scope > div:not(.er)').first().evaluate((el) => getComputedStyle(el).color),
-          'errors differ from normal rows');
-        for (const color of [answerColor, errorColor]) {
-          const hex = color.match(/\d+/g).map((c) => Number(c).toString(16).padStart(2, '0')).join('');
-          assert.ok(contrastRatio(hex, mode === 'light' ? '535353' : '606060') >= 4.5,
-            'error and answer colours are readable even with the translucent box over white artwork');
-        }
+        assert.notEqual(errorColor, style.color, 'errors differ from normal message text');
+        const hex = (color) => color.match(/\d+/g).map((c) => Number(c).toString(16).padStart(2, '0')).join('');
+        for (const color of [style.color, answerColor, errorColor]) assert.ok(contrastRatio(hex(color), hex(style.background)) >= 4.5);
         await page.screenshot({ path: `${shotDir}/todo159-command-log-error-${mode}.png` });
       }
     } finally {
@@ -19294,16 +19356,16 @@ try {
   await step('Grips: a selected line, circle, arc and polyline show blue squares (line 3, circle 5, arc 4, polyline per vertex); none with nothing selected, with a drawing tool, or past 200 selected', async () => {
     await openGrips();
     assert.equal(await gripCount(), 0, 'nothing selected: no grips');
-    assert.equal(await t('grip-hint').isVisible(), false);
+    assert.equal(await messageKind('grip').isVisible(), false);
     await click(70, 30); await gripWhen(3);
     assert.deepEqual(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip)), ['0:a', '0:m', '0:b']);
-    assert.equal(await t('grip-hint').isVisible(), true);
-    assert.equal(await t('grip-hint').textContent(), 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
+    await messageKind('grip').waitFor();
+    assert.equal(await messageKind('grip').textContent(), 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
     await pick(190, 100, 5);
     await pick(60, 130, 4);
     assert.equal(await page.locator('.gr-spoke').count(), 1, 'an arc: dashed spokes from the centre to its ends');
     await pick(170, 30, 4 + 3);                                // 163b: an open polyline of 4 vertices: 4 vertex squares and 3 segment mid grips
-    assert.equal(await t('grip-hint').textContent(), 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels', 'segment mid grips are not a rectangle\'s edge');
+    assert.equal(await messageKind('grip').textContent(), 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels', 'segment mid grips are not a rectangle\'s edge');
     await pick(70, 30, 3); await click(190, 100, { shift: true }); await click(60, 130, { shift: true }); await click(170, 30, { shift: true });
     await gripWhen(3 + 5 + 4 + 7);
     const sq = await (await page.waitForFunction(() => { const el = document.querySelector('[data-testid=grip]'); return el && Math.round(el.getBoundingClientRect().width); })).jsonValue();
@@ -19953,7 +20015,7 @@ try {
     await openGrips(writeDxf(raw), 'shape-nodes.dxf');
     await click(50, 30); await click(160, 80, { shift: true }); await frames(); await gripWhen(5 + 5);
     await typeCmd('shape'); await gripWhen(7);
-    await page.waitForFunction(() => /^Shape: click a node/.test(document.querySelector('[data-testid=grip-hint]').textContent));
+    await messageKind('grip').filter({ hasText: /^Shape: click a node/ }).waitFor();
     // click selects a node alone; Shift+click adds one, again takes it out
     await nodeClick('0:v1'); await hotWhen(1);
     await nodeClick('0:v2', true); await hotWhen(2);
@@ -20961,7 +21023,7 @@ try {
     await pick(170, 90, 8);
     await hover('2:e3'); assert.deepEqual(await list(), ['Stretch', 'Insert vertex', 'Convert to Arc'], 'the closing segment too'); await page.keyboard.press('Escape');
     await pick(40, 150, 8);
-    assert.match(await t('grip-hint').textContent(), /drag an edge to resize/);
+    assert.match(await messageKind('grip').textContent(), /drag an edge to resize/);
     await hover('3:e0'); assert.deepEqual(await list(), ['Stretch', 'Insert vertex', 'Convert to Arc'], 'a rectangle side too'); await page.keyboard.press('Escape');
     await dragGripTo('3:e0', 40, 140);
     assert.equal((await labels()).at(-1), 'Resize rectangle');
@@ -21198,7 +21260,7 @@ try {
     assert.deepEqual(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip).sort()), ['1:a0', '1:a1', '1:i']);
     const g0 = await gripBox('1:a0'), want = await at(30, 50);
     assert.ok(near(g0.x, want.x, 3) && near(g0.y, want.y, 3), 'the first attribute grip is at its insertion point');
-    assert.equal(await t('grip-hint').isVisible(), true);
+    assert.equal(await messageKind('grip').isVisible(), true);
     await shot('attribute-grips');
     const history = await histLabels();
     await dragGripTo('1:a0', 50, 70);
@@ -21768,7 +21830,7 @@ try {
     await pick(32, 123, 1);
     assert.equal(await t('text-box').count(), 1, 'the text box shows');
     assert.equal(await page.locator('[data-testid^=text-handle-]').count(), 4, 'with its four corner handles');
-    assert.equal(await t('grip-hint').isVisible(), true);
+    assert.equal(await messageKind('grip').isVisible(), true);
     await dragGripTo('0:i', 70, 100);
     let tx = entOf(await savedDoc(), 0);
     assert.ok(near(fieldOf(tx, 10), 70, 0.6) && near(fieldOf(tx, 20), 100, 0.6), 'the insertion grip moved the text');
@@ -21827,7 +21889,7 @@ try {
     await boxSelect('window', [a, b]);                                     // a box round everything (TODO 391a: click-click, a drag is a lasso)
     await page.waitForFunction(() => document.querySelector('[data-testid=sel-count]').textContent.trim() === '205 selected');
     assert.equal(await gripCount(), 0, '205 selected: no grips');
-    assert.equal(await t('grip-hint').isVisible(), false);
+    assert.equal(await messageKind('grip').isVisible(), false);
     await page.keyboard.press('Escape');
     const c = await at(0, 0), d = await at(100, 130);                     // fewer than 200 shapes, but more than 200 grips
     await boxSelect('window', [c, d]);
@@ -22922,8 +22984,8 @@ try {
     await propsOpen(); await propsOnNow();
     await click(60, 130); await frames();                       // the dashed arc on Cutting
     await t('prop-match').click();
-    assert.equal(await t('match-hint').isVisible(), true);
-    assert.equal(await t('match-hint').textContent(), 'Match properties · source: Arc (Cutting, ByLayer, DASHED) · click what should change · Esc ends');
+    await messageKind('match').waitFor();
+    assert.equal(await messageKind('match').textContent(), 'Match properties · source: Arc (Cutting, ByLayer, DASHED) · click what should change · Esc ends');
     assert.equal((await t('cmd-hist').textContent()).startsWith('Command: MATCHPROP'), true);
     assert.match(await prompt(), /^Select destination object/);
     await frames();
@@ -22937,7 +22999,7 @@ try {
     await click(190, 100);
     assert.match(await t('cmd-hist').textContent(), /already has them/);
     await page.keyboard.press('Escape');
-    assert.equal(await t('match-hint').isVisible(), false);
+    assert.equal(await messageKind('match').isVisible(), false);
     await frames();
     assert.equal(await page.locator('[data-testid=grip]').count() > 0, true, 'the arc is still selected, with its grips');
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
@@ -23234,8 +23296,7 @@ try {
       assert.equal(await t(noteId).isVisible(), true);
       assert.equal(await t(noteId).textContent(), text);
       assert.ok((await prompt()).includes(text), 'the status line explains the greyed state');
-      await page.waitForFunction((text) => document.querySelector('[data-testid=cmd-fade]').textContent.includes(text), text);
-      assert.equal(await t('cmd-fade').evaluate((el) => el.classList.contains('idle')), false, 'the reason reaches the visible command display');
+      await t('cmd-message-text').filter({ hasText: text }).waitFor();
       await t(button).evaluate((b) => b.click()); // native disabled buttons ignore click attempts
       assert.ok((await prompt()).includes(text));
     };
@@ -25986,7 +26047,7 @@ try {
     const lineYs = (doc) => doc.entities.filter((e) => e.type === 'LINE').map((e) => fieldOf(e, 20)).sort((a, b) => a - b);
     const start = async () => { await typeCmd('offset'); assert.match(await prompt(), /^Specify offset distance or \[Through\/Erase\/Layer\]/); };
     await start();
-    assert.match(await t('cmd-fade').textContent(), /Current settings: Erase source=No  Layer=Source/);
+    assert.match(await t('cmd-message-text').textContent(), /Current settings: Erase source=No  Layer=Source/);
     await shotBoth('offset-options-prompt', async () => { await cmdLine().focus(); });
     await typeCmd('t');
     assert.equal(await prompt(), 'Select object to offset or [Exit/Undo] <Exit>:');
@@ -26057,7 +26118,7 @@ try {
     await page.reload(); await t('count').waitFor({ state: 'attached' });
     await openGrips(modDoc(), 'offset-reloaded.dxf');
     await start(); assert.match(await prompt(), /<Through>:/);
-    assert.match(await t('cmd-fade').textContent(), /Current settings: Erase source=Yes  Layer=Current/);
+    assert.match(await t('cmd-message-text').textContent(), /Current settings: Erase source=Yes  Layer=Current/);
     await typeCmd('e'); assert.match(await prompt(), /<Yes>:/); await end();
     await typeCmd('l'); assert.match(await prompt(), /<Current>:/); await end(); await end();
     await click(70, 30); await typeCmd('70,63'); await end();
@@ -26981,7 +27042,7 @@ try {
 
     await start();
     assert.equal(await prompt(), 'Specify base point or [Displacement/mOde] <Displacement>:');
-    assert.match(await t('cmd-fade').textContent(), /Current settings:  Copy mode = Multiple/);
+    await historyMessage(page, /Current settings:  Copy mode = Multiple/);
     await mode('Single'); await typeCmd('0,0'); await typeCmd('10,5');
     assert.deepEqual((await savedDoc()).entities.map(xy), [[20, 30], [30, 35]]);
     assert.equal(await selectedTool(), 'Tool: Select', 'Single ends after one copy');
@@ -26990,7 +27051,7 @@ try {
     assert.equal(await prompt(), 'Enter a copy mode option [Single/Multiple] <Single>:');
     for (const word of ['unknown', 'constructor']) {
       await typeCmd(word); assert.match(await histLine(), /Unknown option/);
-      assert.ok((await t('cmd-fade').textContent()).includes('Unknown option: ' + word));
+      assert.ok((await t('cmd-message-text').textContent()).includes('Unknown option: ' + word));
     }
     await typeCmd(''); await typeCmd('0,0'); await typeCmd('5,0');
     assert.equal(await selectedTool(), 'Tool: Select', 'Enter keeps remembered Single');
@@ -27015,7 +27076,7 @@ try {
       await start(kind);
       for (const word of ['array', 'line', 'unknown']) {
         await typeCmd(word); assert.match(await histLine(), /Unknown option/);
-        assert.ok((await t('cmd-fade').textContent()).includes('Unknown option: ' + word));
+        assert.ok((await t('cmd-message-text').textContent()).includes('Unknown option: ' + word));
         assert.equal(await selectedTool(), 'Tool: ' + (kind === 'copy' ? 'Copy' : 'Move'));
       }
       const pt = await at(40, 40); await page.mouse.move(pt.x, pt.y); await frames();
@@ -27775,7 +27836,7 @@ try {
     await typeCmd('i 6');
     await page.locator('button:text-is("Fit")').click(); await page.mouse.move(600, 500); for (let k = 0; k < 4; k++) await page.mouse.wheel(0, 300);
     await page.mouse.move(1, 1); await page.waitForTimeout(300);
-    assert.ok(await t('cmd-fade').locator('.cb-fade-rows > div').evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth)), 'Polar prompt and answers fit the visible history');
+    assert.ok(await t('cmd-message-text').evaluate((line) => line.scrollWidth <= line.clientWidth), 'the Polar prompt fits the message strip');
     for (const theme of ['light', 'dark']) {
       await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
       await page.screenshot({ path: `${shotDir}/todo75b-polar-preview-${theme}.png` });
@@ -32492,12 +32553,12 @@ try {
     const l0 = (await histLabels()).length;
     // grips: the line's two ends and middle; the end goes where it is dragged, in one history step
     await pickLine();
-    await t('grip-hint').waitFor({ state: 'visible' });
+    await messageKind('grip').waitFor({ state: 'visible' });
     await dragGripTo(await gid('b'), 300, 650);
     await frames(); await gripWhen(3);
     await waitForEnd(300, 650);
     const end = await gripBox(await gid('b')), want = await at(300, 650);
-    assert.ok(near(end.x, want.x, 2) && near(end.y, want.y, 2), `the end grip is where it was dropped: ${JSON.stringify([end, want])} ${await histLine()} ${(await histLabels()).at(-1)} ${await t('cmd-fade').textContent()} ${await page.evaluate(() => document.querySelector('[data-testid=tog-ORTHO],[data-testid=ORTHO]')?.outerHTML)}`);
+    assert.ok(near(end.x, want.x, 2) && near(end.y, want.y, 2), `the end grip is where it was dropped: ${JSON.stringify([end, want])} ${await histLine()} ${(await histLabels()).at(-1)} ${await t('cmd-message-text').textContent()} ${await page.evaluate(() => document.querySelector('[data-testid=tog-ORTHO],[data-testid=ORTHO]')?.outerHTML)}`);
     assert.equal((await histLabels()).length, l0 + 1, 'one history step for the grip edit');
     assert.equal(await nParts(), n0 + 3, 'the same object, not a new one');
     await undo(); assert.equal((await histLabels()).length, l0, 'one Undo takes it back');
@@ -32984,12 +33045,12 @@ try {
       await typeCmd('zw'); await page.mouse.move(p.x, p.y); await page.mouse.down();
       await page.mouse.move(q.x, q.y, { steps: 5 }); await page.mouse.up(); await frames();
     };
-    const fadeHistory = () => page.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').classList.contains('idle'));
+    const messageExpires = () => messageKind('message').or(messageKind('error')).waitFor({ state: 'hidden' });
     await zoom([130, 140], [310, 280]);
-    await shotBoth('layout-radius-diameter', fadeHistory);
+    await shotBoth('layout-radius-diameter', messageExpires);
     await typeCmd('zp');
     await zoom([350, 160], [490, 270]);
-    await shotBoth('layout-arc-radius-diameter', fadeHistory);
+    await shotBoth('layout-arc-radius-diameter', messageExpires);
     await closeTabs(/./);
     await t('picker').setInputFiles({ name: 'radius-diameter-lay.dxf', mimeType: 'text/plain', buffer: Buffer.from(text, 'latin1') });
     await waitTab(page, 'radius-diameter-lay.dxf');
@@ -33438,7 +33499,7 @@ try {
     const a = await at(120, 120), b = await at(340, 330);
     await typeCmd('zw'); await page.mouse.move(a.x, a.y); await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up(); await frames();
-    await shotBoth('layout-angle', () => page.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').classList.contains('idle')));
+    await shotBoth('layout-angle', () => messageKind('message').or(messageKind('error')).waitFor({ state: 'hidden' }));
     await closeTabs(/./);
     await t('picker').setInputFiles({ name: 'angle-lay.dxf', mimeType: 'text/plain', buffer: Buffer.from(text, 'latin1') });
     await waitTab(page, 'angle-lay.dxf');
@@ -34556,7 +34617,6 @@ try {
     const name = 'combine218b.dxf';
     await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(lay))) });
     await waitTab(page, name);
-    await page.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').classList.contains('idle'));       // an earlier step's command rows still catch clicks at the sheet's bottom edge until they fade
     await page.locator('[data-tool=select]').click();
     const key = async (k) => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press(k); };
     const readout = async (re) => { try { await page.waitForFunction((s) => new RegExp(s).test(document.querySelector('[data-testid=sel-readout]')?.textContent || ''), re.source, { timeout: 5000 }); } catch (e) { throw new Error('readout ' + re + ' != ' + (await page.locator('[data-testid=sel-readout]').allTextContents())); } };
@@ -35170,7 +35230,7 @@ try {
     await page.locator('[data-tool=select]').click(); await page.keyboard.press('Control+a'); await typeCmd('txo');
     await page.waitForFunction(() => /^1 MTEXT →/.test(document.querySelector('[data-testid=cmd-prompt]').textContent), null, { timeout: 15000 });
     assert.match(await prompt(), /^1 MTEXT → 10 outlines\./);
-    await page.waitForFunction(() => /1 MTEXT → 10 outlines/.test(document.querySelector('[data-testid=cmd-fade]').textContent));
+    await historyMessage(page, /1 MTEXT → 10 outlines/);
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     for (const theme of ['light', 'dark']) {
       await menuItem('View', 'Theme: ' + theme); await page.waitForTimeout(150);
@@ -35675,13 +35735,12 @@ try {
         await p.locator('[data-menu=View]').click(); await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: ' + theme + '\\b') }).click();
         await p.locator('[data-tool=balloon]').click();
         assert.equal((await q('bal-dock').boundingBox()).height, 140);
-        assert.ok((await q('canvas').boundingBox()).height > 350, 'canvas keeps room at 1024?768');
+        const canvas = await q('canvas').boundingBox(), strip = await q('cmd-message').boundingBox();
+        assert.ok(canvas.height + strip.height > 350, 'canvas and message strip keep room at 1024×768');
         await p.waitForTimeout(400);
         await p.screenshot({ path: shotDir + '/s15-88-' + theme + '.png' });
-        await q('cmd-fade').filter({ has: p.locator('.cb-fade-rows') }).waitFor();
-        await p.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').classList.contains('idle'), null, { timeout: 4000 });
-        await p.waitForTimeout(650);
-        assert.equal(await q('cmd-fade').locator('.cb-fade-rows').evaluate(e => getComputedStyle(e).opacity), '0');
+        await q('cmd-message').waitFor();
+        await q('cmd-message-text').waitFor({ state: 'hidden', timeout: 4000 });
         const drag = await q('bal-drag').boundingBox();
         await p.mouse.move(drag.x + 30, drag.y + drag.height / 2); await p.mouse.down(); await p.mouse.move(drag.x + 30, drag.y + drag.height / 2 - 40); await p.mouse.up();
         assert.equal((await q('bal-dock').boundingBox()).height, 180);
@@ -42296,7 +42355,7 @@ try {
       await t('align-left').click(); assert.equal(await said(/^Align: click the point, or type X,Y\. Snaps are on$/), pointPrompt);
       if (tab === 'drawing') for (const theme of ['light', 'dark']) {
         await menuItem('View', 'Theme: ' + theme); await t('arrange-rel').scrollIntoViewIfNeeded(); await frames();
-        await page.waitForFunction(() => document.querySelector('[data-testid=cmd-fade]').textContent.includes('Align: click the point'));
+        await historyMessage(page, pointPrompt);
         const path = `${shotDir}/align-point-${theme}.png`;
         await page.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
       }
@@ -42560,7 +42619,7 @@ try {
     await waitSel('3 selected');
     await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('[data-testid=tool-chip]').textContent.trim() === 'Tool: Circle');
-    assert.match(await t('cmd-fade').textContent(), /repeats CIRCLE/);
+    assert.match(await t('cmd-message-text').textContent(), /repeats CIRCLE/);
     await page.keyboard.press('Escape'); assert.equal(await toolChip(), 'Tool: Select');
     await key97c('Control+a'); await waitSel('3 selected');
     await t('cmd-echo').click(); assert.equal(await barOn(), true);
@@ -42591,13 +42650,10 @@ try {
     await page.keyboard.press('Escape'); await closeTabs(/./); assert.deepEqual(errors, []);
   });
 
-  // The prompt text matching `re` (waited for, so a label that lands a frame after typeCmd is not missed); `fade` instead waits for a visible row of the command line's fading history.
-  const label97 = async (re, fade) => (await page.waitForFunction(([s, f, fd]) => {
-    const rx = new RegExp(s, f), vis = (el) => el.getClientRects().length && getComputedStyle(el).opacity !== '0';
-    if (!fd) { const x = document.querySelector('[data-testid=cmd-prompt]').textContent; return rx.test(x) && x; }
-    const box = document.querySelector('[data-testid=cmd-fade] .cb-fade-rows'), row = [...box.children].find((r) => rx.test(r.textContent));
-    return !!row && vis(box) && vis(row) && row.textContent;
-  }, [re.source, re.flags, !!fade], { timeout: 8000 })).jsonValue();
+  const label97 = async (re) => (await page.waitForFunction(([s, f]) => {
+    const text = document.querySelector('[data-testid=cmd-prompt]').textContent;
+    return new RegExp(s, f).test(text) && text;
+  }, [re.source, re.flags], { timeout: 8000 })).jsonValue();
 
   await step('TODO 97 Lows 3: a full arrange word goes to the running Zoom Window / Fill command, not to the 3 selected', async () => {
     await open97c(doc97i2(), 'running97lows3.dxf'); await key97c('Control+a'); await waitSel('3 selected');
@@ -42648,20 +42704,20 @@ try {
     await t('ptab-drawing').click(); await t('outlines').locator('[data-outline="1"]').click(); await waitSel('4 selected');
     const before = lineEnds97c(await savedDoc());
     const note = /Layer Locked is locked\. Unlock it in the Objects tab to align this/;
-    await typeCmd('align'); await label97(note, true);                          // on the visible command line at once
+    await typeCmd('align'); await historyMessage(page, note);
     await click(100, 100); await click(150, 150); await key97c('Enter');
     assert.match(await label97(/Selection aligned/), /Layer Locked is locked\. Unlock it in the Objects tab to align this\. Selection aligned/);
     const after = lineEnds97c(await savedDoc());
     assert.notDeepEqual(after[0], before[0], 'the unlocked line was aligned'); assert.deepEqual(after[1], before[1], 'the locked line did not move');
     await key97c('Control+z'); await t('outlines').locator('[data-outline="1"]').click(); await waitSel('4 selected');
-    await typeCmd('align'); await key97c('Escape'); await label97(note, true);   // Esc ends the command, the note stays on the visible line
+    await typeCmd('align'); await key97c('Escape'); await historyMessage(page, note);
     await closeTabs(/./); assert.deepEqual(errors, []);
-    // a layout: the third part is locked, the note is on the command line when Align starts
+    // On a layout the third part is locked and Align logs the reason.
     const lay = layout97i2(); lay.placed[2].lock = true;
     await open97c(layoutRaw(lay), 'align97lows3-locked-layout.dxf'); await key97c('Control+a');
-    await typeCmd('align'); await label97(/Locked: Unlock to move it/, true);
+    await typeCmd('align'); await historyMessage(page, /Locked: Unlock to move it/);
     assert.match(await label97(/^Specify first source point/), /first source point/, 'Align goes on with the two free parts');
-    await key97c('Escape'); await label97(/Locked: Unlock to move it/, true);
+    await key97c('Escape'); await historyMessage(page, /Locked: Unlock to move it/);
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
 
