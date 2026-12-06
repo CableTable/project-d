@@ -179,7 +179,7 @@ select.fld { font-family: var(--sans); }
 .shape-tolerance input[type=range] { width: 112px; margin: 0; accent-color: var(--selection); }
 
 /* body */
-.main { flex: 1; min-height: 180px; display: flex; } /* Keep floating panel controls reachable above an expanded Balloons dock. */
+.main { flex: 1; min-height: 210px; display: flex; } /* Keep floating panel controls reachable above an expanded Balloons dock: 180px of canvas + the 30px message line (411b). */
 .swatch-strip { width: 30px; flex: 0 0 30px; min-height: 0; display: flex; flex-direction: column; padding: 4px; border-left: 1px solid var(--line); background: var(--panel); }
 .swatch-strip[hidden] { display: none; }
 .strip-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
