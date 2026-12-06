@@ -7183,7 +7183,7 @@ function attachCanvasEvents() {
   c.addEventListener('pointerup', (e) => { if (e.button === 0 && snapOneTaken) { snapOneTaken = false; snapOneEnd(); } });       // after the tool took its point (390)
   c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (!areaUp && gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
   c.addEventListener('mousedown', (e) => { if (areaPointer === null && curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
-  c.addEventListener('dblclick', (e) => { if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e)) textDblClick(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
+  c.addEventListener('dblclick', (e) => { if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e) && !textDblClick(e)) openOutlineNodes(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
   c.addEventListener('mousedown', (e) => { if (e.button === 0 && state.tool === 'text' && !e.target.closest('.texted, .zoombox, .contourpanel')) e.preventDefault(); });      // the click places a text: it must not take the focus from the box it opens
   c.addEventListener('pointercancel', () => { cancelSelectionArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
   c.addEventListener('auxclick', (e) => e.preventDefault());
@@ -7191,7 +7191,7 @@ function attachCanvasEvents() {
     e.preventDefault();
     if (rightPress && e.button === 2) return;
     if (state.grip) { gripMenu(e); return; }                       // a grip run: its own menu (155e3)
-    if (shapeMenu(e)) return;                                    // the Shape tool with nodes selected: Break at node / Join nodes (139c)
+    if (shapeMenu(e)) return;
     if (state.setlen) return;
     if (toolAsks() && toolMenu(e) !== false) return;
     const gh =e.target.closest && e.target.closest('[data-guide]');
@@ -8102,7 +8102,7 @@ function edIndex(d) {
   return index;
 }
 /** The entity under a point, unless its layer is locked (Objects tab): a locked layer is drawn and snapped to, but cannot be picked. -1 if none. */
-function hitAt(d, p) { const e = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d)); return e >= 0 && lockedEnt(d, e) ? -1 : e; }
+function hitAt(d, p, outlineOnly = false) { const e = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d), outlineOnly); return e >= 0 && lockedEnt(d, e) ? -1 : e; }
 const lockedEnt = (d, e) => (!!d.locked && d.locked.size > 0 && d.locked.has(d.raw.entities[e].layer)) || (!!d.lockedEnts && d.lockedEnts.has(d.raw.entities[e]));      // lockedEnts: a layout's locked objects
 /** Builds the index once the page has painted, so the first click is quick. */
 function warm(d) {
@@ -12402,27 +12402,29 @@ function textToolDown(e) {
   if (hit >= 0 && TX.decode(d.raw.entities[hit]) && d.raw.entities[hit].layer !== Ed.DIM_LAYER) { textOpen(d, p, hit); return; }
   textOpen(d, p);
 }
-/** Double-click on a text with the Select tool: change it. */
+/** Give the Select tool's text, dimension, leader and attribute editors first pick. */
 function textDblClick(e) {
   const d = dimTarget();
-  if (!d || state.tool !== 'select' || state.setlen || state.text.ed?.dim) return;
-  if (attributePick(e)) { e.preventDefault(); return; }
+  if (!d || state.tool !== 'select' || state.setlen || state.text.ed?.dim) return false;
+  if (attributePick(e)) { e.preventDefault(); return true; }
   if (d.lay) {
     const hit = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-i]')).find(Boolean);
     const p = hit && placedNow[+hit.dataset.i], part = p && d.lay.parts[p.partId];
     if (p && partSelectable(p) && isDimPart(part)) {
       const ldr = LR.ofEntity(part.raw, 0);                       // a leader: its note is typed in place, the commit is one undo step (TODO 156e1b)
-      if (ldr) { pdrag = null; selectMany([+hit.dataset.i]); update(); textOpen(d, null, null, { model: ldr.model, e: 0, sl: { e: 0, ...ldr, p, part } }); return; }
+      if (ldr) { pdrag = null; selectMany([+hit.dataset.i]); update(); textOpen(d, null, null, { model: ldr.model, e: 0, sl: { e: 0, ...ldr, p, part } }); return true; }
       const dim = Ed.dimOfEntity(part.raw, 0);
-      if (dim) { pdrag = null; state.mode = 'select'; update(); textOpen(d, null, 0, null, { ...dim, raw: part.raw, placed: d.lay.placed[p.i] }); }
+      if (dim) { pdrag = null; state.mode = 'select'; update(); textOpen(d, null, 0, null, { ...dim, raw: part.raw, placed: d.lay.placed[p.i] }); return textEditing(); }
     }
-    return;
+    return false;
   }
   const hit = hitAt(d, toDrawing(d, e.clientX, e.clientY));
   const dim = hit >= 0 && Ed.dimOfEntity(d.raw, hit);
   if (dim) textOpen(d, null, hit, null, { ...dim, raw: d.raw });
   else if (hit >= 0 && TX.decode(d.raw.entities[hit]) && d.raw.entities[hit].layer !== Ed.DIM_LAYER) textOpen(d, null, hit);
   else if (hit >= 0 && ldrPseudo(d, hit)) ldrEdit(d, hit, ldrPseudo(d, hit).model);
+  else return false;
+  return textEditing();
 }
 
 /** Is a press on a placed part's own linework, also where its SVG hit path has none (Insert attribute text)? Then no selection area starts, as Drawings' hitEntity check (391a). */
@@ -13021,6 +13023,22 @@ function shapeDelete() {
   note(`${label}: ${gone} removed${gone < m.size ? `, ${m.size - gone} kept (a polyline keeps at least 2 nodes, 3 when closed)` : ''}. Ctrl+Z takes it back`);
   return true;
 }
+/** Select double-click on an editable outline opens its nodes (TODO 416a). */
+function openOutlineNodes(e) {
+  if (state.tool !== 'select' || state.setlen || state.match || state.colourTool || textEditing()) return;
+  const lay = curLay() && curDoc(), d = lay ? layObjDoc(lay) : editable();
+  if (!d) return;
+  const i = hitAt(d, toDrawing(d, e.clientX, e.clientY), true), ent = d.raw.entities[i];
+  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || !SHP.nodesOf(ent).length) return;
+  if (lay) {
+    const slot = d.at.get(ent), k = placedNow.findIndex((q) => q.src === 'loose' && q.i === slot);
+    const hit = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-i]')).find(Boolean);
+    if (k < 0 || (hit && +hit.dataset.i !== k)) return;
+    state.mode = 'select'; state.rotCopy = false;
+    selectMany(groupIdxs(k), k); update();
+  } else setSel(d, new Set([i]));
+  setTool('shape');
+}
 /** TODO 139b1: a double-click with the Shape tool on a selected object's outline (not on a node) adds a node there (shape.js addNode), one Undo step; the new node is the one selected. */
 function shapeDblClick(e) {
   const d = gripDoc();
@@ -13052,15 +13070,18 @@ function shapeReplace(d, out, label, heir, keepSel = false) {       // keepSel (
   shapeSet(gripDoc() || d, new Set());
   return true;
 }
-/** TODO 139c: the Shape tool's right-click with nodes selected (hot nodes, as Delete) shows Break at node and Join nodes (grill R7); one that cannot run is greyed with its why as the title. True when the menu opened. */
+/** The Shape tool's right-click menu. Items that cannot run show their reason in the title. */
 function shapeMenu(e) {
-  const d = gripDoc(), on = d && state.tool === 'shape' && !state.grip && !d.layDim && gripOn(d), m = on ? hotsOf(d) : null;
-  if (!m && !(on && [...d.sel].some((i) => d.raw.entities[i]?.type === 'SPLINE' && !SHP.bezierOf(d.raw.entities[i])))) return false;       // 139e1: a spline that is not a Bezier curve has no nodes: its items open greyed with their why
+  const d = gripDoc();
+  if (!d || state.tool !== 'shape' || state.grip || d.layDim || !gripOn(d)) return false;
+  const m = hotsOf(d), hasNodes = gripList(d).some((g) => g.kind !== 'handle' && !lockedEnt(d, g.e));
+  if (!hasNodes && ![...d.sel].some((i) => d.raw.entities[i]?.type === 'SPLINE')) return false;       // a non-Bezier spline shows its items greyed with their reason
   const ents = d.raw.entities, by = new Map(), gs = m ? [...m.values()].sort((a, b) => a.e - b.e) : [], cuts = new Map();
   for (const g of gs) by.set(g.e, [...(by.get(g.e) || []), g.id]);
   for (const [i, ids] of by) { const r = !lockedEnt(d, i) && SHP.breakNodes(ents[i], ids); if (r) cuts.set(ents[i], r); }
   const node = (g) => ({ ent: ents[g.e], id: g.id });
   const join = gs.length !== 2 ? { why: 'Select exactly 2 end nodes' } : gs.some((g) => lockedEnt(d, g.e)) ? { why: 'An object is on a locked layer' } : SHP.joinNodes(node(gs[0]), node(gs[1]), { ends: closeEnds });
+  const [i] = d.sel, close = SHP.closeOutline(d.sel.size === 1 && !lockedEnt(d, i) ? ents[i] : null);
   const breakWhy = 'Break at node needs a node inside an open outline, or any node of a closed one (a line or an arc has end nodes only)';
   const curve = new Map(), lined = new Map();       // TODO 139e1 To curve / To line (grill R1, R4): entity index → shape.js result
   let curveWhy = 'Select a node first', lineWhy = curveWhy;
@@ -13083,8 +13104,10 @@ function shapeMenu(e) {
   popMenu(e.clientX, e.clientY, [
     ['Break at node', () => { const all = [...cuts.values()].flat(), n = all.length, w = all.every((x) => x.type === 'SPLINE') ? 'spline' : 'polyline'; if (shapeReplace(d, cuts, 'Break at node')) note(`Break at node: ${n} open ${w}${n === 1 ? '' : 's'}. Ctrl+Z takes it back`); }, null, cuts.size > 0, null, cuts.size ? null : breakWhy],
     ['Join nodes', () => { if (shapeReplace(d, new Map([[ents[gs[1].e], []], [ents[gs[0].e], [join.result]]]), join.label, ents[gs[0].e])) note(join.label === 'Close' ? 'Join nodes: the object is closed. Ctrl+Z takes it back' : 'Join nodes: 2 objects are 1 now. Ctrl+Z takes it back'); }, null, !join.why, null, join.why],
+    ['Close outline', () => { if (shapeEdit(d, new Map([[i, close.result]]), 'Close outline', new Set())) note('Outline closed. Ctrl+Z takes it back'); }, null, !!close.result, null, close.why],
     ['To curve', edit(curve, 'To curve'), null, curve.size > 0, null, curve.size ? null : curveWhy],
     ['To line', edit(lined, 'To line'), null, lined.size > 0, null, lined.size ? null : lineWhy],
+    ['Select all nodes', selectAll, 'Ctrl+A', hasNodes, null, hasNodes ? null : 'Select an object with nodes'],
     '-',
     ...NODE_TYPES.map((t) => [((have.size === 1 && have.has(t)) ? '✓ ' : '  ') + t, edit(typed[t].map, `${t} node`), null, typed[t].map.size > 0, null, typed[t].map.size ? null : typed[t].why])]);
   return true;
@@ -13417,8 +13440,15 @@ function layoutKey(e, mod, k) {
   return false;
 }
 
-/** Ctrl+A / Edit → Select all: a drawing's visible entities (the layers switched off are left out), a layout's placed parts. */
+/** Ctrl+A / Edit → Select all: Shape nodes, visible drawing entities, or placed layout parts. */
 function selectAll() {
+  if (state.tool === 'shape') {
+    const d = gripDoc();
+    if (!gripOn(d) || state.grip || d.layDim) return;
+    const nodes = gripList(d).filter((g) => g.kind !== 'handle' && !lockedEnt(d, g.e));
+    shapeSet(d, new Set(nodes.map((g) => g.e + ':' + g.id)));
+    return;
+  }
   const lay = curLay(), d = editable();
   if (lay) {
     const idxs = placedNow.map((_, i) => i).filter((i) => !partHid(placedNow[i]));

@@ -544,6 +544,10 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Node**: A point of an object the Shape tool edits: a polyline's vertex, a line's or an arc's end, a circle's quadrant (not a segment middle or a centre). An end node is the first or last vertex of an open object (Join nodes takes two of them). A Bezier node (see **Handle**) has a type: **Cusp** (the two handles are free), **Smooth** (collinear, lengths free) or **Symmetrical** (collinear, equal length); a handle drag keeps it (Smooth turns the other handle, Symmetrical mirrors it). Where: `web/shape.js` `nodesOf`, `nodeType`, `setNodeType`.
 
+**Close outline** joins the two end nodes of one selected open polyline or Bezier SPLINE.
+
+**Select all nodes** selects every node of the objects selected in the Shape tool.
+
 **Pen tool**: The tool (`pen`, in Draw beside Polyline; no short word, `p` stays Polyline) that draws a SPLINE node by node: a click is a corner node (its segments straight), a click-drag a Symmetrical node (the pointer is its handle, free of snaps; Shift locks the angle). Enter, Space, a double-click or Enter in the right-click menu ends and keeps the path, Esc cancels all of it, `U` drops the last node, a click on node 1 (or `c`) closes it, a drag on node 1 shapes the closing segment first. Always a Bezier SPLINE, also when every node is a corner. Works on Drawings, Layout objects and Compare. Where: `web/draw.js` kind `pen`, `toEntity` case `spline`; `DECISIONS.md` Pen tool (TODO 140a).
 
 **Handle**: The control point beside a Bezier node that sets the curve's direction there (two per segment, on the thirds of a straight one; the Shape tool shows a selected node's and drags it, the Pen tool makes it from a drag). Where: `web/shape.js` `handlesOf`.

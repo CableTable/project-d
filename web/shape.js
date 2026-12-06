@@ -119,6 +119,13 @@ export function joinNodes(a, b, opts = {}) {
   return r.result ? { result: r.result, label: 'Join nodes' } : { why: r.skipped[0]?.reason ?? 'nothing joined' };
 }
 
+/** Close one open polyline or Bezier spline by joining its end nodes directly. */
+export function closeOutline(ent) {
+  const [a, b] = ['LWPOLYLINE', 'SPLINE'].includes(ent?.type) ? endIds(ent) : [];
+  if (!b) return { why: 'Select one open polyline or Bezier spline' };
+  return joinNodes({ ent, id: a }, { ent, id: b }, { ends: 'straight' });
+}
+
 // ---- TODO 139e1: Bezier SPLINEs (grill-139e R1 / R3 / R4): a degree-3 SPLINE in piecewise-Bezier form, control points P = node, handle, handle, node, handle, handle, node, ... ----
 const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 

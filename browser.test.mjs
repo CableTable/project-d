@@ -22,7 +22,7 @@ import { rotateAbout } from './web/place.js';
 import { curveShape } from './web/extend.js';
 import { closest, pathOf } from './web/modify.js';
 import { svgPath } from './web/draw.js';
-import { bezierOf, nodeType } from './web/shape.js';
+import { bezierOf, nodeType, toCurve } from './web/shape.js';
 import { COMMANDS, placeBar } from './web/cmdbar.js';
 import { SNAP_NAME, SNAP_MENU } from './web/snap.js';
 import { Page, writePdf, winAnsi } from './web/pdf-write.js';
@@ -19890,7 +19890,7 @@ try {
     // Compare: the Shape tool opens the source for editing (cmpEdit); a node drag, one Undo
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
     const cid = await gid('b'), c0 = await gripBox(cid);
     await nodeDrag(cid, 0, -40); await gripWhen(2);
     assert.ok(near((await gripBox(cid)).y, c0.y - 40, 3), 'the Compare source line end moved');
@@ -19934,7 +19934,7 @@ try {
     // Compare: after cmpEdit, a node added and one Undo
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-add-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
     await midDbl(); await gripWhen(3);
     await undo(); await gripWhen(2);
     assert.ok(await gid('a') && await gid('b'), 'one Undo: the Compare line with its 2 end nodes');
@@ -20009,7 +20009,7 @@ try {
     await page.keyboard.press('Escape');
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-delete-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
     await lineCase();
     await page.keyboard.press('Escape');
     await closeTabs(/./);
@@ -20033,7 +20033,7 @@ try {
     // a right-click with a node selected offers both, Join greyed with its why
     await nodeClick('0:v1'); await hotWhen(1);
     let items = await menu();
-    assert.deepEqual(await items.allTextContents().then((a) => a.map((x) => x.replace(/\s+/g, ' ').trim())), ['Break at node', 'Join nodes', 'To curve', 'To line', 'Cusp', 'Smooth', 'Symmetrical']);       // 139e1 added To curve / To line, 139e2a the node types
+    assert.deepEqual(await items.allTextContents().then((a) => a.map((x) => x.replace(/\s+/g, ' ').trim())), ['Break at node', 'Join nodes', 'Close outline', 'To curve', 'To line', 'Select all nodesCtrl+A', 'Cusp', 'Smooth', 'Symmetrical']);
     assert.equal(await items.nth(0).isDisabled(), false); assert.equal(await items.nth(1).isDisabled(), true);
     assert.equal(await items.nth(1).getAttribute('title'), 'Select exactly 2 end nodes', 'the greyed Join nodes says why');
     await page.keyboard.press('Escape');       // the menu closes; the shots open it again
@@ -20105,7 +20105,7 @@ try {
     await page.keyboard.press('Escape');
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-break-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
     await lineBreak();
     await page.keyboard.press('Escape');
     await closeTabs(/./);
@@ -20129,17 +20129,17 @@ try {
     await click(50, 30); await frames(); await typeCmd('shape'); await gripWhen(3);
     await nodeClick('0:v0'); await hotWhen(1);
     let items = await menu('0:v0');
-    assert.deepEqual(await items.allTextContents().then((a) => a.map((x) => x.replace(/\s+/g, ' ').trim())), ['Break at node', 'Join nodes', 'To curve', 'To line', 'Cusp', 'Smooth', 'Symmetrical']);       // 139e2a: the node types follow, greyed on a polyline
-    assert.equal(await items.nth(2).isDisabled(), false); assert.equal(await items.nth(3).isDisabled(), true);
-    assert.equal(await items.nth(3).getAttribute('title'), 'Not a Bezier curve', 'To line on a polyline says why');
+    assert.deepEqual(await items.allTextContents().then((a) => a.map((x) => x.replace(/\s+/g, ' ').trim())), ['Break at node', 'Join nodes', 'Close outline', 'To curve', 'To line', 'Select all nodesCtrl+A', 'Cusp', 'Smooth', 'Symmetrical']);
+    assert.equal(await items.nth(3).isDisabled(), false); assert.equal(await items.nth(4).isDisabled(), true);
+    assert.equal(await items.nth(4).getAttribute('title'), 'Not a Bezier curve', 'To line on a polyline says why');
     await pick('To curve');
     let e = entOf(await savedDoc(), 0), P = ctl(e);
     assert.ok(e.type === 'SPLINE' && e.layer === 'CUT' && P.length === 7, 'one SPLINE of 2 cubics, layer kept: ' + e.type + P.length);
     assert.deepEqual(P.slice(0, 4).map((q) => q.map((v) => +v.toFixed(4))), [[20, 30], [40, 30], [60, 30], [80, 30]], 'a line segment: handles at 1/3 and 2/3');
     assert.deepEqual(await ids(), ['0:n0', '0:n1', '0:n2', '0:o0'], 'the nodes, and the first node\'s handle only'); await hotWhen(1);
     items = await menu('0:n0');
-    assert.equal(await items.nth(2).isDisabled(), true); assert.match(await items.nth(2).getAttribute('title'), /Bezier curve already/);
-    assert.equal(await items.nth(3).isDisabled(), true); assert.match(await items.nth(3).getAttribute('title'), /straight already/, 'To line on a straight segment says why');
+    assert.equal(await items.nth(3).isDisabled(), true); assert.match(await items.nth(3).getAttribute('title'), /Bezier curve already/);
+    assert.equal(await items.nth(4).isDisabled(), true); assert.match(await items.nth(4).getAttribute('title'), /straight already/, 'To line on a straight segment says why');
     await page.keyboard.press('Escape');
     // a handle drag: no snap, one Undo; the handle ends where the pointer let go, the nodes stay
     const h0 = await gripBox('0:o0');
@@ -20154,7 +20154,7 @@ try {
     await page.screenshot({ path: `${shotDir}/s12-shape-curve-1024.png` });
     await page.setViewportSize({ width: 1440, height: 900 }); await frames();
     // To line: its handles back on the chord; one Undo bends it again; the saved DXF read back is the SPLINE
-    items = await menu('0:n0'); assert.equal(await items.nth(3).isDisabled(), false);
+    items = await menu('0:n0'); assert.equal(await items.nth(4).isDisabled(), false);
     await pick('To line');
     P = ctl(entOf(await savedDoc(), 0));
     assert.deepEqual(P.slice(0, 4).map((q) => q.map((v) => +v.toFixed(4))), [[20, 30], [40, 30], [60, 30], [80, 30]], 'To line: the handles are on the chord');
@@ -20167,7 +20167,7 @@ try {
     await click(120, 50); await frames(); await typeCmd('shape'); await gripWhen(0);
     const q = await at(120, 50); await page.mouse.click(q.x, q.y, { button: 'right' }); await t('ctx-menu').waitFor();
     items = page.locator('[data-testid=ctx-menu] .mi');
-    for (const k of [2, 3]) { assert.equal(await items.nth(k).isDisabled(), true); assert.equal(await items.nth(k).getAttribute('title'), 'Not a Bezier curve'); }
+    for (const k of [3, 4]) { assert.equal(await items.nth(k).isDisabled(), true); assert.equal(await items.nth(k).getAttribute('title'), 'Not a Bezier curve'); }
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await closeTabs(/./);
     // Layouts and Compare (Compare reaches the grips through editable(): its selected item's source): a line, To curve from its first node, a handle drag, To line, Undo
@@ -20198,7 +20198,7 @@ try {
     await page.keyboard.press('Escape');
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-curve-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
     await lineCase(async () => {       // the Compare tab has no save: the source tab holds the edit
       await page.locator('.dtab', { hasText: 'shape-curve-cmp.dxf' }).click(); await frames();
       const doc = await savedDoc();
@@ -20229,14 +20229,14 @@ try {
       await menu('v0'); await pickItem('To curve'); await gripWhen(4);       // 3 nodes and the first one's handle
       await nodeClick('n1'); await hotWhen(1); await gripWhen(5);
       let items = await menu('n1'), tx = await texts(items);
-      assert.deepEqual(tx.slice(4), ['✓ Cusp', 'Smooth', 'Symmetrical'], 'To curve: the node is a Cusp, shown checked');
-      for (const k of [5, 6]) { assert.equal(await items.nth(k).isDisabled(), true); assert.match(await items.nth(k).getAttribute('title'), /No curve on either side/); }
-      assert.equal(await items.nth(4).isDisabled(), true); assert.match(await items.nth(4).getAttribute('title'), /Cusp already/);
+      assert.deepEqual(tx.slice(6), ['✓ Cusp', 'Smooth', 'Symmetrical'], 'To curve: the node is a Cusp, shown checked');
+      for (const k of [7, 8]) { assert.equal(await items.nth(k).isDisabled(), true); assert.match(await items.nth(k).getAttribute('title'), /No curve on either side/); }
+      assert.equal(await items.nth(6).isDisabled(), true); assert.match(await items.nth(6).getAttribute('title'), /Cusp already/);
       await page.keyboard.press('Escape');
       await handleDrag('o1', 40, 0);       // the segment after bends; the one before stays straight
       const bent = await shape();
       items = await menu('n1'); tx = await texts(items);
-      assert.deepEqual(await Promise.all([4, 5, 6].map((k) => items.nth(k).isDisabled())), [true, false, false], 'a curve on one side: Smooth and Symmetrical are allowed');
+      assert.deepEqual(await Promise.all([6, 7, 8].map((k) => items.nth(k).isDisabled())), [true, false, false], 'a curve on one side: Smooth and Symmetrical are allowed');
       await pickItem('Smooth');
       let s = await lined();
       assert.ok(near(len(s.vo), len(bent.vo), 1.5) && near(s.i.x, bent.i.x, 1) && near(s.i.y, bent.i.y, 1), 'Smooth: lengths kept, the straight side stays');
@@ -20245,7 +20245,7 @@ try {
       await handleDrag('o1', 0, 35);       // Smooth: the other handle turns, its length stays
       const s2 = await lined();
       assert.ok(!near(s2.i.y, s.i.y, 3) && near(len(s2.vi), len(s.vi), 1.5), 'the other handle followed: ' + JSON.stringify([s, s2]));
-      items = await menu('n1'); tx = await texts(items); assert.deepEqual(tx.slice(4), ['Cusp', '✓ Smooth', 'Symmetrical']);
+      items = await menu('n1'); tx = await texts(items); assert.deepEqual(tx.slice(6), ['Cusp', '✓ Smooth', 'Symmetrical']);
       await pickItem('Symmetrical'); s = await lined();
       assert.ok(near(len(s.vo), len(s.vi), 1.5), 'Symmetrical: equal lengths: ' + JSON.stringify(s));
       await handleDrag('i1', -12, 22); s = await lined();
@@ -20260,9 +20260,9 @@ try {
       items = await menu('n1'); await pickItem('Cusp');
       const c0 = await shape(); await handleDrag('o1', 0, -25); const c1 = await shape();
       assert.ok(near(c1.i.x, c0.i.x, 1) && near(c1.i.y, c0.i.y, 1) && !near(c1.o.y, c0.o.y, 5), 'Cusp: the other handle stays');
-      assert.deepEqual((await texts(await menu('n1'))).slice(4), ['✓ Cusp', 'Smooth', 'Symmetrical']); await page.keyboard.press('Escape');
+      assert.deepEqual((await texts(await menu('n1'))).slice(6), ['✓ Cusp', 'Smooth', 'Symmetrical']); await page.keyboard.press('Escape');
       await undo(); await undo();       // the drag, then Cusp
-      assert.deepEqual((await texts(await menu('n1'))).slice(4), ['Cusp', 'Smooth', '✓ Symmetrical'], 'Undo x2: Symmetrical again'); await page.keyboard.press('Escape');
+      assert.deepEqual((await texts(await menu('n1'))).slice(6), ['Cusp', 'Smooth', '✓ Symmetrical'], 'Undo x2: Symmetrical again'); await page.keyboard.press('Escape');
       const doc = await save(), sp = doc.entities.find((x) => x.type === 'SPLINE'), P = sp && ctl(sp);       // saved as DXF and read back
       assert.ok(P?.length === 7, 'one SPLINE of 2 cubics: ' + JSON.stringify(P));
       const [vi, vo] = [sub(P[2], P[3]), sub(P[4], P[3])];
@@ -20279,7 +20279,7 @@ try {
     await openGrips(saved, 'shape-types-reload.dxf');
     await click(24, 30); await frames(); await typeCmd('shape'); await gripWhen(3);       // the curve left the line y = 30 (its far node's handle turned), but not near its first node
     await nodeClick('n1'); await hotWhen(1);
-    assert.deepEqual((await texts(await menu('n1'))).slice(4), ['Cusp', 'Smooth', '✓ Symmetrical'], 'reloaded: read back from the handles');
+    assert.deepEqual((await texts(await menu('n1'))).slice(6), ['Cusp', 'Smooth', '✓ Symmetrical'], 'reloaded: read back from the handles');
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await closeTabs(/./);
     // Layouts
@@ -20293,7 +20293,7 @@ try {
     // Compare (the grips go to the source drawing)
     const cmp = newDoc(4); addEntities(cmp, dxfPoly([[20, 30], [80, 30], [80, 70]]));
     await openGrips(writeDxf(cmp), 'shape-types-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(3);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(3);
     await typeCase(async () => {
       await page.locator('.dtab', { hasText: 'shape-types-cmp.dxf' }).click(); await frames();
       const doc = await savedDoc();
@@ -20371,7 +20371,8 @@ try {
     await openGrips(writeDxf(raw), 'shape-spline.dxf');
     await click(50, 30); await click(130, 30, { shift: true }); await frames(); await typeCmd('shape'); await gripWhen(5);
     await spCase(async () => savedDoc(), true);
-    await page.evaluate(() => document.activeElement && document.activeElement.blur()); await page.keyboard.press('Control+a'); await frames();       // B joins the selection again
+    await page.keyboard.press('Escape'); await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await frames();       // B joins the selection again
     await page.waitForFunction(() => [...document.querySelectorAll('[data-grip]')].some((x) => x.dataset.grip.startsWith('1:')));
     await nodeClick('n2'); await nodeClick('v0', true); await hotWhen(2); await menu('n2'); await pickItem('Join nodes');
     const saved = (await downloaded(() => page.keyboard.press('Control+s'))).text;
@@ -20396,7 +20397,7 @@ try {
     // Compare (the grips go to the source drawing)
     const cmp = newDoc(4); addEntities(cmp, dxfPoly([[20, 30], [80, 30], [80, 70]]), dxfPoly([[110, 30], [150, 30]]));
     await openGrips(writeDxf(cmp), 'shape-spline-cmp.dxf'); await typeCmd('compare');
-    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(5);
+    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(5);
     await spCase(async () => {
       await page.locator('.dtab', { hasText: 'shape-spline-cmp.dxf' }).click(); await frames();
       const doc = await savedDoc();
@@ -20404,6 +20405,78 @@ try {
       return doc;
     }, false);
     await page.keyboard.press('Escape');
+    await closeTabs(/./);
+  });
+
+  await step('TODO 416a: double-click an outline opens the Shape tool, Esc back, Select all nodes, Close outline one Undo', async () => {
+    const dbl = async (x, y) => { const p = await at(x, y); await page.mouse.dblclick(p.x, p.y); await frames(); };
+    const tool = (name) => page.locator(`[data-tool=${name}].on`);
+    const openNodes = async (x, y, n) => { await dbl(x, y); assert.ok(await tool('shape').count(), 'double-click on the outline opens Shape'); await gripWhen(n); };
+    const esc = async () => { await page.keyboard.press('Escape'); await frames(); };
+    const leave = async () => { await esc(); assert.ok(await tool('select').count(), 'Esc returns to Select'); };
+    const hot = () => page.locator('[data-testid=grip-hot]').evaluateAll((els) => els.map((el) => el.dataset.grip).sort());
+    const menu = async (x, y) => { const p = await at(x, y); await page.mouse.click(p.x, p.y, { button: 'right' }); await t('ctx-menu').waitFor(); };
+    const item = (name) => t('ctx-menu').getByRole('menuitem', { name, exact: true });
+    const close = () => item('Close outline');
+    const key = async (name) => { await page.keyboard.press(name); await frames(); };
+    const closed = (e) => Boolean(GR.get(e.r, 70) & 1);
+    const poly = dxfPoly([[20, 30], [80, 30], [80, 70]]);
+    const raw = newDoc(4);
+    addBlock(raw, 'RECT_416A', [dxfPoly([[0, 0], [40, 0], [40, 40], [0, 40]], { closed: true })]);
+    addEntities(raw, poly, dxfLine(20, 100, 80, 100), dxfArc(140, 100, 20, 0, 180), dxfCircle(140, 50, 20),
+      toCurve(dxfPoly([[190, 30], [240, 30], [240, 70]]), ['v0']).ent,
+      dxfPoly([[190, 80], [240, 80], [240, 120], [190, 120]], { closed: true, fill: 'aci:3' }), dxfInsert('RECT_416A', 280, 30));
+    await openGrips(writeDxf(raw), 'shape-416a.dxf');
+    await openNodes(50, 30, 3);
+    await key('Control+a'); assert.deepEqual(await hot(), ['0:v0', '0:v1', '0:v2']);
+    await leave(); await gripWhen(5); await openNodes(50, 30, 3); assert.deepEqual(await hot(), []);
+    await menu(50, 30); await item('Select all nodes').click(); await frames(); assert.deepEqual(await hot(), ['0:v0', '0:v1', '0:v2']);
+    await menu(50, 30); await close().click();
+    assert.equal(closed(entOf(await savedDoc(), 0)), true);
+    await menu(50, 30); assert.equal(await close().isDisabled(), true); await esc();
+    await key('Control+z'); assert.equal(closed(entOf(await savedDoc(), 0)), false);
+    await leave();
+    await click(50, 100, { shift: true }); await page.locator('[data-tool=shape]').click();
+    await key('Control+a'); assert.deepEqual(await hot(), ['0:v0', '0:v1', '0:v2', '1:a', '1:b']);
+    await leave();
+    await openNodes(50, 100, 2); await leave(); await gripWhen(3);
+    await openNodes(140, 120, 2); await leave(); await gripWhen(4);
+    await dbl(154, 64); assert.ok(await tool('select').count(), 'circle stays in Select'); await esc(); await gripWhen(5);
+    await dbl(215, 100); assert.ok(await tool('select').count(), 'filled interior does not open Shape');
+    await dbl(300, 30); assert.ok(await tool('select').count(), 'rectangle block stays in Select'); await esc(); await gripWhen(1);
+
+    await typeCmd('compare'); await openNodes(215, 30, 3);
+    await key('Control+a'); assert.deepEqual(await hot(), ['4:n0', '4:n1', '4:n2']);
+    await menu(215, 30); await close().click();
+    await menu(215, 30); assert.equal(await close().isDisabled(), true); await esc();
+    await key('Control+z'); await menu(215, 30); assert.equal(await close().isEnabled(), true); await esc(); await leave();
+    await page.locator('.dtab', { hasText: 'shape-416a.dxf' }).click(); await frames();
+    assert.equal(bezierOf(entOf(await savedDoc(), 4)).closed, false, 'one Undo restores the Compare source');
+    await openNodes(215, 30, 3); await menu(215, 30); await close().click();
+    assert.equal(bezierOf(entOf(await savedDoc(), 4)).closed, true, 'the same source can still be edited');
+    await leave(); await closeTabs(/./);
+
+    await freshLayoutWithPlate();
+    await typeCmd('polyline'); for (const p of ['50,600', '150,600', '150,680']) await typeCmd(p);
+    await typeCmd(''); await page.locator('[data-tool=select]').click();
+    await openNodes(100, 600, 3);
+    await key('Control+a'); assert.equal((await hot()).length, 3);
+    await menu(100, 600); await close().click();
+    await menu(100, 600); assert.equal(await close().isDisabled(), true); await esc();
+    await key('Control+z'); await menu(100, 600); assert.equal(await close().isEnabled(), true); await esc(); await leave(); await gripWhen(5);
+    await closeTabs(/./);
+
+    const sheet = new Page(300, 240); sheet.moveTo(0, 0); sheet.lineTo(300, 0); sheet.stroke();
+    await t('picker').setInputFiles({ name: 'shape-416a-sheet.pdf', mimeType: 'application/pdf', buffer: Buffer.from(writePdf([sheet, sheet])) });
+    await t('bal-sheets').waitFor();
+    await page.locator('[data-testid=canvas]').getByRole('button', { name: 'Fit', exact: true }).click();
+    await typeCmd('polyline'); for (const p of ['50,80', '150,80', '150,160']) await typeCmd(p);
+    await typeCmd(''); await page.locator('[data-tool=select]').click();
+    await openNodes(100, 80, 3);
+    await key('Control+a'); assert.equal((await hot()).length, 3);
+    await menu(100, 80); await close().click();
+    await menu(100, 80); assert.equal(await close().isDisabled(), true); await esc();
+    await key('Control+z'); await menu(100, 80); assert.equal(await close().isEnabled(), true); await esc(); await leave(); await gripWhen(5);
     await closeTabs(/./);
   });
 

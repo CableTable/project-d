@@ -202,6 +202,19 @@ test('joinNodes: the two end nodes of one open object close it (the Close tool: 
   assert.ok(SH.joinNodes(ends(l, 'a'), ends(l, 'b')).why, 'a single line cannot be closed');
 });
 
+test('closeOutline connects the original ends of an open polyline or Bezier spline', () => {
+  const points = [[0, 0], [10, 0], [10, 10], [2, 10]], poly = lwpoly(points, props);
+  const spline = SH.toCurve(poly, ['v0']).ent;
+  const closedPoly = SH.closeOutline(poly).result, closedSpline = SH.closeOutline(spline).result;
+  assert.equal(GR.shapeOf(closedPoly).closed, true);
+  assert.deepEqual(pts(closedPoly), points);
+  const b = SH.bezierOf(closedSpline), open = SH.bezierOf(spline);
+  assert.equal(b.closed, true);
+  assert.deepEqual(b.P.slice(0, open.P.length), open.P);
+  assert.deepEqual(b.P.at(-1), open.P[0]);
+  for (const ent of [closedPoly, closedSpline, line(0, 0, 10, 0), arc(0, 0, 10, 0, 90), null]) assert.ok(SH.closeOutline(ent).why);
+});
+
 test('joinNodes: two objects — both ends move to their midpoint, then the joined result as it comes', () => {
   const a = lwpoly([[0, 0], [10, 0]], props), b = lwpoly([[10.4, 0.2], [20, 5]], { layer: 'OTHER' }), r = SH.joinNodes(ends(a, 'v1'), ends(b, 'v0'));
   assert.equal(r.label, 'Join nodes'); assert.equal(r.result.type, 'LWPOLYLINE'); assert.equal(r.result.layer, 'CUT', 'the first object is the source');
