@@ -3876,6 +3876,14 @@ function canvasViewRows(tab) {
     canvasRow('Previous', zoomPrevious, 'ZP', !tab?.viewHist?.length && 'There is no earlier view on this tab'),
     canvasRow('Extents', canvasCommand('fit'), 'Ctrl+0', noView)])];
 }
+function drawingMenuRows(d, p) {
+  const partial = Ed.connectedSelection(edIndex(d), d.sel, Ed.chainTol(drawBox(d.fl), d.factor)).size > d.sel.size;
+  const connect = ['Select connected', () => selectConnected(d)], actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
+  return [...(partial ? [connect, ...actions] : [...actions, connect]),       // a part of a longer outline is picked: Select connected comes first
+    ['Duplicate', duplicate, 'Ctrl+D'],
+    ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
+    ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }]];
+}
 /** TODO 392a: AutoCAD's Default and Edit menus, with this tab's own actions at the top. */
 function canvasMenu(e, own = []) {
   const tab = curDoc(), lay = curLay(), d = editable(), items = selItems(), n = lay ? items.length : d?.sel.size || 0, last = ui.cmdUI.lastName();
@@ -7202,12 +7210,7 @@ function attachCanvasEvents() {
     const p = toDrawing(d, e.clientX, e.clientY), hit = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d));
     if (hit >= 0 && !d.sel.has(hit)) clickSelect(d, p, false);
     if (!d.sel.size) { canvasMenu(e); return; }
-    const partial = Ed.connectedSelection(edIndex(d), d.sel, Ed.chainTol(drawBox(d.fl), d.factor)).size > d.sel.size;
-    const connect = ['Select connected', () => selectConnected(d)], actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
-    canvasMenu(e, [...(partial ? [connect, ...actions] : [...actions, connect]),       // a part of a longer outline is picked: Select connected comes first
-      ['Duplicate', duplicate, 'Ctrl+D'],
-      ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
-      ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }]]);
+    canvasMenu(e, drawingMenuRows(d, p));
   });
   const resize = () => {
     clearTimeout(snapTimer);
@@ -13101,6 +13104,7 @@ function shapeMenu(e) {
   }
   have.delete(null);
   const edit = (map, label) => () => { if (shapeEdit(d, new Map([...map].map(([i, r]) => [i, r.ent])), label, new Set([...map].flatMap(([i, r]) => (r.ids || by.get(i)).map((id) => i + ':' + id))))) note(`${label}: ${map.size} object${map.size === 1 ? '' : 's'}. Ctrl+Z takes it back`); };
+  const objects = hasNodes && !m && d === editable() ? drawingMenuRows(d, toDrawing(d, e.clientX, e.clientY)) : [];
   popMenu(e.clientX, e.clientY, [
     ['Break at node', () => { const all = [...cuts.values()].flat(), n = all.length, w = all.every((x) => x.type === 'SPLINE') ? 'spline' : 'polyline'; if (shapeReplace(d, cuts, 'Break at node')) note(`Break at node: ${n} open ${w}${n === 1 ? '' : 's'}. Ctrl+Z takes it back`); }, null, cuts.size > 0, null, cuts.size ? null : breakWhy],
     ['Join nodes', () => { if (shapeReplace(d, new Map([[ents[gs[1].e], []], [ents[gs[0].e], [join.result]]]), join.label, ents[gs[0].e])) note(join.label === 'Close' ? 'Join nodes: the object is closed. Ctrl+Z takes it back' : 'Join nodes: 2 objects are 1 now. Ctrl+Z takes it back'); }, null, !join.why, null, join.why],
@@ -13109,7 +13113,8 @@ function shapeMenu(e) {
     ['To line', edit(lined, 'To line'), null, lined.size > 0, null, lined.size ? null : lineWhy],
     ['Select all nodes', selectAll, 'Ctrl+A', hasNodes, null, hasNodes ? null : 'Select an object with nodes'],
     '-',
-    ...NODE_TYPES.map((t) => [((have.size === 1 && have.has(t)) ? '✓ ' : '  ') + t, edit(typed[t].map, `${t} node`), null, typed[t].map.size > 0, null, typed[t].map.size ? null : typed[t].why])]);
+    ...NODE_TYPES.map((t) => [((have.size === 1 && have.has(t)) ? '✓ ' : '  ') + t, edit(typed[t].map, `${t} node`), null, typed[t].map.size > 0, null, typed[t].map.size ? null : typed[t].why]),
+    ...(objects.length ? ['-', ...objects] : [])]);
   return true;
 }
 /** TODO 139e1: these objects of d (Map entity index → what replaces it, same place, same group) change in ONE undo step, the same objects selected, `keys` the selected nodes. False when nothing changed. */
