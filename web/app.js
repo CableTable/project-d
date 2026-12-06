@@ -13442,11 +13442,11 @@ function layoutKey(e, mod, k) {
 
 /** Ctrl+A / Edit → Select all: Shape nodes, visible drawing entities, or placed layout parts. */
 function selectAll() {
-  if (state.tool === 'shape') {
-    const d = gripDoc();
-    if (!gripOn(d) || state.grip || d.layDim) return;
-    const nodes = gripList(d).filter((g) => g.kind !== 'handle' && !lockedEnt(d, g.e));
-    shapeSet(d, new Set(nodes.map((g) => g.e + ':' + g.id)));
+  const gd = state.tool === 'shape' ? gripDoc() : null;       // no gripped outline: fall through, select every object so its nodes show
+  if (gd && gripOn(gd)) {
+    if (state.grip || gd.layDim) return;
+    const nodes = gripList(gd).filter((g) => g.kind !== 'handle' && !lockedEnt(gd, g.e));
+    shapeSet(gd, new Set(nodes.map((g) => g.e + ':' + g.id)));
     return;
   }
   const lay = curLay(), d = editable();

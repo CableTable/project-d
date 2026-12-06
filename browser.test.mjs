@@ -19890,7 +19890,7 @@ try {
     // Compare: the Shape tool opens the source for editing (cmpEdit); a node drag, one Undo
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
     const cid = await gid('b'), c0 = await gripBox(cid);
     await nodeDrag(cid, 0, -40); await gripWhen(2);
     assert.ok(near((await gripBox(cid)).y, c0.y - 40, 3), 'the Compare source line end moved');
@@ -19934,7 +19934,7 @@ try {
     // Compare: after cmpEdit, a node added and one Undo
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-add-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
     await midDbl(); await gripWhen(3);
     await undo(); await gripWhen(2);
     assert.ok(await gid('a') && await gid('b'), 'one Undo: the Compare line with its 2 end nodes');
@@ -20009,7 +20009,7 @@ try {
     await page.keyboard.press('Escape');
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-delete-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
     await lineCase();
     await page.keyboard.press('Escape');
     await closeTabs(/./);
@@ -20105,7 +20105,7 @@ try {
     await page.keyboard.press('Escape');
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-break-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
     await lineBreak();
     await page.keyboard.press('Escape');
     await closeTabs(/./);
@@ -20198,7 +20198,7 @@ try {
     await page.keyboard.press('Escape');
     const cmp = newDoc(4); addEntities(cmp, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(cmp), 'shape-curve-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(2);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(2);
     await lineCase(async () => {       // the Compare tab has no save: the source tab holds the edit
       await page.locator('.dtab', { hasText: 'shape-curve-cmp.dxf' }).click(); await frames();
       const doc = await savedDoc();
@@ -20293,7 +20293,7 @@ try {
     // Compare (the grips go to the source drawing)
     const cmp = newDoc(4); addEntities(cmp, dxfPoly([[20, 30], [80, 30], [80, 70]]));
     await openGrips(writeDxf(cmp), 'shape-types-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(3);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(3);
     await typeCase(async () => {
       await page.locator('.dtab', { hasText: 'shape-types-cmp.dxf' }).click(); await frames();
       const doc = await savedDoc();
@@ -20397,7 +20397,7 @@ try {
     // Compare (the grips go to the source drawing)
     const cmp = newDoc(4); addEntities(cmp, dxfPoly([[20, 30], [80, 30], [80, 70]]), dxfPoly([[110, 30], [150, 30]]));
     await openGrips(writeDxf(cmp), 'shape-spline-cmp.dxf'); await typeCmd('compare');
-    await page.keyboard.press('Control+a'); await typeCmd('shape'); await gripWhen(5);
+    await typeCmd('shape'); await page.keyboard.press('Control+a'); await gripWhen(5);
     await spCase(async () => {
       await page.locator('.dtab', { hasText: 'shape-spline-cmp.dxf' }).click(); await frames();
       const doc = await savedDoc();

@@ -862,5 +862,6 @@
   "TODO 392a: canvas menus across Drawings, Layouts and Compare, with one Undo per edit and Draw Order saved": 21,
   "TODO 392b: tab right-click menu (New layout, Duplicate, Rename…, Delete, PDF / Print…) on a Drawing, a Layout and a Compare tab; greyed rows on an empty tab and a PDF page tab": 4,
   "TODO 392b: command-line right-click menu: Recent commands, Copy history, Options…, then Cut / Copy / Paste / Select all, on a Drawing, a Layout and a Compare tab": 4,
-  "TODO 111c: pasted picture": 6
+  "TODO 111c: pasted picture": 6,
+  "TODO 416a: double-click an outline opens the Shape tool, Esc back, Select all nodes, Close outline one Undo": 4.89
 }
