@@ -483,9 +483,11 @@ export function openAutoPlan(cfg) {
     ...(parts.length < 3 ? [h('span')] : [])];
   const upsRows = RANGES.slice(0, 2).flatMap((r) => rangeRow(r)), upsAllRow = rangeRow(['upsAll', 'Ups (all parts)'], ['min', 'max']);
   const heads = [h('span'), h('span', { class: 'lbl' }, 'Min'), h('span', { class: 'lbl' }, 'Max'), h('span', { class: 'lbl' }, 'Step')];
+  const groupHead = (label) => h('span', { class: 'aprange-group', role: 'heading', 'aria-level': '3' }, label);
   const gapRows = RANGES.slice(2, 4).flatMap((r) => rangeRow(r));
   const gapInputs = gapRows.flatMap((el) => [...el.querySelectorAll('input')]);
-  const otherRows = [...RANGES.slice(4).flatMap((r) => rangeRow(r)), ...PRINT.flatMap(([key, label]) => rangeRow([key, `${label}, cm`], ['min', 'max']))];
+  const gripperRows = RANGES.slice(4).flatMap((r) => rangeRow(r));
+  const printRows = PRINT.flatMap(([key, label]) => rangeRow([key, `${label}, cm`], ['min', 'max']));
   const ranges = h('div', { class: 'aprange' });
   const one = (key, label, options) => field(key, label, () => typed[key], (v) => { typed[key] = v; }, () => autoPlanRule(key), options);
   const toleranceRow = [h('span', null, 'Tolerance, mm'), one('tolerance', 'Tolerance, mm', { chooseStep: false }), h('span'), h('span')];
@@ -746,7 +748,10 @@ export function openAutoPlan(cfg) {
     part = chosen.length === 1 ? chosen[0] : null;
     base = part && { partL: part.w, partW: part.h, partArea: part.area(), jumboL: cfg.jumboL, jumboW: cfg.jumboW, rollW: cfg.rollW };
     partText.textContent = part ? `Part ${n(part.w)} × ${n(part.h)} mm (${part.name})` : `${chosen.length} parts ticked`;
-    ranges.replaceChildren(...heads, ...(many ? upsAllRow : upsRows), ...gapRows, ...otherRows, ...toleranceRow);
+    ranges.replaceChildren(...heads,
+      groupHead('Ups'), ...(many ? upsAllRow : upsRows),
+      groupHead('Gaps and grippers'), ...gapRows, ...gripperRows,
+      groupHead('Print size'), ...printRows, ...toleranceRow);
     for (const note of extraNotes.values()) note.hidden = !many;
     greyStrips();
     greySpacing();

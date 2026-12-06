@@ -12706,6 +12706,45 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 411e: Auto plan groups the ranges under Ups / Gaps and grippers / Print size headings', async () => {
+    await closeTabs(/./);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const raw = newDoc(4); addEntities(raw, roundRect(0, 0, 100, 60, 0));
+    const made = newLayout('Plan range groups');
+    made.parts.a = makePart('a', 'Plan A', raw, 1);
+    made.parts.b = makePart('b', 'Plan B', raw, 1);
+    made.placed = [{ partId: 'b', x: 120, y: 0, rot: 0 }];
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42 });
+    await t('picker').setInputFiles({ name: 'plan-range-groups.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-range-groups.dxf');
+    await typeCmd('autoplan');
+    const dlg = t('ap-dialog'), grid = dlg.locator('.aprange');
+    await dlg.waitFor();
+    const headings = ['Ups', 'Gaps and grippers', 'Print size'];
+    assert.deepEqual(await grid.getByRole('heading', { level: 3 }).allTextContents(), headings);
+    const checkOrder = async (ups) => {
+      const rows = [ups, 'ap-gapX-min', 'ap-printL-min'];
+      const markers = grid.locator(['[role=heading]', ...rows.map((id) => `[data-testid=${id}]`)].join(', '));
+      assert.deepEqual(await markers.evaluateAll((els) => els.map((el) => el.dataset.testid ?? el.textContent)),
+        headings.flatMap((head, i) => [head, rows[i]]));
+    };
+    await checkOrder('ap-upsAcross-min');
+    const autoPlanShot = join(shotDir, 'todo411e-auto-plan.png');
+    await page.screenshot({ path: autoPlanShot });
+    assert.ok(readFileSync(autoPlanShot).length > 1000);
+    await dlg.getByRole('checkbox', { name: 'Plan B', exact: true }).check();
+    await checkOrder('ap-upsAll-min');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+
+    await t('ptab-step').click();
+    const stepPanel = t('step-panel');
+    await stepPanel.getByRole('textbox', { name: 'Gap X', exact: true }).focus();
+    const panelShot = join(shotDir, 'todo411e-numfield-steppers.png');
+    await stepPanel.screenshot({ path: panelShot });
+    assert.ok(readFileSync(panelShot).length > 1000);
+    await closeTabs(/./);
+  });
+
   await step('TODO 364e1: Auto plan on a layout with a jumbo: live count, Run fills Sheet and Roll rows, warns above a million, Stop mid-run keeps the rows; not on a drawing tab', async () => {
     await closeTabs(/./);
     const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
