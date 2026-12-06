@@ -19046,6 +19046,10 @@ try {
         const hint = tab === 'drawing' ? /^Grips: drag/ : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)';
         await checkText(hint);
         await checkStrip();
+        await publish(`${tab} fresh result`);
+        await checkText(`${tab} fresh result`);
+        assert.equal(await strip.locator('[data-kind=message]').count(), 1, 'a new message beats the hint for its 3 s');
+        await line.filter({ hasText: hint }).waitFor({ timeout: 4000 });
         const error = `Unknown command: invalid411b${tab}`;
         await q('cmd-echo').click();
         await q('cmd-input').fill(`invalid411b${tab}`);

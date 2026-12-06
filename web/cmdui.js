@@ -152,7 +152,7 @@ export function buildCmdUI(hooks) {
   }
   function paintMessage() {
     const latest = messageTimer ? lines.at(-1) : null;
-    const kind = latest?.cls === 'er' ? 'error' : Object.keys(hints).find((key) => hints[key]) || (latest ? 'message' : '');
+    const kind = latest?.cls === 'er' ? 'error' : latest ? 'message' : Object.keys(hints).find((key) => hints[key]) || '';
     const pre = hints[kind] || latest?.pre || '';
     const ans = hints[kind] ? '' : latest?.ans;
     messageText.dataset.kind = kind;
