@@ -711,7 +711,7 @@ test('TODO 363 Auto fit: refusals leave a note and no size', () => {
   Object.assign(lay.s, { fit: false, rows: 1, cols: 2, align: 'topleft' });       // grid: x 10 to 215, y (up) 635 to 695
   assert.deepEqual(fitted(lay), { error: 'Auto fit: a part lies left of or below the grid' });
   lay.placed = [placement1('p', 500, 650)];       // above and right of the grid's corner: a top-left grid would follow the new top
-  assert.deepEqual(fitted(lay), { error: 'Auto fit: the grid would move; Apply it first' });
+  assert.deepEqual(fitted(lay), { error: 'Auto fit: the grid would move. Apply it first' });
   const far = fitSheetLay();
   far.placed.push(placement1('p', 0, 0), placement1('p', 19900, 0));
   assert.deepEqual(fitted(far), { error: 'Auto fit: 20030 × 80 mm is past the 20000 mm limit' });

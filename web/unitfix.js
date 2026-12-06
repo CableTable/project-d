@@ -18,5 +18,5 @@ export const unitFixLine = (fix, before, after) => `Unit fix ${fix.text} · ${tw
 export function unitFixTip(fix, box) {
   if (!box) return `${fix.text}: nothing to scale`;
   const [w, h] = unitFixSize(box, fix.s);
-  return `${fix.text} about 0,0, widths too (one undo step). Would give ${two(w)} × ${two(h)} mm`;
+  return `${fix.text} about 0,0, widths too. One undo step. Would give ${two(w)} × ${two(h)} mm`;
 }

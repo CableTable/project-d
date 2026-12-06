@@ -176,9 +176,9 @@ const arcOf = (c, r, s, e) => ({ c, r, a0: norm360(angleOf(c, s)), a1: norm360(a
 export function arcSCE(s, c, e) {
   const r = dist(c, s);
   if (r < 1e-9) return { why: ARC_ONE };
-  if (dist(c, e) < 1e-9) return { why: 'The end point is on the centre: pick it away from there' };
+  if (dist(c, e) < 1e-9) return { why: 'The end point is on the centre. Click a point away from the centre' };
   const a = arcOf(c, r, s, e);
-  return sweepOf(a.a0, a.a1) > 359.999999 ? { why: 'The end point is in line with the start: pick another' } : a;
+  return sweepOf(a.a0, a.a1) > 359.999999 ? { why: 'The end point is in line with the start. Click another point' } : a;
 }
 /** Start, Centre, Angle (included angle in degrees; negative = clockwise from the start). */
 export function arcSCA(s, c, ang) {
@@ -214,7 +214,7 @@ export function arcSEA(s, e, ang) {
 export function arcSED(s, e, dir) {
   if (dist(s, e) < 1e-9) return { why: 'The start and the end are the same point' };
   const n = [-Math.sin(dir / DEG), Math.cos(dir / DEG)], side = n[0] * (e[0] - s[0]) + n[1] * (e[1] - s[1]);
-  if (Math.abs(side) < 1e-9 * dist(s, e)) return { why: 'The direction points at the end point: that is a straight line' };
+  if (Math.abs(side) < 1e-9 * dist(s, e)) return { why: 'The direction points at the end point. That makes a straight line' };
   const k = dist(s, e) ** 2 / (2 * side), c = [s[0] + n[0] * k, s[1] + n[1] * k];
   return k > 0 ? arcOf(c, k, s, e) : { ...arcOf(c, -k, e, s), cw: true };
 }
@@ -355,7 +355,7 @@ function arcPreset(T) {
 const byPoints = (T) => T.kind === 'circle' && (T.mode === '2p' || T.mode === '3p');
 /** Tan, Tan, Radius and Tan, Tan, Tan: the picks are objects (the app finds the object under each click and gives it to toolClick), not points. */
 export const tangentMode = (T) => T.kind === 'circle' && (T.mode === 'ttr' || T.mode === 'ttt');
-const TAN = 'Requires a TAN object-snap and selection of Circle, Arc, or Line.';
+const TAN = 'Needs the TAN object snap and a selected circle, arc or line.';
 const radiusStage = (T) => T.mode === 'ttr' && T.pts.length === 2;        // Tan, Tan, Radius: both objects are picked, the radius is next
 
 /** A new tool. cfg: { radius } is the rounded rectangle's corner radius (kept between uses by the app); { mode } the Circle's or Arc's mode (CIRCLE_MODES, default Centre, Radius; ARC_MODES, default 3-Point). T.cont (set by the app): the last shape drawn, for the Arc's Continue. */
@@ -394,7 +394,7 @@ const ARC_ASK_WHY = { a: 'Requires valid numeric angle or second point.', d: 'Re
 const OPT_REFUSED = '2D point or option keyword required.';
 const ASK_NAME = { a: 'Angle', l: 'chord Length', d: 'Direction', r: 'Radius' };
 const ASK_PROMPT = { a: 'Specify included angle', l: 'Specify length of chord', d: 'Specify tangent direction for the start point of arc', r: 'Specify radius of arc' };
-const SE_CENTRE ='Type A, D or R: the arc is set by an angle, a direction or a radius here';
+const SE_CENTRE ='Type A, D or R. Here an angle, a direction or a radius sets the arc';
 const arcMade = (T, a) => {
   if (a.why) return say(a.why);                                       // stays at the prompt with the points kept
   reset(T);
@@ -492,15 +492,15 @@ function placePoint(T, p, obj) {
   if (tangentMode(T)) return tangentClick(T, p, obj);
   const k = T.kind, n = T.pts.length;
   if (k === 'line' || k === 'polyline' || k === 'pen') {
-    if (n && dist(T.pts[n - 1], p) < 1e-9) return say('That is the last point again: pick another');
-    if (k === 'pen' && n && dist(T.pts[0], p) < 1e-9) return n > 2 ? finishChain(T, true) : say('Close needs three points; there are ' + n);       // a click on node 1 (the snap lands on it) closes
+    if (n && dist(T.pts[n - 1], p) < 1e-9) return say('That is the last point again. Click another point');
+    if (k === 'pen' && n && dist(T.pts[0], p) < 1e-9) return n > 2 ? finishChain(T, true) : say('Close needs three points. There are ' + n);       // a click on node 1 (the snap lands on it) closes
     if (k === 'line' && n) { const seg = { t: 'line', a: T.pts[0], b: p }; T.trail.push(T.pts[0]); T.pts = [p]; return done([seg]); }     // each click after the first is a segment at once
     T.pts.push(p); T.hs.length = T.pts.length - 1; T.hs.push(null);
     return say(null);
   }
   if (k === 'rect' || k === 'rrect') {
     if (!n) { T.pts = [p]; return say(null); }
-    if (Math.abs(p[0] - T.pts[0][0]) < 1e-9 || Math.abs(p[1] - T.pts[0][1]) < 1e-9) return say('The corners are in a line: pick the opposite corner');
+    if (Math.abs(p[0] - T.pts[0][0]) < 1e-9 || Math.abs(p[1] - T.pts[0][1]) < 1e-9) return say('The corners are in a line. Click the opposite corner');
     const made = [{ t: 'poly', pts: rectPts(T.pts[0], p, k === 'rrect' ? T.radius : 0), closed: true }];
     reset(T);
     return done(made);
@@ -517,13 +517,13 @@ function placePoint(T, p, obj) {
   if (k === 'circle') {
     if (!n) { T.pts = [p]; return say(null); }
     const d = dist(T.pts[0], p);
-    if (d < 1e-9) return say('The radius is zero: pick a point away from the centre');
+    if (d < 1e-9) return say('The radius is zero. Click a point away from the centre');
     return circleOf(T, T.dia ? d / 2 : d);
   }
   if (k === 'ellipse') {
     if (!n) { T.pts = [p]; return say(null); }
     if (n === 1) {
-      if (dist(T.pts[0], p) < 1e-9) return say('Axis 1 has no length: pick a point away from the centre');
+      if (dist(T.pts[0], p) < 1e-9) return say('Axis 1 has no length. Click a point away from the centre');
       T.pts.push(p);
       return say(null);
     }
@@ -533,7 +533,7 @@ function placePoint(T, p, obj) {
     if (T.ask) return arcMade(T, arcAsked(T, arcValueAt(T, p)));        // a click at the A / L prompt: the pointer gives the value
     if (T.am === 'ct') return arcMade(T, arcSED(T.pts[0], p, T.dir));    // Continue: the start and the tangent are known, the end point is all it asks
     if (n < 2) {
-      if (n && dist(T.pts[n - 1], p) < 1e-9) return say('That is the same point: pick another');
+      if (n && dist(T.pts[n - 1], p) < 1e-9) return say('That is the same point. Click another point');
       T.pts.push(p);
       arcPreset(T);
       return say(null);
@@ -541,7 +541,7 @@ function placePoint(T, p, obj) {
     if (T.am === 'se') return say(SE_CENTRE);                           // the points are kept, the prompt stays
     if (T.am) return arcMade(T, arcEnd(T, p));
     const a = arcThrough3(T.pts[0], T.pts[1], p);
-    if (!a) return say('The three points lie in a line: pick the end point off it');
+    if (!a) return say('The three points lie in a line. Click an end point off it');
     const made = [{ t: 'arc', c: a.c, r: a.r, a0: a.a0, a1: a.a1 }];
     reset(T);
     return done(made);
@@ -642,8 +642,8 @@ export function toolType(T, text, unit = 'mm') {
     if (k === 'circle' && !T.pts.length && (w === '2p' || w === '3p')) { T.mode = w; return say(null); }        // CIRCLE's centre prompt: AutoCAD's 2P / 3P options
     if (k === 'circle' && !T.pts.length && (w === 'c' || w === 'circle')) { T.mode = 'cr'; T.dia = false; return say(null); }      // typed C is always Centre, Radius
     if (k === 'circle' && !T.pts.length && (w === 't' || w === 'ttr')) { T.mode = 'ttr'; T.dia = false; return say(null); }       // T / TTR: Tan, Tan, Radius (AutoCAD: T alone is enough)
-    if (tangentMode(T)) return say(radiusStage(T) ? 'Specify the radius as a number, or pick two points' : TAN);
-    if (byPoints(T) || k === 'circle' && !T.pts.length && !['d', 'diameter', 'r', 'radius'].includes(w)) return say('Point or option keyword required.');
+    if (tangentMode(T)) return say(radiusStage(T) ? 'Specify the radius as a number, or click two points' : TAN);
+    if (byPoints(T) || k === 'circle' && !T.pts.length && !['d', 'diameter', 'r', 'radius'].includes(w)) return say('Enter a point or an option keyword.');
     if (k === 'circle' && (w === 'd' || w === 'diameter')) { T.dia = true; if (arg != null && +arg > 0 && T.pts.length) return circleOf(T, +arg / 2); return say(null); }
     if (k === 'circle' && (w === 'r' || w === 'radius')) { T.dia = false; if (arg != null && +arg > 0 && T.pts.length) return circleOf(T, +arg); return say(null); }
     if (k === 'rrect' && (w === 'r' || w === 'radius')) {
@@ -656,7 +656,7 @@ export function toolType(T, text, unit = 'mm') {
   // a point or a length
   if (!T.pts.length) {
     const p = typedPoint(inp, T.last);
-    if (!p) return say(tangentMode(T) ? TAN : k === 'circle' && !byPoints(T) || k === 'ellipse' ? 'Type the centre as x,y' : 'Type the first point as x,y (or click it)');
+    if (!p) return say(tangentMode(T) ? TAN : k === 'circle' && !byPoints(T) || k === 'ellipse' ? 'Type the centre as x,y' : 'Type the first point as x,y, or click it');
     return addPoint(T, p);
   }
   if (tangentMode(T)) {                                               // objects are picked, not typed; Tan, Tan, Radius takes the radius as a length
@@ -668,7 +668,7 @@ export function toolType(T, text, unit = 'mm') {
   if (k === 'rect' || k === 'rrect') {                                // the second corner: W,H (also @W,H), or #x,y for an absolute corner
     const p = typedPoint(inp.kind === 'xy' ? { ...inp, rel: inp.rel || !inp.abs } : inp, T.pts[0]);
     if (p) return addPoint(T, p);
-    return say('Type the size as W,H (or @W,H)');
+    return say('Type the size as W,H or @W,H');
   }
   if (k === 'circle' && !byPoints(T)) {
     if (inp.kind === 'len') return inp.v > 0 ? circleOf(T, T.dia ? inp.v / 2 : inp.v) : say('The radius must be above 0');
@@ -683,7 +683,7 @@ export function toolType(T, text, unit = 'mm') {
     return addPoint(T, p);
   }
   const p = typedPoint(inp, ref);
-  return p ? addPoint(T, p) : say('Not understood');
+  return p ? addPoint(T, p) : say('Unknown input');
 }
 
 // ---------------------------------------------------------------- preview and prompt

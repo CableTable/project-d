@@ -97,7 +97,7 @@ async function model3d(root, blob, name, undo, opts = {}) {
   const put = (fn) => local.push(fn);
   undo(() => tidy(local));
   const unitName = CAD.has(ext) ? 'mm' : '';
-  const body = h('div', { class: 'pv-body' }, note(CAD.has(ext) ? 'Reading the model… a big one takes a while.' : 'Loading…'));
+  const body = h('div', { class: 'pv-body' }, note(CAD.has(ext) ? 'Reading the model… A big one takes a while.' : 'Loading…'));
   root.append(body);
   const [T, G] = await Promise.all([import('./vendor/three/three-view.js'), import('./geom.js')]);
 
@@ -322,7 +322,7 @@ async function model3d(root, blob, name, undo, opts = {}) {
     readout.replaceChildren(...[h('strong', null, text), hint ? h('span', null, hint) : null].filter(Boolean),
       btn('Clear', () => { picks = []; clearMarks(); say(START); draw(); }));
   }
-  const START = CAD.has(ext) ? 'Pick a face, a hole or a point.' : 'Pick a point.';
+  const START = CAD.has(ext) ? 'Select a face, a hole or a point.' : 'Select a point.';
   function measurePick(hit) {
     const n = hit.object, f = faceAt(n, hit.faceIndex);
     const pick = { point: hit.point.toArray(), face: f ? f.face : null };
@@ -336,14 +336,14 @@ async function model3d(root, blob, name, undo, opts = {}) {
       g.setIndex(new T.BufferAttribute(n.geometry.index.array.slice(f.first * 3, (f.last + 1) * 3), 1));
       const m = new T.Mesh(g, faceMat); m.matrixAutoUpdate = false; m.matrix.copy(n.matrixWorld); m.renderOrder = 3; marks.add(m);
     }
-    if (picks.length === 1) say(G.label(G.describe(pick), unitName), CAD.has(ext) ? 'Pick another face or point to measure between.' : 'Pick another point.');
+    if (picks.length === 1) say(G.label(G.describe(pick), unitName), CAD.has(ext) ? 'Select another face or point to measure between.' : 'Select another point.');
     else {
       const m = G.measure(picks[0], picks[1]);
       if (m.kind === 'points') {
         const g = new T.BufferGeometry().setFromPoints([new T.Vector3(...picks[0].point), new T.Vector3(...picks[1].point)]);
         const l = new T.LineSegments(g, lineMat); l.renderOrder = 9; marks.add(l);
       }
-      say(G.label(m, unitName), 'Pick again to start over.');
+      say(G.label(m, unitName), 'Select again to start over.');
     }
     draw();
   }

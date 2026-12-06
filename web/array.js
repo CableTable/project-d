@@ -43,7 +43,7 @@ export function polarPlacements(center, base, cfg) {
 /** "y" / "yes" → true, "n" / "no" → false, anything else null. */
 export const yesNo = (text) => { const w = String(text).trim().toLowerCase(); return w === 'y' || w === 'yes' ? true : w === 'n' || w === 'no' ? false : null; };
 
-const capError = (items, n) => `That is ${items} items x ${n} selected objects = ${items * n} objects (including originals): the most is ${MAX_ITEMS}`;
+const capError = (items, n) => `That is ${items} items x ${n} selected objects = ${items * n} objects, including the originals. The most is ${MAX_ITEMS}`;
 
 /** One field set, checked: counts are whole numbers from 1, spacings any number. → { cfg } or { error } */
 export function withField(cfg, key, v, selectionSize = 1) {
@@ -55,7 +55,7 @@ export function withField(cfg, key, v, selectionSize = 1) {
     return { cfg: { ...cfg, items: v } };
   }
   if (key === 'fill') {
-    if (!v || Math.abs(v) > 360) return { error: 'The angle to fill is from -360 to 360, not 0 (negative = clockwise)' };
+    if (!v || Math.abs(v) > 360) return { error: 'The angle to fill is from -360 to 360, not 0. A negative angle goes clockwise' };
     return { cfg: { ...cfg, fill: v } };
   }
   if (key === 'cols' || key === 'rows') {
@@ -110,7 +110,7 @@ export function applyLine(cfg, steps, selectionSize = 1) {
 /** The selection arrayed: One batch of copies, so the copies keep layer, colour and line type and dimension blocks are isolated. Spacings are mm; `factor` turns them into drawing units. */
 export function arrayRect(raw, selection, cfg, factor = 1) {
   if (!(factor > 0)) throw new Error('Array needs the drawing scale');
-  if (!Number.isInteger(cfg.cols) || !Number.isInteger(cfg.rows) || cfg.cols < 1 || cfg.rows < 1) throw new Error('Array needs whole numbers of columns and rows (most ' + MAX_ITEMS + ' objects)');
+  if (!Number.isInteger(cfg.cols) || !Number.isInteger(cfg.rows) || cfg.cols < 1 || cfg.rows < 1) throw new Error('Array needs whole numbers of columns and rows. The most is ' + MAX_ITEMS + ' objects');
   if (cfg.cols * cfg.rows * selection.size > MAX_ITEMS) throw new Error(capError(cfg.cols * cfg.rows, selection.size));
   return copyMany(raw, selection, rectOffsets(cfg).map(([x, y]) => ({ dx: x / factor, dy: y / factor })));
 }
@@ -118,7 +118,7 @@ export function arrayRect(raw, selection, cfg, factor = 1) {
 /** The selection arrayed round `center`: One batch of rotated copies (Rotate items on) or the `base` point carried round (off), so layer, colour and line type are kept. Centre and base are drawing units. */
 export function arrayPolar(raw, selection, center, base, cfg) {
   if (![...center, ...base].every(Number.isFinite)) throw new Error('Array needs a centre point');
-  if (!Number.isInteger(cfg.items) || cfg.items < 1) throw new Error('Array needs a whole number of items (most ' + MAX_ITEMS + ')');
+  if (!Number.isInteger(cfg.items) || cfg.items < 1) throw new Error('Array needs a whole number of items. The most is ' + MAX_ITEMS + '');
   if (!cfg.fill || Math.abs(cfg.fill) > 360) throw new Error('Array needs an angle to fill from -360 to 360');
   if (cfg.items * selection.size > MAX_ITEMS) throw new Error(capError(cfg.items, selection.size));
   return copyMany(raw, selection, polarPlacements(center, base, cfg), center);

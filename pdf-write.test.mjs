@@ -441,7 +441,7 @@ test('TODO 215a: custom scale too big for the paper tiles it at that scale; ever
 test('TODO 215a (F7): custom scale never plans more than 60 pages, or an invalid scale', () => {
   const src = srcOf('sample.dxf');
   const big = () => X.planPdf(src, { page: 'custom', customPaper: 'A4', scale: 5, separate: false });
-  assert.throws(big, (e) => e instanceof X.PageCapError && e instanceof RangeError && e.pages > 60 && e.message === `Too many pages (${e.pages}): pick a bigger paper or a smaller scale`);
+  assert.throws(big, (e) => e instanceof X.PageCapError && e instanceof RangeError && e.pages > 60 && e.message === `Too many pages (${e.pages}): select a bigger paper or a smaller scale`);
   assert.throws(() => X.planPdf(src, { page: 'custom', customPaper: 'A4', scale: 1000, separate: false }), X.PageCapError);   // millions of tiles: counted, not generated
   for (const scale of [0, -1, NaN, Infinity, 2000, 0.0005, undefined, '1:50']) assert.throws(() => X.planPdf(src, { page: 'custom', scale }), /Scale must be/);
   // the invariant over a sweep: a plan is either refused with the cap error or has at most 60 pages (separations included)

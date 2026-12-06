@@ -555,8 +555,8 @@ test('163b optionsOf for polylines: the lists as tested, Remove vertex only abov
   assert.ok(GR.IMMEDIATE.has('Remove vertex') && GR.IMMEDIATE.has('Convert to Line') && !GR.IMMEDIATE.has('Insert vertex'));
   assert.equal(GR.optionPrompt(p, 'Insert vertex'), 'Specify new vertex point:');
   assert.equal(GR.optionPrompt(p, 'Convert to Arc'), 'Specify midpoint of arc segment:');
-  assert.equal(GR.optionPrompt(p, 'Remove vertex'), 'Pick to remove vertex:');
-  assert.equal(GR.optionPrompt(p, 'Convert to Line'), 'Pick to convert to line segment:');
+  assert.equal(GR.optionPrompt(p, 'Remove vertex'), 'Select the vertex to remove:');
+  assert.equal(GR.optionPrompt(p, 'Convert to Line'), 'Select the segment to convert to a line:');
   assert.equal(GR.dragOption(p, 'e0', 'Convert to Arc', [25, 75]).label, 'Convert to Arc');
   assert.equal(GR.dragOption(p, 'v1', 'Insert vertex', [32, 82]).label, 'Insert vertex');
   assert.equal(GR.applyOption(p, 'v1', 'Remove vertex').label, 'Remove vertex');

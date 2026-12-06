@@ -13,7 +13,7 @@ export function breakApart(raw, selection, locked = new Set()) {
   if (!block || block.xref) return { error: 'missing block or external reference' };
   const combined = isCombined(name, block), { hatch, outlines } = combined ? partsOf(block) : { hatch: null, outlines: block.entities };
   if (e.kids?.length || !block.entities.length || outlines.some((x) => !OUTLINES.has(x.type))) {
-    return { error: 'the block must contain only outlines (no text, fills or nested blocks)' };
+    return { error: 'the block must contain only outlines. It cannot hold text, fills or nested blocks' };
   }
   try {
     const r = explodeInsert(e, hatch ? { ...raw, blocks: { ...raw.blocks, [name]: { ...block, entities: outlines } } } : raw);

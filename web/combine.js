@@ -55,7 +55,7 @@ export function combine(raw, selection, locked = new Set(), reserved = new Set()
   const ents = picked.map((i) => raw.entities[i]), last = ents.at(-1), flattened = new Set(), members = [];
   for (const e of ents) {
     const name = e.type === 'INSERT' ? blockNameOf(e) : null;
-    if (!OUTLINES.has(e.type) && !(name && isCombined(name, ownBlock(raw.blocks, name)) && !e.kids?.length)) return { error: `a ${typeName(e).toLowerCase()} cannot be combined (outlines only)` };
+    if (!OUTLINES.has(e.type) && !(name && isCombined(name, ownBlock(raw.blocks, name)) && !e.kids?.length)) return { error: `a ${typeName(e).toLowerCase()} cannot be combined. Only outlines can be combined` };
     if (locked.has(e.layer)) return { error: `layer ${e.layer} is locked` };
     if (!!e.ps !== !!last.ps) return { error: 'the objects are in different spaces' };
   }

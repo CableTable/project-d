@@ -50,7 +50,7 @@ export function openShortcuts(current, save) {
     lastEdited.alias = lastEdited.key = '';
     const parsed = SC.parsePgp(text, draft);
     draft = parsed.draft; listening = '';
-    status.textContent = `Imported draft · ${parsed.skipped} lines skipped (unknown commands or invalid lines). Save to apply.`;
+    status.textContent = `Imported draft · ${parsed.skipped} lines skipped. They are unknown commands or invalid lines. Save to apply.`;
     update();
   }
   const picker = h('input', { type: 'file', accept: '.pgp', hidden: true, 'data-testid': 'shortcuts-picker', onchange: async () => {
@@ -162,7 +162,7 @@ export function openShortcuts(current, save) {
   function onKey(e) {
     if (listening) {
       e.preventDefault(); e.stopPropagation();
-      if (e.key === 'Escape') { listening = ''; status.textContent = 'Capture cancelled; previous key kept.'; update(); return; }
+      if (e.key === 'Escape') { listening = ''; status.textContent = 'Capture cancelled. The previous key stays.'; update(); return; }
       const key = SC.eventKey(e);
       if (key == null) return;
       const name = listening, reason = SC.keyReason(key); listening = '';

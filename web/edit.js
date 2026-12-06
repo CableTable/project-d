@@ -321,15 +321,16 @@ function entityBoxGrid({ ix, shown, box }) {
 }
 
 /** The entity under (x, y) within tol: the nearest line or arc, else a filled or text item whose box holds the point. -1 if none. */
-export function hitEntity(ed, x, y, tol) {
-  const i = hitItem(ed, x, y, tol);
+export function hitEntity(ed, x, y, tol, outlineOnly = false) {
+  const i = hitItem(ed, x, y, tol, outlineOnly);
   return i < 0 ? -1 : ed.items[i].e;
 }
 
 /** hitEntity's pick, as the item index (its own colour, inside a block too). -1 if none. */
-export function hitItem(ed, x, y, tol) {
+export function hitItem(ed, x, y, tol, outlineOnly = false) {
   const p = pickAt(ed.ix, x, y, tol, (i) => ed.vis[i] === 1);
   if (p.ent) return p.ent.it;
+  if (outlineOnly) return -1;
   let best = -1, bestA = Infinity;
   for (const i of ed.areas) {
     const b = ed.items[i].b;

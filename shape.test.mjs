@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as SH from './web/shape.js';
+import { reduceNodes } from './web/shape.js';
 import * as GR from './web/grips.js';
 import * as MO from './web/modify.js';
 import { line, circle, arc, lwpoly, ellipse, entity } from './web/dxf-write.js';
@@ -9,6 +10,36 @@ import { line, circle, arc, lwpoly, ellipse, entity } from './web/dxf-write.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 const nodes = (ent, ...ids) => SH.nodesOf(ent).filter((n) => ids.includes(n.id));
 const pts = (ent) => SH.nodesOf(ent).map((n) => [+n.x.toFixed(6) + 0, +n.y.toFixed(6) + 0]);       // + 0: -0 becomes 0
+
+test('TODO 416b: Reduce nodes keeps the corners of a noisy closed square', () => {
+  const square = lwpoly([[5, 0.03], [10, 0], [9.97, 5], [10, 10], [5, 9.98], [0, 10], [0.02, 5], [0, 0]], { closed: true, layer: 'Outline' });
+  const { ent } = reduceNodes(square, [], 0.1);
+  assert.deepEqual(pts(ent), [[10, 0], [10, 10], [0, 10], [0, 0]]);
+  assert.equal(GR.shapeOf(ent).closed, true);
+  assert.equal(ent.layer, square.layer);
+  assert.equal(pts(square).length, 8);
+});
+
+test('TODO 416b: zero tolerance drops only collinear nodes and keeps ends, unselected nodes and arcs', () => {
+  const poly = lwpoly([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0.001], [5, 0, 0.5], [6, 0], [7, 0], [8, 0]]);
+  assert.deepEqual(pts(reduceNodes(poly, [], 0).ent), [[0, 0], [3, 0], [4, 0.001], [5, 0], [6, 0], [8, 0]]);
+  const { ent } = reduceNodes(poly, ['v0', 'v1', 'v5', 'v6', 'v8'], 10);
+  assert.deepEqual(pts(ent), [[0, 0], [2, 0], [3, 0], [4, 0.001], [5, 0], [6, 0], [7, 0], [8, 0]]);
+  assert.equal(GR.shapeOf(ent).pts[4][2], 0.5);
+});
+
+test('TODO 416b: Reduce nodes refits a split Bezier, keeps cusps and respects tolerance', () => {
+  const original = SH.bezierEnt([[0, 0], [1, 2], [3, 2], [4, 0], [5, -2], [7, -2], [8, 0], [9, 2], [10, 2], [11, 2]], false, {});
+  const marked = { ...original, cusps: ['n1'] };
+  const split = SH.addNode(marked, [2, 1.5], 0.01).ent;
+  const auto = { ...split, cusps: ['n2'] };
+  const { ent } = reduceNodes(auto, [], 1e-5);
+  assert.deepEqual(pts(ent), pts(marked));
+  assert.deepEqual(ent.cusps, ['n1']);
+  assert.equal(reduceNodes(original, ['n1'], 1e-5), null, 'a smooth join stays when the refit exceeds tolerance');
+  const corner = SH.bezierEnt([[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3]], false, {});
+  assert.equal(reduceNodes(corner, [], 10), null, 'a turn over 30 degrees keeps its node');
+});
 
 test('TODO 140a: bezierEnt (the Pen) makes a Bezier SPLINE from its control points, open or closed, with the given layer', () => {
   const P = [[0, 0], [10, 0], [20, 0], [30, 0], [30, 10], [30, 20], [30, 30]];
@@ -202,6 +233,19 @@ test('joinNodes: the two end nodes of one open object close it (the Close tool: 
   assert.ok(SH.joinNodes(ends(l, 'a'), ends(l, 'b')).why, 'a single line cannot be closed');
 });
 
+test('closeOutline connects the original ends of an open polyline or Bezier spline', () => {
+  const points = [[0, 0], [10, 0], [10, 10], [2, 10]], poly = lwpoly(points, props);
+  const spline = SH.toCurve(poly, ['v0']).ent;
+  const closedPoly = SH.closeOutline(poly).result, closedSpline = SH.closeOutline(spline).result;
+  assert.equal(GR.shapeOf(closedPoly).closed, true);
+  assert.deepEqual(pts(closedPoly), points);
+  const b = SH.bezierOf(closedSpline), open = SH.bezierOf(spline);
+  assert.equal(b.closed, true);
+  assert.deepEqual(b.P.slice(0, open.P.length), open.P);
+  assert.deepEqual(b.P.at(-1), open.P[0]);
+  for (const ent of [closedPoly, closedSpline, line(0, 0, 10, 0), arc(0, 0, 10, 0, 90), null]) assert.ok(SH.closeOutline(ent).why);
+});
+
 test('joinNodes: two objects — both ends move to their midpoint, then the joined result as it comes', () => {
   const a = lwpoly([[0, 0], [10, 0]], props), b = lwpoly([[10.4, 0.2], [20, 5]], { layer: 'OTHER' }), r = SH.joinNodes(ends(a, 'v1'), ends(b, 'v0'));
   assert.equal(r.label, 'Join nodes'); assert.equal(r.result.type, 'LWPOLYLINE'); assert.equal(r.result.layer, 'CUT', 'the first object is the source');
@@ -223,6 +267,32 @@ test('joinNodes: refused with its why — an inner node, a closed object, a circ
 // ---- TODO 139e1: Bezier splines
 const cubicAt = (b, k, t) => [0, 1].map((i) => { const [p0, p1, p2, p3] = b.P.slice(3 * k, 3 * k + 4).map((p) => p[i]), u = 1 - t; return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3; });
 const spl = (c, v) => entity('SPLINE', [[70, 8], ...c.map((k, i) => [k, v[i]])]);
+
+test('TODO 416c: To curve keeps a square and puts straight handles at the thirds', () => {
+  const corners = [[0, 0], [30, 0], [30, 30], [0, 30]], poly = lwpoly(corners, { closed: true });
+  for (const [ids, selected] of [[[], ['n0', 'n1', 'n2', 'n3']], [['v0', 'v2'], ['n0', 'n2']]]) {
+    const result = SH.toCurve(poly, ids);
+    assert.equal(result.ent?.type, 'SPLINE', result.why);
+    assert.deepEqual(result.ids, selected);
+    const b = SH.bezierOf(result.ent);
+    assert.equal(b.closed, true);
+    assert.deepEqual(b.P.filter((_, i) => i % 3 === 0).map((p) => p.slice(0, 2)), [...corners, corners[0]]);
+    assert.deepEqual(b.P.filter((_, i) => i % 3 !== 0).map((p) => p.slice(0, 2)),
+      [[10, 0], [20, 0], [30, 10], [30, 20], [20, 30], [10, 30], [0, 20], [0, 10]]);
+  }
+});
+
+test('TODO 416c: To curve keeps large bulged segments within 0.01 drawing units', () => {
+  const poly = lwpoly([[1000, 0, 1], [-1000, 0, 1]], { closed: true });
+  const result = SH.toCurve(poly, ['v0', 'v1']), b = SH.bezierOf(result.ent);
+  for (let k = 0; k < b.n; k++) for (let i = 0; i <= 40; i++) {
+    const p = cubicAt(b, k, i / 40);
+    assert.ok(Math.abs(Math.hypot(...p) - 1000) <= 0.01, `arc error at ${p}`);
+  }
+  assert.equal(b.closed, true, 'a closed polyline with two bulges keeps both arcs');
+  assert.deepEqual(result.ids.map((id) => b.P[3 * +id.slice(1)].slice(0, 2)), [[1000, 0], [-1000, 0]]);
+  assert.ok(b.P.some((p) => p[1] < 0) && b.P.some((p) => p[1] > 0));
+});
 
 test('toCurve: a circle becomes a closed Bezier spline of 4 cubics on the same circle, layer kept', () => {
   const r = SH.toCurve(circle(5, 7, 10, { layer: 'CUT', aci: 3 }), ['q1']);

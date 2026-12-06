@@ -14,7 +14,7 @@
 //   addNode / deleteNodes / breakNodes / joinNodes also take Bezier SPLINEs: split the cubic, merge the two segments (ent null: the object goes), open pieces, one spline from two ends or a Close (TODO 139e2b, R6)
 // Where the app drives it (app.js; grep the name): gripList (the Shape tool lists nodes, not grips: gripAt hit-tests them), shapeKeys / shapeSet (the selected nodes),
 // hotsOf (they stand in for hot grips), gripUp (a click selects, Shift+click toggles), shapeBox (a box selects), gripStretchHots (dragNodes).
-import { gripsOf, shapeOf, insertVertex, removeVertex, convertToArc, get, translate } from './grips.js';
+import { gripsOf, shapeOf, insertVertex, removeVertex, retainVertices, convertToArc, get, translate } from './grips.js';
 import { stretchGrips } from './stretch.js';
 import { pathOf, closest, geo, pointAt, subSeg, polyOf, rebuilt } from './modify.js';
 import { lwpoly, entity } from './dxf-write.js';
@@ -103,6 +103,62 @@ const endIds = (ent) => {
   return classify(ent).reason ? [] : ent.type === 'LWPOLYLINE' ? ['v0', 'v' + (nodesOf(ent).length - 1)] : ['a', 'b'];
 };
 
+function chordDistance(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], x = p[0] - a[0], y = p[1] - a[1];
+  const dot = x * dx + y * dy;
+  if (dot <= 0) return Math.hypot(x, y);
+  if (dot >= dx * dx + dy * dy) return Math.hypot(p[0] - b[0], p[1] - b[1]);
+  return Math.abs(x * dy - y * dx) / Math.hypot(dx, dy);
+}
+
+/** Reduce eligible nodes in drawing coordinates. An empty id list allows all nodes. */
+export function reduceNodes(ent, ids, tol) {
+  if (!Number.isFinite(tol) || tol < 0) return null;
+  const picked = new Set(ids), ends = new Set(endIds(ent));
+  const eligible = (id) => !ends.has(id) && (!picked.size || picked.has(id));
+  if (ent?.type === 'SPLINE') return reduceBezier(ent, eligible, tol);
+  if (ent?.type !== 'LWPOLYLINE' || !flat(ent)) return null;
+  const { pts, closed } = shapeOf(ent), n = pts.length;
+  if (n <= (closed ? 3 : 2)) return null;
+  const keep = new Set();
+  pts.forEach((p, i) => {
+    if (!eligible('v' + i) || (!closed && (i === 0 || i === n - 1))) keep.add(i);
+    if (p[2] && (closed || i < n - 1)) { keep.add(i); keep.add((i + 1) % n); }
+  });
+  const farthest = (a, b, min) => {
+    let index = -1, best = min;
+    for (let i = a + 1; i < b; i++) {
+      const distance = chordDistance(pts[i % n], pts[a % n], pts[b % n]);
+      if (distance > best) { index = i; best = distance; }
+    }
+    return { index, best };
+  };
+  if (closed && !keep.size) keep.add(farthest(0, n, -1).index);
+  if (closed && keep.size === 1) {
+    const [a] = keep;
+    keep.add(farthest(a, a + n, -1).index % n);
+  }
+  const rdp = () => {
+    const anchors = [...keep].sort((a, b) => a - b);
+    if (closed) anchors.push(anchors[0] + n);
+    const runs = anchors.slice(1).map((b, i) => [anchors[i], b]);
+    while (runs.length) {
+      const [a, b] = runs.pop(), { index } = farthest(a, b, tol);
+      if (index < 0) continue;
+      keep.add(index % n);
+      runs.push([a, index], [index, b]);
+    }
+  };
+  rdp();
+  if (closed && keep.size === 2) {
+    const [a, b] = [...keep].sort((a, b) => a - b);
+    const left = farthest(a, b, -1), right = farthest(b, a + n, -1);
+    keep.add((left.best > right.best ? left.index : right.index) % n);
+    rdp();
+  }
+  return keep.size < n ? { ent: retainVertices(ent, keep), label: 'Reduce nodes' } : null;
+}
+
 /**
  * TODO 139c Join nodes (grill Q6, R2): a and b are { ent, id }, two end nodes. Of one open object: the Close tool's result (closeline.js closeEntities, opts.ends 'extend' | 'straight').
  * Of two objects: both ends move to their midpoint (dragNodes), then joinEntities, whose result stays as it comes (a LINE or ARC when the pieces merge); a's object is the source of its properties.
@@ -117,6 +173,13 @@ export function joinNodes(a, b, opts = {}) {
   const moved = [[a, p], [b, q]].map(([x, k]) => (Math.hypot(m[0] - k.x, m[1] - k.y) < 1e-12 ? x.ent : dragNodes(x.ent, [k], m[0] - k.x, m[1] - k.y).ent));
   const r = joinEntities(moved);
   return r.result ? { result: r.result, label: 'Join nodes' } : { why: r.skipped[0]?.reason ?? 'nothing joined' };
+}
+
+/** Close one open polyline or Bezier spline by joining its end nodes directly. */
+export function closeOutline(ent) {
+  const [a, b] = ['LWPOLYLINE', 'SPLINE'].includes(ent?.type) ? endIds(ent) : [];
+  if (!b) return { why: 'Select one open polyline or Bezier spline' };
+  return joinNodes({ ent, id: a }, { ent, id: b }, { ends: 'straight' });
 }
 
 // ---- TODO 139e1: Bezier SPLINEs (grill-139e R1 / R3 / R4): a degree-3 SPLINE in piecewise-Bezier form, control points P = node, handle, handle, node, handle, handle, node, ... ----
@@ -172,10 +235,14 @@ function dragBezier(ent, nodes, dx, dy) {
 }
 
 /** A segment as cubic Beziers [[p0, h1, h2, p1], …]: a line one with its handles at 1/3 and 2/3; an arc one per quarter turn or less, handles 4/3 tan(θ/4) r along the tangents. */
-function cubics(s) {
+function cubics(s, tol) {
   const g = geo(s), a = [s.a[0], s.a[1]], b = [s.b[0], s.b[1]];
-  if (g.line) return [[a, [a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3], [a[0] + (b[0] - a[0]) * 2 / 3, a[1] + (b[1] - a[1]) * 2 / 3], b]];
-  const k = Math.max(1, Math.ceil(Math.abs(g.sw) / (Math.PI / 2) - 1e-9)), th = g.sw / k, h = 4 / 3 * Math.tan(th / 4) * g.r;
+  if (g.line || (a[0] === b[0] && a[1] === b[1])) return [[a, lerp(a, b, 1 / 3), lerp(a, b, 2 / 3), b]];
+  let k = Math.max(1, Math.ceil(Math.abs(g.sw) / (Math.PI / 2) - 1e-9));
+  // For half-sweep u, the maximum excess squared radius in units of r² is (2 sin(u) tan²(u/2))² / 108.
+  const error = (u) => g.r * ((2 * Math.sin(u) * Math.tan(u / 2) ** 2) ** 2 / 216);
+  while (error(g.sw / (2 * k)) > tol) k *= 2;
+  const th = g.sw / k, h = 4 / 3 * Math.tan(th / 4) * g.r;
   const P = (t) => [g.c[0] + g.r * Math.cos(t), g.c[1] + g.r * Math.sin(t)];
   return Array.from({ length: k }, (_, j) => {
     const t0 = g.a0 + th * j, t1 = t0 + th, p0 = P(t0), p1 = P(t1);
@@ -185,30 +252,39 @@ function cubics(s) {
 
 /** A Bezier SPLINE through the control points P (3n + 1: node, handle, handle, node, …), closed or open, with like's layer, colour, line type and lineweight. */
 export function bezierEnt(P, closed, like) {
-  const count = (P.length - 1) / 3, U = [0, 0, 0, 0, ...Array.from({ length: count - 1 }, (_, i) => [i + 1, i + 1, i + 1]).flat(), ...Array(4).fill(count)];
+  const U = bezierKnots((P.length - 1) / 3);
   return entity('SPLINE', [[70, closed ? 9 : 8], [71, 3], [72, U.length], [73, P.length], [74, 0], ...U.map((u) => [40, u]), ...P.flatMap((p) => [[10, p[0]], [20, p[1]], [30, p[2] ?? 0]])], like);
 }
+const bezierKnots = (count) => [0, 0, 0, 0, ...Array.from({ length: count - 1 }, (_, i) => [i + 1, i + 1, i + 1]).flat(), ...Array(4).fill(count)];
 
 /**
  * TODO 139e1 To curve (grill R1 / R4): the whole object (a polyline, line, arc or circle) becomes one Bezier SPLINE with its layer, colour, line type and lineweight, closed when it was;
- * every line a straight cubic (handles at 1/3 and 2/3), every arc its closest cubics, so the outline stays. Needs a segment after one of the nodes ids.
+ * every line a straight cubic (handles at 1/3 and 2/3), every arc follows its outline. The segment after each selected node is targeted.
+ * TODO 416c: with no node selected, target the whole polyline. Its bulges stay within 0.01 drawing units.
  * { ent, label, ids: where those nodes are now } or { why }.
  */
 export function toCurve(ent, ids) {
   if (ent?.type === 'SPLINE') return { why: bezierOf(ent) ? 'That segment is a Bezier curve already: drag its handles to bend it' : 'Not a Bezier curve' };
-  if (!nodesOf(ent).length) return { why: 'This object has no nodes' };
+  const nodes = nodesOf(ent), poly = ent?.type === 'LWPOLYLINE';
+  if (!nodes.length) return { why: 'This object has no nodes' };
   if (!flat(ent)) return { why: 'A mirrored or tilted object stays as it is' };
-  if (ent.type === 'LWPOLYLINE' && ent.r.c.some((c, k) => [40, 41, 43].includes(c) && +ent.r.v[k])) return { why: 'A polyline with width stays a polyline' };
-  const sh = shapeOf(ent), { closed, segs } = sh.t === 'circle' ? { closed: true, segs: quarters(sh.c, sh.r) } : pathOf(sh), m = segs.length;
-  const idx = (id) => (ent.type === 'LWPOLYLINE' || ent.type === 'CIRCLE' ? +id.slice(1) : id === 'a' ? 0 : m), want = [...new Set(ids)].map(idx);
+  if (poly && ent.r.c.some((c, k) => [40, 41, 43].includes(c) && +ent.r.v[k])) return { why: 'A polyline with width stays a polyline' };
+  const sh = shapeOf(ent), path = sh.t === 'circle' ? { closed: true, segs: quarters(sh.c, sh.r) } : pathOf(sh);
+  const { segs } = path, closed = path.closed || (poly && sh.closed && sh.pts.length === 2);
+  if (closed && !path.closed) { const [b, a] = sh.pts; segs.push({ a, b, bulge: a[2] }); }
+  const m = segs.length, tol = poly ? 0.01 : Infinity;
+  const idx = (id) => (poly || ent.type === 'CIRCLE' ? +id.slice(1) : id === 'a' ? 0 : m);
+  const want = (poly && !ids.length ? nodes.map((n) => n.id) : [...new Set(ids)]).map(idx);
   if (!want.some((k) => k < m)) return { why: 'To curve needs a segment after the node: this is the last node of an open outline' };
   const P = [], first = [];
-  for (const s of segs) { first.push(P.length ? (P.length - 1) / 3 : 0); for (const c of cubics(s)) P.push(...(P.length ? c.slice(1) : c)); }
+  for (const s of segs) { first.push(P.length ? (P.length - 1) / 3 : 0); for (const c of cubics(s, tol)) P.push(...(P.length ? c.slice(1) : c)); }
   const count = (P.length - 1) / 3;
   if (closed) P[P.length - 1] = P[0];
   first.push(count);
-  const out = bezierEnt(P, closed, ent);
-  return { ent: withCusps(out, nodesOf(out).map((n) => n.id).filter((id) => (nodeType(out, id) ?? 'Cusp') !== 'Cusp')), label: 'To curve', ids: want.filter((k) => k <= m).map((k) => 'n' + first[k]) };       // 139e2a: every new node is a Cusp, even where the handles happen to line up
+  const b = { P, n: count, closed }, cusps = [];
+  // Remember the new cusps whose handles would otherwise read as Smooth or Symmetrical.
+  for (let i = closed ? 0 : 1; i < count; i++) if (curveNodeType(b, i) !== 'Cusp') cusps.push('n' + i);
+  return { ent: withCusps(bezierEnt(P, closed, ent), cusps), label: 'To curve', ids: want.filter((k) => k <= m).map((k) => 'n' + first[k]) };
 }
 
 /** Are the handles of segment s (control points 3s .. 3s+3 of P) on its chord: a straight segment? */
@@ -245,9 +321,13 @@ const hOf = (b, i) => ({ o: i < b.n ? 3 * i + 1 : null, i: i > 0 ? 3 * i - 1 : b
 export function nodeType(ent, id) {
   const b = bezierOf(ent), i = +id.slice(1);
   if (!b || id[0] !== 'n' || !(i >= 0 && i < (b.closed ? b.n : b.n + 1))) return null;
+  return curveNodeType(b, i, ent.cusps?.includes(id));
+}
+
+function curveNodeType(b, i, cusp) {
   const h = hOf(b, i);
   if (h.o == null || h.i == null) return null;
-  if (ent.cusps?.includes(id)) return 'Cusp';
+  if (cusp) return 'Cusp';
   const c = b.P[3 * i], vo = [b.P[h.o][0] - c[0], b.P[h.o][1] - c[1]], vi = [b.P[h.i][0] - c[0], b.P[h.i][1] - c[1]], lo = Math.hypot(...vo), li = Math.hypot(...vi);
   if (lo < 1e-9 || li < 1e-9 || Math.abs(vo[0] * vi[1] - vo[1] * vi[0]) > 1e-6 * lo * li || vo[0] * vi[0] + vo[1] * vi[1] >= 0) return 'Cusp';
   return Math.abs(lo - li) <= 1e-6 * Math.max(lo, li) ? 'Symmetrical' : 'Smooth';
@@ -261,7 +341,7 @@ function aligned(b, i, type) {
   const unit = (v) => { const l = Math.hypot(...v); return l > 1e-9 ? [v[0] / l, v[1] / l] : null; }, p = b.P[3 * (i ? i - 1 : b.n - 1)], q = b.P[3 * i + 3];
   const uo = unit(so ? [q[0] - c[0], q[1] - c[1]] : vo), ui = unit(si ? [c[0] - p[0], c[1] - p[1]] : [-vi[0], -vi[1]]);       // the direction each side leaves the node in, travelling on
   const sum = uo && ui ? unit([uo[0] + ui[0], uo[1] + ui[1]]) : null, u = so ? uo : si ? ui : sum || uo || ui;
-  if (!u) return { why: 'The handles have no direction (zero length): drag one out first' };
+  if (!u) return { why: 'The handles have zero length, so no direction: drag one out first' };
   if (type === 'Smooth' && (lo < 1e-9 || li < 1e-9)) return { why: 'A handle of zero length has no direction: drag it out first' };
   const L = (so ? lo : si ? li : (lo + li) / 2) || Math.max(lo, li), a = type === 'Smooth' ? lo : L, z = type === 'Smooth' ? li : L;
   if (a + z < 1e-9) return { why: 'The handles have no length: drag one out first' };
@@ -292,6 +372,48 @@ export function setNodeType(ent, ids, type) {
 const lerp = (a, b, t) => a.map((x, k) => x + (b[k] - x) * t);
 const bezAt = (q, t) => { const m = lerp(q[1], q[2], t); return lerp(lerp(lerp(q[0], q[1], t), m, t), lerp(m, lerp(q[2], q[3], t), t), t); };
 const cubicAt = (b, s) => b.P.slice(3 * s, 3 * s + 4);
+
+function splitCubic([p0, p1, p2, p3], t) {
+  const a = lerp(p0, p1, t), m = lerp(p1, p2, t), c = lerp(p2, p3, t);
+  const d = lerp(a, m, t), e = lerp(m, c, t), mid = lerp(d, e, t);
+  return [[p0, a, d, mid], [mid, e, c, p3]];
+}
+
+/** The error is itself a cubic. Its control hull bounds the distance at every parameter. */
+function cubicError(q, tol, depth = 6) {
+  const lengths = q.map((p) => Math.hypot(...p)), max = Math.max(...lengths);
+  if (max <= tol) return max;
+  if (!depth || lengths[0] > tol || lengths[3] > tol) return Infinity;
+  const [left, right] = splitCubic(q, 0.5), a = cubicError(left, tol, depth - 1);
+  return a > tol ? a : Math.max(a, cubicError(right, tol, depth - 1));
+}
+
+function reduceBezier(ent, eligible, tol) {
+  const b = bezierOf(ent);
+  if (!b || b.n <= (b.closed ? 2 : 1)) return null;
+  const cusps = new Set(ent.cusps), segments = Array.from({ length: b.n }, (_, i) => ({ i, q: cubicAt(b, i), error: 0 }));
+  const min = b.closed ? 2 : 1;
+  for (let i = b.n - 1; i >= (b.closed ? 0 : 1) && segments.length > min; i--) {
+    if (!eligible('n' + i) || cusps.has('n' + i)) continue;
+    const prev = segments.at(i - 1), next = segments[i], a = prev.q, z = next.q;
+    const incoming = a[3].map((x, k) => x - a[2][k]), outgoing = z[1].map((x, k) => x - z[0][k]);
+    const li = Math.hypot(...incoming), lo = Math.hypot(...outgoing);
+    if (!li || !lo || incoming.reduce((sum, x, k) => sum + x * outgoing[k], 0) < li * lo * Math.cos(Math.PI / 6)) continue;
+    // Undo the tangent scaling of a split cubic, then check both halves against the available error budget.
+    const t = li / (li + lo), q = [a[0], lerp(a[0], a[1], 1 / t), lerp(z[3], z[2], 1 / (1 - t)), z[3]];
+    if (!(t > 0 && t < 1)) continue;
+    const [left, right] = splitCubic(q, t), diff = (from, to) => from.map((p, j) => p.map((x, k) => x - to[j][k]));
+    const error = Math.max(prev.error + cubicError(diff(a, left), tol - prev.error), next.error + cubicError(diff(z, right), tol - next.error));
+    if (!(error <= tol)) continue;
+    Object.assign(prev, { q, error });
+    segments.splice(i, 1);
+  }
+  if (segments.length === b.n) return null;
+  const P = segments.flatMap(({ q }, i) => i ? q.slice(1) : q), from = segments.map(({ i }) => i);
+  if (!b.closed) from.push(b.n);
+  const out = spRecord(ent, { P, U: bezierKnots(segments.length), F: [] });
+  return { ent: carry(out, ent, from), label: 'Reduce nodes' };
+}
 
 /** The parameter of cubic q nearest to p, and the distance there: four rounds of 33 samples, each narrowed to the best one's neighbours. */
 function nearest(q, p) {

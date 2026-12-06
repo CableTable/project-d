@@ -54,19 +54,19 @@ export function contourGridGaps(outline, w, h, offset, extraCols = [], extraRows
   if (!m.has(key)) m.set(key, computeGridGaps(outline, w, h, offset, extraCols, extraRows));
   return m.get(key).slice();
 }
+// Extra gaps can make a different pair of edges meet. Include the shifts from every contiguous group.
+function extraShifts(list, limit) {
+  const mm = [...extraMap(list)].sort(([a], [b]) => a - b).map(([, v]) => v);
+  const sums = new Set([0]);
+  for (let i = 0; i < mm.length; i++) {
+    for (let j = i, sum = 0; j < mm.length && (sum += mm[j]) < limit; j++) sums.add(sum);
+  }
+  return sums;
+}
 function computeGridGaps(outline, w, h, offset, extraCols, extraRows) {
-  // Extra gaps can make a different pair of edges meet. Include the shifts from every contiguous group of extra gaps.
-  const extras = (list, limit) => {
-    const mm = [...extraMap(list)].sort(([a], [b]) => a - b).map(([, v]) => v);
-    const sums = new Set([0]);
-    for (let i = 0; i < mm.length; i++) {
-      for (let j = i, sum = 0; j < mm.length && (sum += mm[j]) < limit; j++) sums.add(sum);
-    }
-    return sums;
-  };
   const gap = offset + 0.000002;          // allow for clear()'s epsilon and DXF placement rounding
   const maxX = w + gap, maxY = h + gap;
-  const ex = extras(extraCols, maxX), ey = extras(extraRows, maxY);
+  const ex = extraShifts(extraCols, maxX), ey = extraShifts(extraRows, maxY);
   const box = polyBox(outline);
   // A pitch shorter than a chord plus the gap fails on that chord alone.
   const chord = (axis) => {
@@ -119,12 +119,71 @@ function computeGridGaps(outline, w, h, offset, extraCols, extraRows) {
   return [dx - w, dy - h];
 }
 
+/** Signed gaps along the pair axis (within, then between pairs) and across it. */
+export function contourPairGaps(outline, w, h, offset, axis, extraCols, extraRows) {
+  const rows = axis === 'rows', alongSize = rows ? h : w, acrossSize = rows ? w : h;
+  const gap = offset + 0.000002;
+  const maxX = alongSize + gap, maxY = acrossSize + gap;
+  const along = rows ? extraRows : extraCols, across = rows ? extraCols : extraRows;
+  const ex = extraShifts(along, maxX), ey = extraShifts(across, maxY);
+  const inner = [0, ...[...extraMap(along)].filter(([i]) => i % 2).map(([, mm]) => mm)];
+  const orient = (x, y) => rows ? [y, x] : [x, y];
+  const a = outline.map(([x, y]) => orient(x, h - y));
+  const b = outline.map(([x, y]) => orient(w - x, y));
+  const miss = (left, right, x, y) => {
+    if (x >= maxX || Math.abs(y) >= maxY) return 0;
+    const moved = polyAt(right, 0, x, y);
+    return clear(left, moved, gap) ? 0 : Math.max(0.001, gap - edgeDistance(left, moved));
+  };
+  const search = (start, limit, blockedBy) => {
+    for (let pitch = start; pitch < limit;) {
+      const short = blockedBy(pitch);
+      if (!short) return pitch;
+      pitch += short;
+    }
+    return limit;
+  };
+  const within = (x, y) => {
+    for (const mm of inner) {
+      const short = miss(a, b, x + mm, y) || (y && miss(a, b, x + mm, -y));
+      if (short) return short;
+    }
+    return 0;
+  };
+  const pair = search(0, maxX, (x) => within(x, 0));
+  const repeatMiss = (pitch, y) => {
+    for (let k = 1; k * pitch - pair < maxX; k++) for (const mm of ex) {
+      const x = k * pitch + mm;
+      const short = miss(a, a, x, y) || miss(a, b, x + pair, y) || miss(b, a, x - pair, y);
+      if (short) return short / k;
+    }
+    return 0;
+  };
+  // A later pair starts with a plain part, even if it is the last part in an odd line.
+  const repeat = search(Math.max(pair, gap), maxX + pair, (x) => repeatMiss(x, 0));
+  const cross = search(gap, maxY, (pitch) => {
+    for (let k = 1; k * pitch < maxY; k++) for (const mm of ey) {
+      const y = k * pitch + mm;
+      const short = miss(a, a, 0, y) || within(pair, y) || repeatMiss(repeat, y) || repeatMiss(repeat, -y);
+      if (short) return short / k;
+    }
+    return 0;
+  });
+  const paired = [pair - alongSize, repeat - pair - alongSize];
+  return rows ? [cross - acrossSize, paired] : [paired, cross - acrossSize];
+}
+
+const gapAfter = (gap, n) => Array.isArray(gap) ? gap[(n - 1) % 2] : gap;
+export const gridGapTotal = (gap, ups) => Array.isArray(gap)
+  ? Math.floor(ups / 2) * gap[0] + Math.floor((ups - 1) / 2) * gap[1]
+  : (ups - 1) * gap;
+
 /** The most items of `size` that fit in `avail` with `gap` between and the extras after item k (k < n) added. */
 function fitCount(avail, size, gap, extra) {
   if (!(size > 0) || avail < size - TOL) return 0;
   let n = 1, used = size;
   for (;;) {
-    const next = used + gap + (extra.get(n) || 0) + size;
+    const next = used + gapAfter(gap, n) + (extra.get(n) || 0) + size;
     if (next > avail + TOL) return n;
     used = next; n++;
   }
@@ -140,8 +199,8 @@ function tryOrientation(area, pw, ph, gapX, gapY, ex, ey) {
 function lay(n, size, gap, extra, start) {
   const at = [];
   let p = start;
-  for (let i = 0; i < n; i++) { at.push(p); p += size + gap + (extra.get(i + 1) || 0); }
-  return { at, len: n ? p - start - gap - (extra.get(n) || 0) : 0 };
+  for (let i = 0; i < n; i++) { at.push(p); p += size + gapAfter(gap, i + 1) + (extra.get(i + 1) || 0); }
+  return { at, len: n ? p - start - gapAfter(gap, n) - (extra.get(n) || 0) : 0 };
 }
 
 /** Fit on both sides of an existing cell; extra gaps still count from the left / top. */
@@ -159,6 +218,13 @@ export function gridCellNote(L) {
   return notes.length ? `${L.cols} × ${L.rows}: ${notes.join(', ')}` : '';
 }
 
+/** A cell's DXF insertion point, from its top-left box in sheet coordinates. */
+export function gridPlacement({ x, y, turned }, w, h, sheetH, rotated) {
+  const top = sheetH - y, bottom = top - h;
+  if (turned) return rotated ? { x: x + w, y: bottom, rot: 90 } : { x: x + w, y: top, rot: 180 };
+  return rotated ? { x, y: top, rot: 270 } : { x, y: bottom, rot: 0 };
+}
+
 /**
  * Fits copies of a partW × partH part on the sheet.
  * rotate: 'best' | '0' | '90'; align: 'centre' | 'topleft'.
@@ -168,6 +234,7 @@ export function gridCellNote(L) {
  * after column `after` (from the left), on top of gapY / gapX. One that lies beyond the last row / column is ignored.
  * occupied: obstacle boxes [x0, y0, x1, y1], sheet mm, y down; both modes skip overlaps (touching edges are OK).
  * gridOffset: contour clearance in mm, with outline in part mm and fixed outlines in sheet mm, both y up.
+ * gridPair: 'cols' or 'rows' turns every other part along that axis by 180°.
  * gridPerSet: Auto plan Sets leaves out the trailing cells of an incomplete set.
  * placed: placements with a `box` in the same coordinates; the nearest matching box to sheet top-left anchors the grid.
  * Anchors must be wholly usable, with the same gridPart, angle and mirror; 'best' follows an anchor at 0° or 270°.
@@ -180,9 +247,13 @@ export const MAX_COUNT = 20000;
 export function stepRepeat(o) {
   const { partW, partH, rotate = 'best', align = 'centre' } = o;
   const contour = o.gridOffset > 0 && o.outline?.length >= 3;
+  const pair = contour && o.gridPair;
   const boxGaps = [Math.max(0, o.gapX || 0), Math.max(0, o.gapY || 0)];
   const gaps = (rotated) => {
     if (!contour) return boxGaps;
+    if (pair) return rotated
+      ? contourPairGaps(polyAt(o.outline, 270, 0, partW), partH, partW, o.gridOffset, pair === 'cols' ? 'rows' : 'cols', o.extraCols, o.extraRows)
+      : contourPairGaps(o.outline, partW, partH, o.gridOffset, pair, o.extraCols, o.extraRows);
     // A 90° turn in the grid turns the axes and takes their extra gaps with them.
     const [cols, rows] = rotated ? [o.extraRows, o.extraCols] : [o.extraCols, o.extraRows];
     const g = contourGridGaps(o.outline, partW, partH, o.gridOffset, cols, rows);
@@ -190,14 +261,16 @@ export function stepRepeat(o) {
   };
   const area = usableArea(o);
   const ex = extraMap(o.extraCols), ey = extraMap(o.extraRows);
-  const g0 = gaps(false), g90 = contour && (ex.size || ey.size) ? gaps(true) : contour ? [g0[1], g0[0]] : g0;
+  const g0 = gaps(false);
+  const scan90 = pair ? String(rotate) !== '0' : ex.size || ey.size;
+  const g90 = contour ? (scan90 ? gaps(true) : [g0[1], g0[0]]) : g0;
   const a0 = tryOrientation(area, partW, partH, ...g0, ex, ey);
   const a90 = tryOrientation(area, partH, partW, ...g90, ex, ey);
   const base0 = tryOrientation(area, partW, partH, ...g0, new Map(), new Map()), base90 = tryOrientation(area, partH, partW, ...g90, new Map(), new Map());
   const manual = o.fit === false;                                     // rows and columns typed by hand: the grid may not fit
   const placed = o.placed || [];
   const angle = (p) => ((p.rot || 0) % 360 + 360) % 360;
-  const candidates = placed.filter((p) => o.gridPart && p.partId === o.gridPart && !p.mirrorX && !p.mirrorY && !p.sc &&
+  const candidates = placed.filter((p) => !pair && o.gridPart && p.partId === o.gridPart && !p.mirrorX && !p.mirrorY && !p.sc &&
     (String(rotate) === 'best' ? angle(p) === 0 || angle(p) === 270 : angle(p) === (String(rotate) === '90' ? 270 : 0)) &&
     p.box[0] >= area.x - TOL && p.box[1] >= area.y - TOL &&
     p.box[2] <= area.x + area.w + TOL && p.box[3] <= area.y + area.h + TOL);
@@ -230,12 +303,13 @@ export function stepRepeat(o) {
     gridW = cols ? xs[cols - 1] + pw - x0 : 0; gridH = rows ? ys[rows - 1] + ph - y0 : 0;
   }
   const occupied = [...(o.occupied || []), ...placed.map((p) => p.box)];
-  const outline = contour && polyAt(o.outline, rotated ? 270 : 0);
   const fixed = contour && (o.fixed || []);
-  const blocked = (x, y) => {
+  const blocked = (p) => {
+    const { x, y } = p;
     if (!contour) return occupied.some((b) => x < b[2] - TOL && x + pw > b[0] + TOL && y < b[3] - TOL && y + ph > b[1] + TOL);
     if (!fixed.length) return false;
-    const copy = polyAt(outline, 0, x, o.sheetH - y - (rotated ? 0 : ph));
+    const at = gridPlacement(p, pw, ph, o.sheetH, rotated);
+    const copy = polyAt(o.outline, at.rot, at.x, at.y);
     return fixed.some((poly) => !clear(poly, copy, o.gridOffset));
   };
   const positions = [], cells = [];                                    // cells[i] = [row, column] of positions[i] in the grid (true numbering, skipped cells leave gaps)
@@ -244,8 +318,10 @@ export function stepRepeat(o) {
     const x = xs[c], y = ys[r];
     if ((anchor || at) && (x < area.x - TOL || y < area.y - TOL || x + pw > area.x + area.w + TOL || y + ph > area.y + area.h + TOL)) { dropped++; continue; }
     if (matching.some(({ box: b }) => Math.abs(x - b[0]) < TOL && Math.abs(y - b[1]) < TOL)) { taken++; continue; }
-    if (blocked(x, y)) { skipped++; continue; }
-    positions.push({ x, y }); cells.push([r, c]);
+    const turned = pair && ((pair === 'cols') !== rotated ? c : r) % 2;
+    const p = turned ? { x, y, turned: true } : { x, y };
+    if (blocked(p)) { skipped++; continue; }
+    positions.push(p); cells.push([r, c]);
   }
   const remainder = positions.length % (o.gridPerSet || 1);
   positions.length -= remainder;

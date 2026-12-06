@@ -94,7 +94,7 @@ export function buildCmdUI(hooks) {
       ? [h('span', null, h('kbd', null, '↑'), h('kbd', null, '↓'), ' choose'), h('span', null, h('kbd', null, 'Tab'), ' or ', h('kbd', null, 'Enter'), ' accept'), lastName ? h('span', null, h('kbd', null, 'Space'), ' on an empty bar repeats ' + labelOf(lastName)) : null]
       : act ? [h('span', null, /angle/i.test(act.prompt) ? 'Type an angle, ' : 'Type a value, ', h('kbd', null, 'x,y'), ', ', h('kbd', null, '@dx,dy'), ' or ', h('kbd', null, '@len<angle')),
         (def = /<([^<>]+)>/.exec(act.prompt)) ? h('span', null, h('kbd', null, 'Enter'), ' takes <' + def[1] + '>') : h('span', null, h('kbd', null, 'Enter'), ' finishes the step')]
-        : [h('span', null, 'Type a command or its alias, e.g. ', h('kbd', null, 'L'), ' ', h('kbd', null, 'OFFSET')), lastName ? h('span', null, h('kbd', null, 'Space'), ' repeats ' + labelOf(lastName)) : null]));
+        : [h('span', null, 'Type a command or its alias, for example ', h('kbd', null, 'L'), ' ', h('kbd', null, 'OFFSET')), lastName ? h('span', null, h('kbd', null, 'Space'), ' repeats ' + labelOf(lastName)) : null]));
     place();
   }
 
@@ -221,7 +221,7 @@ export function buildCmdUI(hooks) {
     else if (document.activeElement === filter) filter.blur();
   }
   async function copyHistory() {
-    try { await navigator.clipboard.writeText(CB.linesText(lines)); hooks.say(`History copied: ${lines.length} lines`); } catch { hooks.say('Could not copy: select the lines in the history and copy them'); }
+    try { await navigator.clipboard.writeText(CB.linesText(lines)); hooks.say(`History copied: ${lines.length} lines`); } catch { hooks.say('Could not copy. Select the lines in the history and copy them'); }
   }
 
   return {

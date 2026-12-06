@@ -9,7 +9,7 @@ const box = (id, w, h) => ({ id, poly: [[0, 0], [w, 0], [w, h], [0, h]] });
 const base = { jumboL: 20, jumboW: 10, printL: { min: 20, max: 0 }, printW: { min: 10, max: 0 }, gap: 0, grip: 0, rotations: [0, 90, 180, 270], mode: 'fill', parts: [box('a', 80, 80), box('b', 30, 30)] };
 const run = (more, opts) => autoPlanMany({ ...base, ...more }, opts);
 
-test('TODO 405: a 0.07 mm gap shortfall can improve waste in both Turns modes; the best legal row stays first', () => {
+test('TODO 405: a 0.07 mm gap shortfall can reduce scrap in both Turns modes; the best legal row stays first', () => {
   const parts = [box('a', 90.07, 70), box('b', 80, 70)];
   const input = { jumboL: 41, jumboW: 10, printL: { min: 20.5 }, printW: { min: 10 }, gap: 5, grip: 15, mode: 'sets', maxSets: 1, parts };
   for (const rotations of [[0, 90, 180, 270], 'free']) {
@@ -22,7 +22,7 @@ test('TODO 405: a 0.07 mm gap shortfall can improve waste in both Turns modes; t
     assert.deepEqual(search(0.05), legal);
     const [first, near] = search(0.1);
     assert.deepEqual(first, legal[0]);
-    assert.ok(near?.waste < first.waste, 'near row improves waste at the same set count');
+    assert.ok(near?.scrapPct < first.scrapPct, 'near row reduces scrap at the same set count');
     assert.deepEqual([near.w, near.sets, near.near.gap, near.near.grips], [20.5, 1, 4.93, [14.9, 14.9, 14.9, 14.9]]);
   }
 });
@@ -69,13 +69,23 @@ test('TODO 373b: divisions are the sides / 1..16 inside the limits, biggest firs
   assert.deepEqual(divisions({ rollW: 40 })[0], { kind: 'roll', w: 40, h: 40 });
 });
 
+test('TODO 413: many-sizes utilisation includes the unused jumbo or roll', () => {
+  const input = { parts: [box('a', 10, 10), box('b', 10, 10)], mode: 'sets', maxSets: 1, rotations: [0] };
+  const [sheet] = run({ ...input, jumboL: 20.23, jumboW: 5.2, printL: { min: 4, max: 6 }, printW: { min: 4, max: 6 } }, { now: () => 0 });
+  const [roll] = run({ ...input, jumboL: 0, rollW: 15.2, printL: { max: 5 }, printW: { max: 5 } }, { now: () => 0 });
+  assert.ok(sheet.waste > 0);
+  assert.ok(roll.unusedPct > 0);
+  assert.ok(Math.abs(sheet.utilPct - sheet.rate / (20.23 * 5.2) * 100) < 1e-9);
+  assert.ok(Math.abs(roll.utilPct - roll.rate / (15.2 * 100) * 100) < 1e-9);
+});
+
 test('TODO 373b: Fill searches the count combinations: at least one of each, the most parts; limits on all parts only drop the row', () => {
   const [row] = run({});
   // a second 80 mm square would cost more 30 mm squares than it adds, so one: no set is repeated
   assert.deepEqual([row.w, row.h, row.counts[0]], [20, 10, 1]);
   assert.ok(row.counts[1] > 8, 'the rest is the small part: ' + row.counts);
   assert.equal(row.total, row.counts[0] + row.counts[1]);
-  assert.ok(Math.abs(row.waste - (100 - (row.counts[0] * 6400 + row.counts[1] * 900) / 200)) < 1e-6);
+  assert.ok(Math.abs(row.scrapPct - (100 - (row.counts[0] * 6400 + row.counts[1] * 900) / 200)) < 1e-6);
   assert.deepEqual(run({ maxParts: row.total - 1 }), []);
   assert.deepEqual(run({ minParts: row.total + 1 }), []);
   assert.equal(run({ minParts: row.total, maxParts: row.total }).length, 1);
@@ -99,7 +109,7 @@ test('TODO 373c: fixed outlines (the title block) are kept clear of on a print s
 test('TODO 373b: Fill ties on parts go to the least wastage, with three parts too', () => {
   // 200 × 100 mm: a (100 × 100) once, then two of b or c (50 × 100). Every part is there, no area is left
   const [row] = run({ parts: [box('a', 100, 100), box('b', 50, 100), box('c', 50, 100)] });
-  assert.deepEqual([row.counts, row.waste], [[1, 1, 1], 0]);
+  assert.deepEqual([row.counts, row.scrapPct], [[1, 1, 1], 0]);
   // two sizes of strip: three parts hold one or two of the wide one; two wide ones waste less
   const [two] = run({ parts: [box('wide', 80, 100), box('thin', 40, 100)] });
   assert.deepEqual([two.counts, two.total], [[1, 3], 4]);
@@ -126,11 +136,12 @@ test('TODO 394: Sets pack five parts with the third twice and stop at Max sets',
   assert.deepEqual(run({ ...input, parts: [{ ...parts[0], perSet: 1000 }, ...parts.slice(1)] }), []);
 });
 
-test('TODO 373b: more parts come first; progress per size; stop keeps what was found', () => {
+test('TODO 373b: the first plan is in the highest utilisation band; progress per size; stop keeps what was found', () => {
   const seen = [], input = { printL: undefined, printW: undefined, parts: [box('a', 40, 40), box('b', 30, 30)] };
   const rows = run(input, { progress: (done, total) => seen.push([done, total]) });
   assert.ok(rows.length > 1 && rows.length <= 10);
-  assert.ok(rows.every((r, i) => r.counts.every((c) => c > 0) && (!i || rows[i - 1].total >= r.total)), JSON.stringify(rows));
+  assert.ok(rows.every((r) => r.counts.every((c) => c > 0)));
+  assert.ok(rows[0].utilPct >= Math.max(...rows.map((r) => r.utilPct)) - 1);
   assert.deepEqual(seen.at(-1), [seen.length, seen.length]);
   let n = 0;
   assert.equal(run(input, { stop: () => n++ >= 1 }).length, 1);
@@ -215,7 +226,7 @@ test('TODO 406: No time limit starts from the 5 s Run: its first round is never 
     if (info.round > 1) stopNow = true; else first = rows[0];
   } });
   assert.ok(five && first, 'both Runs have a best row');
-  assert.ok(first.sets > five.sets || (first.sets === five.sets && first.waste <= five.waste + 1e-9), `5 s ${five.h} cm ${five.waste}%, round 1 ${first.h} cm ${first.waste}%`);
+  assert.ok(first.sets > five.sets || (first.sets === five.sets && first.scrapPct <= five.scrapPct + 1e-9), `5 s ${five.h} cm ${five.scrapPct}%, round 1 ${first.h} cm ${first.scrapPct}%`);
 });
 
 test('TODO 406: with several workers No time limit gives each a different start: the angles as drawn or least box, and the part order', () => {
@@ -272,8 +283,8 @@ test('TODO 410d: round 1 turns parts by whole degrees; from round 2 a fine job l
     for (const poly of polys) { const [x0, y0, x1, y1] = polyBox(poly); assert.ok(x0 >= input.grip - 1e-6 && y0 >= input.grip - 1e-6 && x1 <= r.w * 10 - input.grip + 1e-6 && y1 <= r.h * 10 - input.grip + 1e-6); }
   }
   // never worse than round 1's best (405 / 406: the best row only improves)
-  const first = early.sort((a, b) => b.total - a.total || a.waste - b.waste)[0];
-  assert.ok(row.total > first.total || (row.total === first.total && row.waste <= first.waste + 1e-9));
+  const first = early.sort((a, b) => b.total - a.total || a.scrapPct - b.scrapPct)[0];
+  assert.ok(row.total > first.total || (row.total === first.total && row.scrapPct <= first.scrapPct + 1e-9));
   assert.ok(topOf(row, input.parts) <= topOf(first, input.parts) + 1e-6);
 });
 

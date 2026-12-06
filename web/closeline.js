@@ -12,9 +12,9 @@ import { polyOf, rebuilt } from './modify.js';
 
 const TOL = 2e-6, REACH = 10, MAX_OBJECTS = 300;      // shortcut: the nearest-ends pairing costs n³; 300 objects is a drawing's worth of pieces, more asks for Join first
 export const ALREADY = 'already closed';
-export const NOT_AHEAD = 'ends do not meet ahead: closed straight';
+export const NOT_AHEAD = 'ends do not meet ahead. Closed with a straight line';
 export const ONE_LINE = 'a single line has no area to close';
-export const FLAT = 'the pieces lie on one line: no area to close';
+export const FLAT = 'the pieces lie on one line. There is no area to close';
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /** The pieces' segment lists chained nearest free ends first into one list { S, notes }; `close` also joins the last end to the first (Close), else the chain stays open (Join far ends, TODO 290b). */
@@ -76,7 +76,7 @@ export function joinFar(entities, { ends = 'extend', close = false } = {}) {
     const c = classify(entity);
     if (c.reason) skipped.push({ entity, reason: c.reason }); else items.push({ entity, ...c });
   }
-  if (items.length < 2) return { result: null, skipped, why: skipped[0]?.reason ?? 'pick two or more objects to join' };
+  if (items.length < 2) return { result: null, skipped, why: skipped[0]?.reason ?? 'select two or more objects to join' };
   const off = joinEntities(entities), left = new Set(off.skipped.filter((s) => s.reason === NO_TOUCH).map((s) => s.entity));
   if (off.result && !left.size) return off;                              // everything touches: exactly Off (collinear merge, closed loop)
   let pieces = items;                                                    // else Off's merge first (a touching collinear pair stays one LINE), then bridge what is left

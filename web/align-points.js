@@ -3,8 +3,8 @@ import { moveEntities } from './edit.js';
 import { rotateEntities } from './rotate.js';
 import { scaleEntities } from './scale.js';
 
-export const SAME_SRC = 'The two source points are the same: pick a different second source point';
-export const SAME_DST = 'The two destination points are the same: pick a different second destination point';
+export const SAME_SRC = 'The two source points are the same. Click a different second source point';
+export const SAME_DST = 'The two destination points are the same. Click a different second destination point';
 
 /**
  * The move / turn / scale that takes source point 1 to destination 1 and the line source 1 → 2 onto destination 1 → 2.

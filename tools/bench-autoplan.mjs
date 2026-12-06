@@ -87,7 +87,7 @@ async function run(parts, noLimit, max, seed) {
       }
       console.log(`No time limit, best legal print length: ${shortest} cm`);
     } else {
-      const best = mergeManyRows(lists.filter(Boolean), 'sets').find((row) => legal(row, outlines) && legal(row, fine));
+      const best = mergeManyRows(lists.filter(Boolean)).find((row) => legal(row, outlines) && legal(row, fine));
       console.log(`5 s Run, best legal print length: ${best ? `${best.h.toFixed(1)} cm (width ${best.w} cm)` : 'no legal row'}`);
     }
   } finally {

@@ -151,7 +151,7 @@ export function openNest(cfg) {
     else {
       kids.push(h('div', { class: 'lbl', 'data-testid': 'nest-left' }, `Left over (${leftN}): `, left.flatMap((p, i) => [i ? ', ' : '', h('b', null, `${result.left[p.id]} × ${p.name}`)]),
         result.stopped ? '. You stopped the run.' : '. They do not fit this sheet.'));
-      kids.push(h('button', { class: 'btn sm', type: 'button', style: 'width:100%', 'data-testid': 'nest-next', title: 'Applies this nest here, then opens a new layout tab (same sheet, grippers and gap) with the left-overs, ready to nest', onclick: () => {
+      kids.push(h('button', { class: 'btn sm', type: 'button', style: 'width:100%', 'data-testid': 'nest-next', title: 'Applies this nest here. Then it opens a new layout tab with the left-overs, ready to nest. The tab has the same sheet, grippers and gap', onclick: () => {
         const r = result, lf = { ...r.left }; close(); cfg.onNextSheet(r, lf);
       } }, 'Nest the left-overs on the next sheet'));
     }

@@ -2,33 +2,33 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlanMany, manyJobs, manySeeds, mergeManyRows, shuffleCombo } from './web/autoplanmany.js';
 
-const row = (id, w, total, waste, more) => ({ id, kind: 'sheet', w, h: 10, total, sets: total, waste, gap: 5, grip: 15, ...more });
+const row = (id, w, total, scrapPct, more) => ({ id, kind: 'sheet', w, h: 10, total, sets: total, utilPct: 100 - scrapPct, scrapPct, rate: total, gap: 5, grip: 15, ...more });
 const near = { gap: 4.9, grips: [15, 15, 15, 15] };
 
 test('TODO 402: merge ranks worker rows, keeps only qualifying near rows and breaks ties by worker', () => {
   const cases = [
     ['fill', [
       [row('tie from worker 0', 20, 8, 25), row('better near', 15, 8, 20, { near })],
-      [row('tie from worker 1', 20, 8, 25.0000001), row('equal near', 30, 8, 25, { near }), row('second legal', 25, 7, 0)],
+      [row('tie from worker 1', 20, 8, 25.0000001), row('equal near', 30, 8, 25, { near }), row('second legal', 25, 7, 26.5)],
     ], ['tie from worker 0', 'better near', 'second legal']],
     ['sets', [
-      [row('longer roll', 30, 12, 25, { kind: 'roll', h: 20, sets: 5 }), row('near tie from worker 0', 15, 12, 16, { sets: 6, near })],
-      [row('more parts, fewer sets', 40, 14, 3, { sets: 4 }), row('near tie from worker 1', 15, 12, 16, { sets: 6, near })],
+      [row('longer roll', 30, 12, 25, { kind: 'roll', h: 20, sets: 5 }), row('near tie from worker 0', 15, 12, 1.5, { sets: 6, near })],
+      [row('more parts, fewer sets', 40, 14, 3, { sets: 4 }), row('near tie from worker 1', 15, 12, 1.5, { sets: 6, near })],
       [row('shorter roll', 30, 12, 20, { kind: 'roll', h: 18, sets: 5 }), row('looser sheet', 20, 10, 20, { sets: 5, gap: 4 })],
-    ], ['shorter roll', 'near tie from worker 0', 'looser sheet', 'more parts, fewer sets']],
+    ], ['more parts, fewer sets', 'near tie from worker 0', 'shorter roll', 'looser sheet']],
     ['fill', [
-      [row('looser', 20, 8, 25), row('weaker near', 25, 9, 20, { near })],
+      [row('looser', 20, 8, 25), row('weaker near', 25, 9, 25.5, { near })],
       [row('tighter', 20, 8, 25, { grip: 16 }), row('best legal', 30, 10, 25)],
     ], ['best legal', 'tighter']],
     ['fill', [[], Array.from({ length: 11 }, (_, i) => row(i, 20 + i, 15 - i, 5, { near }))], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]],
   ];
-  for (const [mode, lists, expected] of cases) assert.deepEqual(mergeManyRows(lists, mode).map((r) => r.id), expected);
+  for (const [mode, lists, expected] of cases) assert.deepEqual(mergeManyRows(lists).map((r) => r.id), expected, mode);
 });
 
 test('TODO 402: worker batches arriving in either order merge to the same ranked rows', () => {
   const a = [row('a1', 20, 8, 25), row('a near', 15, 9, 20, { near })], b = [row('b1', 25, 7, 5), row('b2', 30, 6, 5)];
-  const ids = (lists) => mergeManyRows(lists, 'fill').map((r) => r.id);
-  assert.deepEqual(ids([a, b]), ['a1', 'a near', 'b1', 'b2']);
+  const ids = (lists) => mergeManyRows(lists).map((r) => r.id);
+  assert.deepEqual(ids([a, b]), ['b1', 'b2', 'a1']);
   assert.deepEqual(ids([b, a]), ids([a, b]));
 });
 
@@ -71,7 +71,7 @@ test('TODO 402: one worker gives the single-worker rows for timed and No time li
       let tick = 0, stop = false, posted;
       const rows = autoPlanMany({ ...input, noLimit, ...share }, { candidates, now: () => tick++, budget: 50,
         stop: () => stop, progress: (_, __, list, info) => { posted = list; if (info?.round === 4) stop = true; } });
-      if (candidates) assert.deepEqual(mergeManyRows([posted], input.mode), rows);
+      if (candidates) assert.deepEqual(mergeManyRows([posted]), rows);
       return rows;
     };
     const plain = run({});

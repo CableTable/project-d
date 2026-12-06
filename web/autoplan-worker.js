@@ -1,7 +1,7 @@
 // The Auto plan search, off the page's thread (autoplandlg.js), so the progress bar moves and Stop (terminate) works.
 //   in:  { input }   (autoplan.js's input; with parts, autoplanmany.js's)
 //   out: { type: 'best', sheet, roll, done, total } every 1000 combos and at the end, then { type: 'done' }; { type: 'error', error }
-//        with parts: { type: 'best', rows, done, total }, with the top legal and near candidates for the page to merge
+//        with parts: { type: 'best', rows, done, total }, with the legal and near candidates for the page to rank together
 //        'done' has capped: true when the Run's time cap left jobs out. With No time limit 'best' also has round.
 import { autoPlan } from './autoplan.js';
 import { autoPlanMany } from './autoplanmany.js';

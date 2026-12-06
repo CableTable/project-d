@@ -27,11 +27,11 @@ test('TODO 398 F6: on the four Ronin parts the best after 3 rounds is better tha
   const input = { parts, mode: 'sets', maxSets: 1, rotations: [90, 180, 270, 0], rollW: 54.5, gap: 5, grip: 15, printL: { min: 30, max: 98 }, printW: { min: 30, max: 54.5 } };
   const { rows, afterRound, posts } = rounds(input, 3, { budget: 6500 });
   const [one, three] = [afterRound[1], afterRound[3]];
-  assert.ok(three.waste < one.waste - 1e-6, `round 1 ${one.h} cm ${one.waste}%, round 3 ${three.h} cm ${three.waste}%`);
-  assert.ok(rows[0].waste <= three.waste + 1e-9, 'Stop keeps the rows');
+  assert.ok(three.scrapPct < one.scrapPct - 1e-6, `round 1 ${one.h} cm ${one.scrapPct}%, round 3 ${three.h} cm ${three.scrapPct}%`);
+  assert.ok(rows[0].scrapPct <= three.scrapPct + 1e-9, 'Stop keeps the rows');
   assert.ok(rows[0].placements.every((p) => [0, 90, 180, 270].includes(p.rot)), 'Angle step: only its own angles');
   assert.deepEqual([...new Set(posts.map((p) => p.info.round))].slice(0, 3), [1, 2, 3]);
-  t.diagnostic(`Ronin: round 1 ${one.h} cm ${one.waste.toFixed(2)} %, round 3 ${three.h} cm ${three.waste.toFixed(2)} %`);
+  t.diagnostic(`Ronin: round 1 ${one.h} cm ${one.scrapPct.toFixed(2)} %, round 3 ${three.h} cm ${three.scrapPct.toFixed(2)} %`);
 });
 
 test('TODO 398: no time limit goes past the 2 min cap in Fill and Sets, one row a size that only gets better, round and foundAt in each post', () => {
@@ -45,7 +45,7 @@ test('TODO 398: no time limit goes past the 2 min cap in Fill and Sets, one row 
       assert.equal(new Set(got.map((r) => `${r.kind} ${r.w} ${r.h}`)).size, got.length, mode + ': a size once');
     }
     const top = posts.filter((p) => p.got.length).map((p) => p.got[0]);
-    assert.ok(top.every((r, i) => !i || r.total > top[i - 1].total || (r.total === top[i - 1].total && r.waste <= top[i - 1].waste + 1e-9)), mode + ': the top row never gets worse');
+    assert.ok(top.every((r, i) => !i || r.total > top[i - 1].total || (r.total === top[i - 1].total && r.scrapPct <= top[i - 1].scrapPct + 1e-9)), mode + ': the top row never gets worse');
   }
 });
 

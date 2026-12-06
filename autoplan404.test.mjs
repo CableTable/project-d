@@ -27,7 +27,7 @@ test('TODO 404: equal wastage favours gripper first, then gap; both gripper step
     assert.equal(tried.length, jobs, name);
     assert.deepEqual(clearances(row), want, name);
     assert.deepEqual(tried[0], [1, jobs, [5, 12.5]], name);
-    assert.equal(manyCells('sets', row, ['A', 'B'])[0][2], `gap ${want[0]}, gripper ${want[1]} mm`, name);
+    assert.equal(manyCells('sets', row, ['A', 'B'])[1][2], `gap ${want[0]}, gripper ${want[1]} mm`, name);
     const set = manySettings({ gap: 5, grip: 12.5 }, row);
     assert.deepEqual([set.gapX, set.gapY, set.gripTop, set.gripRight, set.gripBottom, set.gripLeft], [want[0], want[0], ...Array(4).fill(want[1])], name);
   }
