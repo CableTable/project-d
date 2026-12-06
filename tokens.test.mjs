@@ -98,9 +98,9 @@ test('411c disabled ink is at least 2:1 from --muted, --mutedink and the enabled
       assert.ok(r >= 2, `${theme} --disabled vs --${other} is ${r.toFixed(2)}:1 (needs 2:1)`);
     }
   }
-  for (const selector of ['.ptab:disabled', '.tog:disabled', '.tracedlg .seg:disabled', '.ribbon button:disabled']) {
-    assert.equal(declarations(selector).color, 'var(--disabled)', `${selector} uses the disabled ink`);
-  }
+  const off = rules.filter(([selector, style]) => style.color && /:disabled\b(?!:hover)|\.off\b|\.disabled\b/.test(selector) && !/:hover/.test(selector) && selector !== '.propbox .fld:disabled'); // read-only values: step 189 needs 4.5:1
+  assert.ok(off.length >= 10, `found ${off.length} disabled-state colour rules`);
+  for (const [selector, style] of off) assert.ok(['var(--disabled)', 'inherit'].includes(style.color), `${selector} uses the disabled ink`);
 });
 
 test('411c type sizes and corner radii follow the chrome scale', () => {

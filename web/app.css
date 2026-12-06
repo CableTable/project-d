@@ -143,7 +143,7 @@ a { color: var(--accenttext); } a:hover { color: var(--text); }
 .btn { height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--field); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentink); font-weight: 600; }
-.btn:disabled, .btn.primary:disabled { background: var(--field); color: var(--muted); border-color: var(--line2); cursor: default; }
+.btn:disabled, .btn.primary:disabled { background: var(--field); color: var(--disabled); border-color: var(--line2); cursor: default; }
 
 /* property bar */
 .propbar { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; height: 40px; padding: 0 12px; background: var(--ribbon); border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -297,7 +297,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .snap-types strong { display: block; padding: 6px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .snap-types label { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 24px; padding: 6px 12px; white-space: nowrap; cursor: pointer; }
 .snap-types label:hover, .snap-types label:has(:focus-visible) { background: var(--sel); color: var(--accenttext); }
-.snap-types label:has(:disabled) { color: var(--muted); cursor: default; }
+.snap-types label:has(:disabled) { color: var(--disabled); cursor: default; }
 .snap-types input { appearance: none; margin: 0; width: 1em; height: 1em; cursor: inherit; }
 .snap-types input::before { content: '✓'; visibility: hidden; font-family: var(--mono); font-size: 11px; line-height: 1em; }
 .snap-types input:checked::before { visibility: visible; }
@@ -334,7 +334,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .ppname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .placedsec { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .placedsec[hidden] { display: none; }
-.propbar .fld:disabled, .placedsec .fld:disabled { color: var(--muted); border-color: var(--line2); cursor: default; }
+.propbar .fld:disabled, .placedsec .fld:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .dim { stroke: var(--dim); stroke-width: 1; fill: none; }
 .dim-text { font: 500 16px var(--mono); fill: var(--dim); }
 .dim-text.small { font-size: 12px; }
@@ -714,19 +714,19 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .cutnote.bad .lbl { color: var(--muted); }
 
 /* not built yet: greyed but visible, with a "Not built yet" tooltip; a click only says so in the command line */
-.menu.off, .tool.off, .seg.off, .tog.off, .btn.off, .menu:disabled, .tool:disabled { color: var(--muted); border-color: var(--line2); cursor: default; }
+.menu.off, .tool.off, .seg.off, .tog.off, .btn.off, .menu:disabled, .tool:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .menu.off:hover, .tool.off:hover, .seg.off:hover, .menu:disabled:hover, .tool:disabled:hover { background: transparent; }
 .btn.off:hover { border-color: var(--line2); }
 .seg.off, .tog.off { color: var(--disabled); }
 .tog.off:hover { color: var(--disabled); }
 /* menu items: the shortcut sits at the right */
 .dropdown button { display: flex; justify-content: space-between; align-items: center; gap: 24px; white-space: nowrap; }
-.dropdown button:disabled { color: var(--muted); border-color: var(--line2); cursor: default; }
+.dropdown button:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .dropdown button:disabled:hover { background: none; }
 .dropdown .hint { color: var(--muted); font-size: 12px; }
 /* read-only numbers in the bars read as text, not as fields to type in (they become editable in Build B) */
 .propbar .fld[readonly] { background: transparent; border-color: transparent; padding: 0 2px; opacity: 1; cursor: default; width: 64px; font-weight: 500; }
-.propbar .fld[readonly]:disabled { color: var(--muted); }
+.propbar .fld[readonly]:disabled { color: var(--disabled); }
 .propbar .fld[readonly]:focus { outline: none; }
 .sizelbl { font-weight: 600; }
 .linkbtn { background: none; border: 0; padding: 0 2px; color: var(--accenttext); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; margin-left: auto; }
@@ -753,7 +753,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .ib { width: 34px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); color: var(--text); cursor: pointer; padding: 0; flex-shrink: 0; }
 .ib:hover:not(:disabled) { border-color: var(--accent); color: var(--accenttext); }
 .icon { display: inline-flex; }       /* dom.js icon(): no line box around the svg, so it centres on its geometry */
-.ib:disabled { color: var(--muted); border-color: var(--line2); cursor: default; }
+.ib:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .row.arrow { gap: 3px; }
 .rowname { width: 58px; flex-shrink: 0; }
 .row.arrow .ib { width: 32px; }
@@ -780,7 +780,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .ctxmenu .mi { display: flex; justify-content: space-between; align-items: center; gap: 24px; white-space: nowrap; }
 .ctxmenu .mi-l { display: inline-flex; align-items: center; gap: 8px; }
 .ctxmenu .mi .hint { color: var(--muted); font-family: var(--mono); font-size: 11px; }
-.ctxmenu .mi:disabled { color: var(--muted); border-color: var(--line2); cursor: default; }
+.ctxmenu .mi:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .ctxmenu .mi:disabled:hover { background: none; }
 .dropdown .msep, .ctxmenu .msep { height: 1px; background: var(--line); margin: 4px 0; }
 
@@ -1140,7 +1140,7 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .nestdlg .lbl.sub { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; margin-top: 2px; }
 .nestdlg .ib { border: 0; background: none; color: var(--text); cursor: pointer; border-radius: var(--r); }
 .nestdlg .stp .ib { border: 1px solid var(--line); background: var(--field); width: 24px; height: 24px; }
-.nestdlg .ib:disabled { color: var(--muted); border-color: var(--line2); cursor: default; }
+.nestdlg .ib:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .nlist { display: flex; flex-direction: column; gap: 5px; max-height: 264px; overflow-y: auto; }
 .nrow { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); }
 .nrow.dim { opacity: .55; }
@@ -1260,7 +1260,7 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line
 .cb-rows .r { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r); cursor: pointer; }
 .cb-rows .r svg { color: var(--muted); flex-shrink: 0; }
 .cb-rows .r.hi { background: var(--sel); }
-.cb-rows .r.off { color: var(--muted); cursor: default; }
+.cb-rows .r.off { color: var(--disabled); cursor: default; }
 .cb-rows .nm { font: 500 12px var(--mono); text-transform: uppercase; }
 .cb-rows .nm b { color: var(--accenttext); font-weight: 600; }
 .cb-rows .r.off .nm b { color: inherit; }
