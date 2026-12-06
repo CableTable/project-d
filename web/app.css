@@ -157,6 +157,9 @@ select.fld { font-family: var(--sans); }
 .fld:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .propbar .fld { width: 76px; }
 .propbar .fld.short { width: 56px; }
+.shapebar, .shape-tolerance, .shape-tolerance label { gap: 8px; }
+.shape-tolerance, .shape-tolerance label { display: flex; align-items: center; }
+.shape-tolerance input[type=range] { width: 112px; margin: 0; accent-color: var(--selection); }
 
 /* body */
 .main { flex: 1; min-height: 180px; display: flex; } /* Keep floating panel controls reachable above an expanded Balloons dock. */

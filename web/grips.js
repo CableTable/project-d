@@ -462,8 +462,7 @@ function joinPoly(ent, head, vs) {
   const c = head.c.slice(), v = head.v.slice(), k = c.indexOf(90);
   if (k >= 0) v[k] = String(vs.length);
   const pos = head.at ?? c.length;       // the vertices go back where they were (a code 210 after them stays after them)
-  c.splice(pos, 0, ...vs.flatMap((x) => x.c)); v.splice(pos, 0, ...vs.flatMap((x) => x.v));
-  return { ...ent, r: { ...ent.r, c, v } };
+  return { ...ent, r: { ...ent.r, c: c.slice(0, pos).concat(vs.flatMap((x) => x.c), c.slice(pos)), v: v.slice(0, pos).concat(vs.flatMap((x) => x.v), v.slice(pos)) } };
 }
 function setBulge(group, b) {
   const k = group.c.indexOf(42);
@@ -496,6 +495,11 @@ export function removeVertex(ent, i) {
   if (prev >= 0) setBulge(vs[prev], 0);
   vs.splice(i, 1);
   return { ent: joinPoly(ent, head, vs), label: 'Remove vertex' };
+}
+/** Keep these vertices and their DXF groups; the caller preserves both ends of every bulged segment. */
+export function retainVertices(ent, keep) {
+  const { head, vs } = splitPoly(ent.r);
+  return joinPoly(ent, head, vs.filter((_, i) => keep.has(i)));
 }
 /** Convert to Line: segment j straight (refused when it is a line already). */
 export function convertToLine(ent, j) {

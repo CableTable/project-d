@@ -544,6 +544,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Node**: A point of an object the Shape tool edits: a polyline's vertex, a line's or an arc's end, a circle's quadrant (not a segment middle or a centre). An end node is the first or last vertex of an open object (Join nodes takes two of them). A Bezier node (see **Handle**) has a type: **Cusp** (the two handles are free), **Smooth** (collinear, lengths free) or **Symmetrical** (collinear, equal length); a handle drag keeps it (Smooth turns the other handle, Symmetrical mirrors it). Where: `web/shape.js` `nodesOf`, `nodeType`, `setNodeType`.
 
+**Reduce nodes** (`reducenodes`) removes eligible nodes from the selected outlines within a tolerance in drawing units. The Shape tool previews the result and applies it in one Undo step. Open ends, polyline arc endpoints and Bezier cusps are kept. Where: `web/shape.js` `reduceNodes`.
+
 **Close outline** joins the two end nodes of one selected open polyline or Bezier SPLINE.
 
 **Select all nodes** selects every node of the objects selected in the Shape tool.

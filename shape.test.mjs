@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as SH from './web/shape.js';
+import { reduceNodes } from './web/shape.js';
 import * as GR from './web/grips.js';
 import * as MO from './web/modify.js';
 import { line, circle, arc, lwpoly, ellipse, entity } from './web/dxf-write.js';
@@ -9,6 +10,36 @@ import { line, circle, arc, lwpoly, ellipse, entity } from './web/dxf-write.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 const nodes = (ent, ...ids) => SH.nodesOf(ent).filter((n) => ids.includes(n.id));
 const pts = (ent) => SH.nodesOf(ent).map((n) => [+n.x.toFixed(6) + 0, +n.y.toFixed(6) + 0]);       // + 0: -0 becomes 0
+
+test('TODO 416b: Reduce nodes keeps the corners of a noisy closed square', () => {
+  const square = lwpoly([[5, 0.03], [10, 0], [9.97, 5], [10, 10], [5, 9.98], [0, 10], [0.02, 5], [0, 0]], { closed: true, layer: 'Outline' });
+  const { ent } = reduceNodes(square, [], 0.1);
+  assert.deepEqual(pts(ent), [[10, 0], [10, 10], [0, 10], [0, 0]]);
+  assert.equal(GR.shapeOf(ent).closed, true);
+  assert.equal(ent.layer, square.layer);
+  assert.equal(pts(square).length, 8);
+});
+
+test('TODO 416b: zero tolerance drops only collinear nodes and keeps ends, unselected nodes and arcs', () => {
+  const poly = lwpoly([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0.001], [5, 0, 0.5], [6, 0], [7, 0], [8, 0]]);
+  assert.deepEqual(pts(reduceNodes(poly, [], 0).ent), [[0, 0], [3, 0], [4, 0.001], [5, 0], [6, 0], [8, 0]]);
+  const { ent } = reduceNodes(poly, ['v0', 'v1', 'v5', 'v6', 'v8'], 10);
+  assert.deepEqual(pts(ent), [[0, 0], [2, 0], [3, 0], [4, 0.001], [5, 0], [6, 0], [7, 0], [8, 0]]);
+  assert.equal(GR.shapeOf(ent).pts[4][2], 0.5);
+});
+
+test('TODO 416b: Reduce nodes refits a split Bezier, keeps cusps and respects tolerance', () => {
+  const original = SH.bezierEnt([[0, 0], [1, 2], [3, 2], [4, 0], [5, -2], [7, -2], [8, 0], [9, 2], [10, 2], [11, 2]], false, {});
+  const marked = { ...original, cusps: ['n1'] };
+  const split = SH.addNode(marked, [2, 1.5], 0.01).ent;
+  const auto = { ...split, cusps: ['n2'] };
+  const { ent } = reduceNodes(auto, [], 1e-5);
+  assert.deepEqual(pts(ent), pts(marked));
+  assert.deepEqual(ent.cusps, ['n1']);
+  assert.equal(reduceNodes(original, ['n1'], 1e-5), null, 'a smooth join stays when the refit exceeds tolerance');
+  const corner = SH.bezierEnt([[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3]], false, {});
+  assert.equal(reduceNodes(corner, [], 10), null, 'a turn over 30 degrees keeps its node');
+});
 
 test('TODO 140a: bezierEnt (the Pen) makes a Bezier SPLINE from its control points, open or closed, with the given layer', () => {
   const P = [[0, 0], [10, 0], [20, 0], [30, 0], [30, 10], [30, 20], [30, 30]];

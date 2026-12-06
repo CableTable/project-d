@@ -2111,14 +2111,19 @@ function setTool(id) {
   if (id === 'dimension') state.msg = dimPrompt();
   if (id === 'balloon') state.msg = balPrompt();
   if (id === 'leader') state.msg = ldrPrompt();
-  state.nodes = null;
+  state.nodes = null; state.reduceNodes = null;
   if (id === 'shape') state.msg = 'Shape: click a node of a selected object, then drag a node to move all selected nodes. Shift+click adds or removes a node. A box selects several nodes';
   if (id === 'measure') state.msg = 'Measure: click the first point (it snaps to ends and centres)';
   if (id === 'measure' && curLay()) { state.mode = 'select'; state.rotCopy = false; selectSheet(false); }
   if (id === 'step') state.msg = curLay() ? null : 'Step and repeat is on a layout tab: New layout, or Add to layout';
   if (id === 'contour') { state.msg = null; placeContourPanel(); }
   if (id !== 'select' && id !== 'pan' && ui.cmdUI) ui.cmdUI.ran(id === 'rect' ? 'rectangle' : id);       // Space on the drawing repeats it
-  renderCommand(); renderEdit(); paintOverlay();
+  const shapeBarWasHidden = ui.shapebar.hidden;
+  renderCommand(); renderEdit();
+  // Keep hit-testing in step with the canvas when the Shape property bar changes its height.
+  if (shapeBarWasHidden === ui.shapebar.hidden) paintOverlay();
+  else if (view.fitted) fit();
+  else applyView();
 }
 
 function buildZoomLevel() {
@@ -3876,12 +3881,12 @@ function canvasViewRows(tab) {
     canvasRow('Previous', zoomPrevious, 'ZP', !tab?.viewHist?.length && 'There is no earlier view on this tab'),
     canvasRow('Extents', canvasCommand('fit'), 'Ctrl+0', noView)])];
 }
-function drawingMenuRows(d, p) {
+function drawingMenuRows(d, p, includeClose = true) {
   const partial = Ed.connectedSelection(edIndex(d), d.sel, Ed.chainTol(drawBox(d.fl), d.factor)).size > d.sel.size;
   const connect = ['Select connected', () => selectConnected(d)], actions = selHasPart(d) ? [['Extract part…', extractPart], ['Keep only this', keepSelection]] : [];   // a dimension alone is not a part
   return [...(partial ? [connect, ...actions] : [...actions, connect]),       // a part of a longer outline is picked: Select connected comes first
     ['Duplicate', duplicate, 'Ctrl+D'],
-    ...([...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
+    ...(includeClose && [...d.sel].some((i) => { const t = d.raw.entities[i]; return ['LINE', 'ARC', 'LWPOLYLINE'].includes(t?.type) && !GR.shapeOf(t).closed; }) ? [['Close', () => setTool('close')]] : []),       // an open object is picked: Close it (the Ends option as last set)
     ['Measure from here', () => { setTool('measure'); measurePoint(d, p, false); }]];
 }
 /** TODO 392a: AutoCAD's Default and Edit menus, with this tab's own actions at the top. */
@@ -5975,7 +5980,7 @@ const DO = {
   redo: () => undoCurrent(true),
   paste: pasteSelection,
   pasteorig: pasteInPlace,
-  history: () => showHistory(), selectall: () => selectAll(), qselect: startQuickSelect, delete: () => (curLay() ? deletePlaced() : deleteSelection()),
+  history: () => showHistory(), selectall: () => selectAll(), reducenodes: startReduceNodes, qselect: startQuickSelect, delete: () => (curLay() ? deletePlaced() : deleteSelection()),
   fit: fitView, zoomwindow: zoomWindow, zoomselection: zoomSelection, zoomprevious: zoomPrevious, rulers: () => setRulers(!state.rulers), properties: () => toggleProps(),
   wireframe: () => toggleWireframe(), dotcross: toggleDotCross,
   shortcuts: () => showShortcuts(),
@@ -6425,7 +6430,7 @@ function hidIdx(d) {
 }
 /** Entities not painted: the one a grip is dragging (the overlay draws it) and the ones hidden one by one in the Objects tab. */
 function hideNow(d) {
-  const drag = d && state.grip && state.grip.d === d ? gripShown(state.grip) : [];
+  const drag = d && state.grip && state.grip.d === d ? gripShown(state.grip) : [...(reduceRun(d)?.next.keys() || [])];
   const move = state.drawingRotate?.drag || state.entityDrag;
   if (!d || (!drag.length && !move?.items && !(d.hid && d.hid.size))) return null;
   const out = new Set(hidIdx(d) || []);
@@ -6516,7 +6521,8 @@ function paintOverlay(gesture = false) {
     let key = null;
     if (d?.lay) {
       if (!state.hidden.parts) {
-        const drag = pdrag?.moved ? pdrag.idxs : null, gripped = new Set(state.grip && state.grip.d.vlay === d ? gripShown(state.grip).map((e) => state.grip.d.at.get(state.grip.ents ? state.grip.ents.get(e) : state.grip.ent)) : []);       // the objects a grip drags are drawn by the overlay only
+        const reduce = state.reduceNodes && reduceRun(gripDoc()), drag = pdrag?.moved ? pdrag.idxs : null;
+        const gripped = new Set(reduce ? [...reduce.next.keys()].map((i) => reduce.d.at.get(reduce.ents[i])) : state.grip && state.grip.d.vlay === d ? gripShown(state.grip).map((e) => state.grip.d.at.get(state.grip.ents ? state.grip.ents.get(e) : state.grip.ent)) : []);       // the objects previewed in the overlay
         const hiDim = gripDoc()?.layDim?.p;       // the selected dimension is drawn solid in the selection colour (TODO 345b3)
         const mark = cssVar('--mark', '#c2410c'), selection = cssVar('--selection', '#4f46e5');
         for (const p of placedNow) {
@@ -6797,11 +6803,12 @@ function layOverlay(c, d, base, marks, lifted) {
 /** part: 'over' paints only what goes on top of the drawing (selection, marks, previews) on a base already on the canvas, 'base' only the drawing; afterBase(drawn), when given, is called between the drawing and that rest. The snap marker is painted last (TODO 339). */
 function paintEditable(c, d, base, marks, part, afterBase, due) {
   const ed = state.text.ed?.d === d && state.text.ed.dim ? state.text.ed : null;
+  const reducing = reduceRun(d)?.next;
   const dragSnap = state.paste?.d === d ? state.paste.to : state.entityDrag?.d === d && state.entityDrag.to, paste = state.paste;
   if (dragSnap?.[2]) marks = [[dragSnap[0], dragSnap[1], dragSnap[2], true]];
   const move = state.drawingRotate?.drag || state.entityDrag || (state.grip?.d === d && state.grip.move) || (modLive() && ['move', 'copy', 'stretch', 'array', 'rotate', 'scale', 'mirror', 'align'].includes(state.mod.kind) ? state.mod.move : null);
   const o = { ...base, fl: ed ? ed.dim.fl : d && d.fl, off: base.cmpOff || d && d.off, factor: d ? d.factor : 1,
-    bg: d && bgLive(d), hl: d ? ((state.drawingRotate?.drag?.items || state.entityDrag?.items) ? null : (state.grip && state.grip.d === d && state.grip.next ? d.hl.filter((it) => !gripShown(state.grip).includes(it.e)) : textSel(d) ? d.hl.filter((it) => it.k !== 't') : ed ? d.hl.filter((it) => it.e !== ed.e || it.k !== 't') : d.hl)) : null, hide: hideNow(d), marks: marks || (drawLive() && state.drawHover && state.drawHover[2] ? [[state.drawHover[0] / d.factor, state.drawHover[1] / d.factor, state.drawHover[2], true]] : state.grip && state.grip.d === d && state.grip.to && state.grip.to[2] ? [[state.grip.to[0], state.grip.to[1], state.grip.to[2], true]] : null), marksLast: !!(move?.items || paste?.d === d && paste.from), dim: previewDim(d), gaps: d && d.ed && editable() ? (d.gapShow ? Ed.gapMarks(gapsOf(d), true) : []) : null,
+    bg: d && bgLive(d), hl: reducing?.size ? d.hl.filter((it) => !reducing.has(it.e)) : d ? ((state.drawingRotate?.drag?.items || state.entityDrag?.items) ? null : (state.grip && state.grip.d === d && state.grip.next ? d.hl.filter((it) => !gripShown(state.grip).includes(it.e)) : textSel(d) ? d.hl.filter((it) => it.k !== 't') : ed ? d.hl.filter((it) => it.e !== ed.e || it.k !== 't') : d.hl)) : null, hide: hideNow(d), marks: marks || (drawLive() && state.drawHover && state.drawHover[2] ? [[state.drawHover[0] / d.factor, state.drawHover[1] / d.factor, state.drawHover[2], true]] : state.grip && state.grip.d === d && state.grip.to && state.grip.to[2] ? [[state.grip.to[0], state.grip.to[1], state.grip.to[2], true]] : null), marksLast: !!(move?.items || paste?.d === d && paste.from), dim: previewDim(d), gaps: d && d.ed && editable() ? (d.gapShow ? Ed.gapMarks(gapsOf(d), true) : []) : null,
     contour: d && d.cRes && state.tool === 'contour' ? d.cRes.polys : null,
     contourCol: d && d.cRes ? contourColour(d).replace('var(--text)', workDark() ? '#ededef' : '#18181b') : null, contourDash: contourStyle().dash,
     markCol: cssVar('--mark', '#c2410c'),
@@ -10105,7 +10112,7 @@ function drawOvl(paint = false) {
   if (ui.gripHint) {
     const gh = d && (d.lay ? gd : d), grips = gh && gripOn(gh) ? gripList(gh) : [];
     ui.gripHint.hidden = !grips.length;
-    ui.gripHint.textContent = state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends' : grips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels' : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels';
+    ui.gripHint.textContent = reduceRun(gh) ? 'Release the slider or press Enter to apply · Esc cancels' : state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends' : grips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels' : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels';
   }
   const t = ui.tip;
   for (const key of ['length', 'angle']) {
@@ -12991,7 +12998,106 @@ const shapeKeys = (d) => { const N = state.nodes; return N && N.doc === curDoc()
 function shapeSet(d, keys) {
   state.nodes = { doc: curDoc(), selKey: [...d.sel].join(), keys };
   note(`${keys.size} node${keys.size === 1 ? '' : 's'} selected`);
+  if (state.tool === 'shape') renderShapeBar();
   paintOverlay();
+}
+
+function buildShapeBar() {
+  const button = (label, fn, attrs = {}) => h('button', { class: 'btn sm', type: 'button', onclick: fn, ...attrs }, label);
+  ui.shapeAll = button('Select all nodes', selectAll, { title: 'Select all nodes (Ctrl+A)' });
+  ui.shapeReduce = button('Reduce nodes', startReduceNodes, { 'aria-controls': 'shape-tolerance', 'aria-expanded': 'false' });
+  const range = ui.reduceRange = h('input', { type: 'range', min: -2, max: 1, step: 0.001, 'aria-label': 'Tolerance slider', 'data-testid': 'reduce-nodes-slider' });
+  const value = ui.reduceValue = h('input', { class: 'fld short', type: 'number', min: 0.01, max: 10, step: 'any', required: true, 'aria-label': 'Tolerance value in drawing units', 'data-testid': 'reduce-nodes-value' });
+  let drag = null;
+  range.addEventListener('pointerdown', (e) => { if (e.button === 0) drag = { id: e.pointerId, run: state.reduceNodes }; });
+  window.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== drag?.id) return;
+    const { run } = drag;
+    drag = null;
+    requestAnimationFrame(() => { if (run === state.reduceNodes) endReduceNodes(true); });
+  });
+  range.addEventListener('pointercancel', () => { drag = null; endReduceNodes(false); });
+  range.addEventListener('input', () => previewReduction(+(10 ** +range.value).toPrecision(4)));
+  value.addEventListener('input', () => {
+    ui.reduceApply.disabled = !value.validity.valid;
+    if (!ui.reduceApply.disabled) previewReduction(value.valueAsNumber, true);
+  });
+  for (const input of [range, value]) input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); if (!ui.reduceApply.disabled) endReduceNodes(true); }
+  });
+  return ui.shapebar = h('div', { class: 'propbar shapebar', hidden: true, role: 'group', 'aria-label': 'Shape properties', 'data-testid': 'shape-bar' },
+    h('span', { class: 'name' }, 'Shape'), ui.shapeAll, ui.shapeReduce,
+    ui.reduceControls = h('div', { class: 'shape-tolerance', id: 'shape-tolerance', hidden: true },
+      h('label', { class: 'lbl' }, 'Tolerance', range), value, ui.reduceApply = button('Apply', () => endReduceNodes(true))));
+}
+
+function reduceTargets(d) {
+  const keys = shapeKeys(d), by = new Map();
+  for (const key of keys) {
+    const [i, id] = key.split(':');
+    const index = +i;
+    if (!by.has(index)) by.set(index, []);
+    by.get(index).push(id);
+  }
+  return new Map([...d.sel].flatMap((i) => {
+    const ent = d.raw.entities[i];
+    return (!keys.size || by.has(i)) && !lockedEnt(d, i) && (ent?.type === 'LWPOLYLINE' || SHP.bezierOf(ent)) ? [[i, by.get(i) || []]] : [];
+  }));
+}
+
+function reduceRun(d) {
+  const run = state.reduceNodes;
+  return run && d && run.d === d && run.doc === curDoc() && run.ents === d.raw.entities && run.sel === d.sel && run.keys === shapeKeys(d) && !state.grip ? run : null;
+}
+
+function renderShapeBar() {
+  const d = gripDoc(), on = gripOn(d) && !d.layDim && !state.grip, run = on && reduceRun(d);
+  if (!run) state.reduceNodes = null;
+  ui.shapeAll.disabled = !on || !gripList(d).some((g) => g.kind !== 'handle' && !lockedEnt(d, g.e));
+  ui.shapeReduce.disabled = !on || !reduceTargets(d).size;
+  ui.shapeReduce.setAttribute('aria-expanded', String(!!run));
+  ui.reduceControls.hidden = !run;
+}
+
+function startReduceNodes() {
+  if (state.tool !== 'shape') setTool('shape');
+  const d = gripDoc(), targets = state.tool === 'shape' && gripOn(d) && !d.layDim && !state.grip && reduceTargets(d);
+  if (!targets?.size) { note('Reduce nodes needs a selected polyline or Bezier outline'); return; }
+  if (!reduceRun(d)) {
+    state.reduceNodes = { d, doc: curDoc(), ents: d.raw.entities, sel: d.sel, keys: shapeKeys(d), targets };
+    ui.reduceApply.disabled = false;
+    previewReduction(0.1);
+    renderShapeBar();
+  }
+  ui.reduceRange.focus();
+}
+
+function previewReduction(tol, typed = false) {
+  const run = reduceRun(gripDoc());
+  if (!run) return;
+  ui.reduceRange.value = Math.log10(tol);
+  if (!typed) { ui.reduceValue.value = tol; ui.reduceApply.disabled = false; }
+  // The DXF coordinates use drawing units. factor converts the displayed tolerance to millimetres.
+  const units = run.d.factor === 1 ? `${tol} mm` : `${tol} drawing units (${+(tol * run.d.factor).toPrecision(4)} mm)`;
+  ui.reduceRange.setAttribute('aria-valuetext', units);
+  ui.reduceValue.title = units;
+  run.next = new Map();
+  for (const [i, ids] of run.targets) {
+    const result = SHP.reduceNodes(run.ents[i], ids, tol);
+    if (result) run.next.set(i, result.ent);
+  }
+  paintOverlay();
+}
+
+function endReduceNodes(apply) {
+  const run = reduceRun(gripDoc());
+  state.reduceNodes = null;
+  renderShapeBar();
+  paintOverlay();
+  if (!run) return;
+  if (!apply) note('Reduce nodes cancelled');
+  else if (!run.next.size) note('No nodes can be removed at this tolerance');
+  else if (shapeEdit(run.d, run.next, 'Reduce nodes', new Set())) note('Nodes reduced. Ctrl+Z undoes it');
 }
 /** A box drag with the Shape tool (a, b: drawing points of d): the nodes inside are selected (Shift adds); with nothing selected the box picks the objects first. */
 function shapeBox(d, a, b, add) {
@@ -13104,7 +13210,8 @@ function shapeMenu(e) {
   }
   have.delete(null);
   const edit = (map, label) => () => { if (shapeEdit(d, new Map([...map].map(([i, r]) => [i, r.ent])), label, new Set([...map].flatMap(([i, r]) => (r.ids || by.get(i)).map((id) => i + ':' + id))))) note(`${label}: ${map.size} object${map.size === 1 ? '' : 's'}. Ctrl+Z undoes it`); };
-  const objects = hasNodes && !m && d === editable() ? drawingMenuRows(d, toDrawing(d, e.clientX, e.clientY)) : [];
+  const objects = hasNodes && !m && d === editable() ? drawingMenuRows(d, toDrawing(d, e.clientX, e.clientY), false) : [];
+  const canReduce = reduceTargets(d).size > 0;
   popMenu(e.clientX, e.clientY, [
     ['Break at node', () => { const all = [...cuts.values()].flat(), n = all.length, w = all.every((x) => x.type === 'SPLINE') ? 'spline' : 'polyline'; if (shapeReplace(d, cuts, 'Break at node')) note(`Break at node: ${n} open ${w}${n === 1 ? '' : 's'}. Ctrl+Z undoes it`); }, null, cuts.size > 0, null, cuts.size ? null : breakWhy],
     ['Join nodes', () => { if (shapeReplace(d, new Map([[ents[gs[1].e], []], [ents[gs[0].e], [join.result]]]), join.label, ents[gs[0].e])) note(join.label === 'Close' ? 'Join nodes: the object is closed. Ctrl+Z takes it back' : 'Join nodes: 2 objects are 1 now. Ctrl+Z takes it back'); }, null, !join.why, null, join.why],
@@ -13112,6 +13219,7 @@ function shapeMenu(e) {
     ['To curve', edit(curve, 'To curve'), null, curve.size > 0, null, curve.size ? null : curveWhy],
     ['To line', edit(lined, 'To line'), null, lined.size > 0, null, lined.size ? null : lineWhy],
     ['Select all nodes', selectAll, 'Ctrl+A', hasNodes, null, hasNodes ? null : 'Select an object with nodes'],
+    ['Reduce nodes', startReduceNodes, null, canReduce, null, canReduce ? null : 'Select nodes on a polyline or Bezier outline'],
     '-',
     ...NODE_TYPES.map((t) => [((have.size === 1 && have.has(t)) ? '✓ ' : '  ') + t, edit(typed[t].map, `${t} node`), null, typed[t].map.size > 0, null, typed[t].map.size ? null : typed[t].why]),
     ...(objects.length ? ['-', ...objects] : [])]);
@@ -13404,6 +13512,16 @@ function gripOvl(d, out, k, grips) {
     return null;
   }
   if (!gripOn(d)) return null;
+  const reduce = reduceRun(d);
+  if (reduce?.next.size) {
+    for (const ent of reduce.next.values()) {
+      const shape = previewShape(ent, d.factor);
+      if (shape) out.push(s('path', { class: 'gr-new', transform: drawingTransform(d), d: DR.svgPath(shape, state.sheetH), 'data-testid': 'reduce-nodes-preview' }));
+    }
+    const nodes = [...d.sel].flatMap((i) => lockedEnt(d, i) ? [] : SHP.nodesOf(reduce.next.get(i) || d.raw.entities[i]).map((n) => ({ ...n, e: i })));
+    for (const n of GR.capGrips(nodes)) grips.push(square([n.x, n.y], false, n.e + ':' + n.id));
+    return null;
+  }
   const list = gripList(d);
   for (const x of list.filter((x) => x.group)) {
     const move = state.entityDrag?.d === d && x.group.members.every((i) => state.entityDrag.sel.has(i)) ? state.entityDrag : null;
@@ -13543,6 +13661,7 @@ function editKey(e) {
   }
   const d = editable();
   if (e.key === 'Escape') {
+    if (state.reduceNodes) { e.preventDefault(); e.stopPropagation(); endReduceNodes(false); return; }
     if (state.distributeRect) { e.preventDefault(); state.distributeRect = null; ui.cmdUI.escape(); note('Distribute cancelled'); paintOverlay(); return; }
     if (state.arrangePoint) { e.preventDefault(); state.arrangePoint = null; trackClear(); ui.cmdUI.escape(); note('Align cancelled'); paintOverlay(); return; }
     if (state.paste) { e.preventDefault(); ui.cmdUI.escape(); cancelPaste(); return; }
@@ -14946,6 +15065,9 @@ function renderEdit() {
   renderPropsPanel(on ? d : null);
   if (ui.matchHint) { ui.matchHint.hidden = !state.match; if (state.match) ui.matchHint.textContent = 'Match properties · source: ' + matchWords(state.match.d.raw.entities[state.match.src]) + ' · click what should change · Esc ends'; }
   const tb = textBarOn(d);
+  const shape = state.tool === 'shape' && !!curDoc();
+  ui.shapebar.hidden = !shape;
+  if (shape) renderShapeBar();
   ui.selTransforms.hidden = !on || !d.sel.size;
   ui.selbar.hidden = !on || tb;                             // always there on a drawing tab (or the text bar in its place), so the drawing does not jump when something is picked
   ui.textbar.hidden = !tb; if (tb) renderTextBar();
@@ -15502,7 +15624,7 @@ async function init() {
   try { const v = Number(localStorage.getItem('pd-baldock-height')); if (Number.isFinite(v) && v >= 90) state.balDock.h = Math.min(v, window.innerHeight * 0.6); } catch { /* ignore */ }
   const balDock = buildBalloonDock();                      // before the canvas: its picture-only chip and sheet switcher sit on the canvas
   app.append(h('div', { class: 'shell' },
-    buildMenus(), buildTabs(), buildRibbon(), buildPartRibbon(), buildSelbar(), buildTextbar(),
+    buildMenus(), buildTabs(), buildRibbon(), buildPartRibbon(), buildSelbar(), buildTextbar(), buildShapeBar(),
     h('div', { class: 'main' }, buildRail(), buildCanvas(), buildPanel(), buildSwatchStrip()),
     balDock, cmdLog, buildStatus()));
   document.querySelector('.rail').hidden = !ribbon.rail;
