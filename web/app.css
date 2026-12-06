@@ -100,6 +100,26 @@ a { color: var(--accenttext); } a:hover { color: var(--text); }
 .ribbon-titles { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; background: var(--ribbon); border-block: 1px solid var(--line2); overflow-x: auto; }
 .ribbon-titles button { flex: none; height: 20px; border: 1px solid var(--line2); border-radius: 4px; background: none; font-size: 11px; cursor: pointer; }
 .ribbon.flyout .ribbon-body { position: absolute; top: 100%; left: 0; max-width: 100%; min-width: 300px; box-shadow: 0 6px 12px var(--shadow); }
+@media (min-width: 1251px) {
+  .ribbon-body[data-contents$='Home'] .ribbon-group { padding-inline: 3px; }
+  .ribbon-body[data-contents$='Home'] .ribbon-gtitle { margin-inline: -3px; }
+  .ribbon-body[data-contents$='Home'] .ribbon-groupbody { gap: 1px; }
+  .ribbon-body[data-contents$='Home'] .ribbon-big { width: min-content; min-width: 40px; }
+  .ribbon-body[data-contents$='Home'] .ribbon-small { gap: 3px; padding-inline: 2px; }
+  .ribbon-body[data-contents$='Home'] .ribbon-field > span { min-width: 42px; }
+  .ribbon-body[data-contents$='Home'] .ribbon-field select { width: 80px; }
+  .ribbon-body[data-contents$='Home'] [data-panel='Layers'] .ribbon-groupbody { flex-direction: column; }
+  .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-groupbody {
+    display: grid; grid-template-rows: repeat(3, 21px); grid-auto-flow: column; align-items: stretch; padding-top: 1px;
+  }
+  .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-stack { grid-row: span 3; padding-top: 0; }
+  .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-big {
+    flex-direction: row; width: auto; padding: 0 2px; white-space: nowrap;
+  }
+  .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-big svg { width: 15px; height: 15px; }
+  .ribbon-body[data-contents='layoutHome'] [data-panel='Modify'] .flyout { position: static; }
+  .ribbon-body[data-contents='layoutHome'] [data-panel='Modify'] [aria-label='Contour'] { grid-row-start: 1; }
+}
 @media (max-width: 1100px) {
   .ribbon-body[data-contents='drawingHome'] .ribbon-group { padding-inline: 3px; }
   .ribbon-body[data-contents='drawingHome'] .ribbon-gtitle { margin-inline: -3px; }
@@ -626,6 +646,18 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .selbar .name, .selbar [data-testid=sel-layer] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 120px; }
 .selbar .name { flex-shrink: 0; }
 .selbar > label, .sel-transforms, .selbar > .btn { flex-shrink: 0; }
+@media (min-width: 1251px) {
+  .selbar { gap: 4px; padding-inline: 10px; }
+  .selbar .fld { padding-inline: 4px; }
+  .selbar > label .fld { width: 56px; }
+  .sel-transforms, .selbar .lbl.inline { gap: 4px; }
+  .sel-transforms [data-testid=sel-x], .sel-transforms [data-testid=sel-y] { width: 58px; }
+  .sel-transforms [data-testid=sel-rotation] { width: 36px; }
+  .sel-transforms [data-testid=sel-scale] { width: 40px; }
+  .sel-transforms [data-testid=sel-width] { width: 82px; }
+  .selbar .btn { padding-inline: 8px; }
+  .selbar .selection-commands .ib { width: 22px; }
+}
 @media (max-width: 1250px) {
   .selbar { gap: 4px; padding: 0 20px 0 8px; }   /* 20 px kept clear on the right: with a wider font the layer label (min-width 0, ellipsis) gives way first */
   .selbar .fld { width: 56px; }
@@ -1308,8 +1340,9 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line
 .cb-echo:hover { border-color: var(--accent); }
 .cb-echo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .cb-hint { margin-left: 8px; margin-right: 6px; white-space: nowrap; }
+@media (min-width: 1281px) { .status .cb-echo { min-width: calc(7ch + 36px); } }
 @media (max-width: 1280px) { .status .cb-hint, .status .cb-echo-text { display: none; } }       /* narrow: the echo is its icon only */
-@media (max-width: 1400px) { .status { gap: 2px; } .status .lbl + .lbl, .status .tool-chip { margin-left: 6px; } .status .tool-chip { padding: 1px 4px; } .status .tog { padding: 0 4px; } }       /* narrow: leave room for Snap preview and the PDF sheet chip with wider fonts */
+@media (max-width: 1440px) { .status { gap: 2px; } .status .lbl + .lbl, .status .tool-chip { margin-left: 6px; } .status .tool-chip { padding: 1px 4px; } .status .tog { padding: 0 4px; } }       /* leave room for Command, Snap preview and the PDF sheet chip with wider fonts */
 @media (max-width: 1100px) { .status { gap: 1px; padding: 0 4px; } .status .lbl + .lbl, .status .tool-chip { margin-left: 0; } .status .tog { padding: 0 3px; } .status .cb-echo { display: none; } .status .coords { min-width: 160px; } .status .layer-info { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } }       /* Leave room for Snap preview, DYN and the PDF sheet chip; typing still opens the bar. */
 
 /* TODO 34: R12 Shortcuts, using the same tokens as the mock-up. */

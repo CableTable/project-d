@@ -1489,6 +1489,101 @@ try {
       assert.ok(tabNames.compare.includes('Compare'), 'compare: the Compare tab: ' + tabNames.compare);
     } finally { await context.close(); }
   });
+  await step('TODO 411a: ribbon, selection and Command fit at 1440 × 900 and 1920 × 1080', async () => {
+    // Control counts measured on 6d0ee4e8. The Part tab has one placed part selected.
+    const drawing = { Home: 42, Draw: 16, Modify: 30, Annotate: 6, View: 14, Output: 4 };
+    const layout = { Home: 40, Layout: 10, View: 14, Output: 4, Part: 18 };
+    const compare = { Home: 36, Compare: 9, View: 14, Output: 4 };
+    const raw = newDoc(4);
+    for (let i = 0; i < 19; i++) {
+      const x = -110.25 + 30 * (i % 5), y = -138.90 + 30 * Math.floor(i / 5);
+      addEntities(raw, dxfPoly([[x, y], [x + 20, y], [x + 20, y + 15], [x, y + 15]], { closed: true }));
+    }
+    const lay = newLayout('Fit 411a');
+    lay.parts.plate = makePart('plate', 'Plate', raw);
+    lay.placed = [{ partId: 'plate', x: 200, y: 200, rot: 0 }];
+    const clipped = (locator) => locator.evaluateAll((els) => els.filter((el) => {
+      const r = el.getBoundingClientRect(), host = el.closest('.ribbon-body')?.getBoundingClientRect();
+      return !el.offsetParent || !r.width || !r.height || el.scrollWidth > el.clientWidth ||
+        r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight ||
+        (host && (r.left < host.left || r.right > host.right || r.bottom > host.bottom));
+    }).map((el) => el.getAttribute('aria-label') || el.dataset.testid || el.textContent.trim()));
+    const failures = [];
+    for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+      const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+      const p = await context.newPage(), q = (id) => p.getByTestId(id);
+      const rb = p.locator('.ribbon-body'), echo = q('cmd-echo').locator('.cb-echo-text');
+      const tab = (name) => p.locator('[data-ribbon-tab]').getByText(name, { exact: true });
+      const open = async (name, doc) => {
+        await q('picker').setInputFiles({ name, mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
+        await waitTab(p, name);
+      };
+      const fits = async (locator, count, label) => {
+        const where = `${width} × ${height} ${label}`;
+        assert.equal(await locator.count(), count, where);
+        const names = await clipped(locator);
+        if (names.length) failures.push(`${where}: ${names.join(', ')}`);
+      };
+      const ribbonFits = async (kind, counts) => {
+        assert.deepEqual(await p.locator('[data-ribbon-tab]').allTextContents(), Object.keys(counts));
+        for (const [name, count] of Object.entries(counts)) {
+          await tab(name).click();
+          // A single placed part lacks the controls that require a multi-selection.
+          await fits(rb.locator(':is(button, input, select):not([hidden], [hidden] *)'), count, `${kind} / ${name} ribbon`);
+        }
+        await tab('Home').click();
+      };
+      const selectionFits = async (kind) => {
+        await becomes(() => q('sel-name').textContent(), '19 selected', kind + ' selection count');
+        await becomes(() => q('sel-x').inputValue(), '-110.25', kind + ' X value');
+        await becomes(() => q('sel-y').inputValue(), '-138.90', kind + ' Y value');
+        await fits(q('bar-keep').or(q('sel-x')).or(q('sel-y')), 3, `${kind} selection`);
+      };
+      const homeFits = async (kind, hasLayer) => {
+        await tab('Home').click();
+        await fits(rb.getByRole('button', { name: 'Lengthen', exact: true }), 1, `${kind} Lengthen`);
+        if (hasLayer) await fits(rb.getByLabel('Current layer', { exact: true }), 1, `${kind} Layer`);
+        await fits(echo, 1, `${kind} Command`);
+      };
+      try {
+        await p.goto(URL_);
+        await q('start-tab').click();
+        await q('start-screen').waitFor();
+        await echo.filter({ hasText: /^Command$/ }).waitFor();
+        await homeFits('Start', true);
+        await ribbonFits('Start', drawing);
+
+        await open('fit-drawing.dxf', raw);
+        await p.keyboard.press('Control+a');
+        await homeFits('Drawing', true);
+        await q('cmd-echo').click();
+        await q('cmd-input').fill('line'); await q('cmd-input').press('Enter');
+        await q('cmd-hist').filter({ hasText: /^Command: LINE\b/ }).waitFor({ state: 'attached' });
+        await selectionFits('Drawing');
+        await fits(q('cmd-fade').locator('.cb-fade-rows > div').filter({ hasText: /^Command:\s*line$/i }), 1, 'active Command: LINE');
+        if (width === 1440 && process.argv.includes('--shots')) {
+          const path = join(shotDir, '411a-editor.png');
+          await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
+        }
+        await p.keyboard.press('Escape');
+        await ribbonFits('Drawing', drawing);
+
+        await open('fit-layout.dxf', layoutRaw(lay));
+        await homeFits('Layout', false);
+        await p.keyboard.press('Control+a');
+        await ribbonFits('Layout', layout);
+
+        await p.locator('[data-menu=File]').click();
+        await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click();
+        await waitTab(p, 'Compare');
+        await p.keyboard.press('Control+a');
+        await selectionFits('Compare');
+        await homeFits('Compare', true);
+        await ribbonFits('Compare', compare);
+      } finally { await context.close(); }
+    }
+    assert.deepEqual(failures, [], failures.join('\n'));
+  });
   await step('TODO 67a: sheet and gripper Alignment guides, SNAP, Alt, Shift, Esc and one-step undo', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     // TODO 201: isolate box alignment fallback from object snaps at these old fixture positions.
