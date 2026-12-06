@@ -107,7 +107,7 @@ export function encode(set, meta = {}) {
 /** { set, dropped } from a sidecar's text, every field checked (a bad item is dropped, not trusted), or { error }. */
 export function decode(text) {
   let o;
-  try { o = JSON.parse(text); } catch { return { error: 'not a balloons file (not JSON)' }; }
+  try { o = JSON.parse(text); } catch { return { error: 'not a balloons file. It is not JSON' }; }
   if (!o || typeof o !== 'object' || o.kind !== KIND || o.v !== 1 || !Array.isArray(o.items)) return { error: 'not a Project D balloons file' };
   const items = [];
   let dropped = 0;

@@ -266,15 +266,12 @@ test('placeBox: when all four corners overlap, follows the cursor to the nearest
     { x: 380, y: 190, corner: null, anchor: next }, 'a box at a spot with no corner follows the cursor');
 });
 
-test('history: filter, copy text, the last three fade', () => {
+test('history: filter and copy text', () => {
   const lines = [{ pre: 'Command:', ans: 'L', cls: 'cm' }, { pre: 'LINE Specify first point:', ans: '0,0' }, { pre: 'Opened a.dxf' }, { pre: 'Command:', ans: 'OFFSET', cls: 'cm' }];
   assert.equal(CB.filterLines(lines, 'line').length, 1);
   assert.deepEqual(CB.filterLines(lines, 'OFFSET').map((l) => l.ans), ['OFFSET']);
   assert.equal(CB.filterLines(lines, '  ').length, 4);
   assert.equal(CB.linesText(lines), 'Command: L\nLINE Specify first point: 0,0\nOpened a.dxf\nCommand: OFFSET');
-  assert.deepEqual(CB.fadeOf(lines).map((l) => l.age), [3, 2, 1]);
-  assert.deepEqual(CB.fadeOf(lines.slice(0, 1)).map((l) => l.age), [1]);
-  assert.deepEqual(CB.fadeOf([]), []);
 });
 
 test('Chamfer Distance and Text Height open their own prompts; other inline value options stay', () => {

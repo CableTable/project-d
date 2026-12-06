@@ -89,7 +89,7 @@ export function askRecover(text, copies) {
     const dis = h('button', { class: 'btn', type: 'button', 'data-testid': 'recover-discard' }, 'Discard');
     const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Recover unsaved work', 'data-testid': 'recover-dialog' },
       h('strong', { 'data-testid': 'recover-text' }, text),
-      h('span', { class: 'lbl' }, 'Copies the app kept itself, from before it was closed without saving. Your files are not touched.'),
+      h('span', { class: 'lbl' }, 'The app kept these copies itself, from before it closed without saving. Your files are not touched.'),
       h('ul', { class: 'reclist' }, copies.map((c) => h('li', null, c.name + ' (' + c.kind + ', ' + RC.timeText(c.t) + ')'))),
       h('div', { class: 'row end' }, dis, rec));
     const back = h('div', { class: 'pop-back', 'data-testid': 'recover-back' }, dlg);
@@ -178,5 +178,5 @@ export async function offerRecovery() {
     }
   }
   showDoc();
-  note((n === copies.length ? `Recovered ${n} unsaved ${n === 1 ? 'drawing' : 'drawings'}. Save them to keep the changes` : `Recovered ${n} of ${copies.length}: the rest could not be read`) + (picture ? '. Balloons kept; open the PDF or picture again for the background picture' : '') + [...reasons].map((reason) => '. ' + reason).join(''));
+  note((n === copies.length ? `Recovered ${n} unsaved ${n === 1 ? 'drawing' : 'drawings'}. Save them to keep the changes` : `Recovered ${n} of ${copies.length}. The rest could not be read`) + (picture ? '. Balloons kept. Open the PDF or picture again for the background picture' : '') + [...reasons].map((reason) => '. ' + reason).join(''));
 }

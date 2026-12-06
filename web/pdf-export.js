@@ -30,7 +30,7 @@ export function parseScale(text) {
 
 /** More pages than PAGE_CAP: `pages` is how many it would have been. */
 export class PageCapError extends RangeError {
-  constructor(pages) { super(`Too many pages (${pages}): pick a bigger paper or a smaller scale`); this.pages = pages; }
+  constructor(pages) { super(`Too many pages (${pages}): select a bigger paper or a smaller scale`); this.pages = pages; }
 }
 export const PART_BORDER = 10;                                       // round a part on its own page, mm
 export const TILE = { overlap: 10 };                                // tile overlap, mm

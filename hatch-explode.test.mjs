@@ -50,12 +50,12 @@ test('solid and gradient hatches are refused, counted as not exploded, and stay 
 
 test('100,000 output lines are accepted; more are refused with the exact count', () => {
   assert.equal(explodeHatch(hatch({ a: 0, spacing: .0005 })).length, 100000);
-  assert.throws(() => explodeHatch(hatch({ a: 0, spacing: .0004 })), /Hatch too dense to explode \(125000 lines\)/);
+  assert.throws(() => explodeHatch(hatch({ a: 0, spacing: .0004 })), /Hatch too dense to explode\. It has 125000 lines/);
 });
 
 test('TODO 155i1: extremely dense hatch stops counting after 1,000,000 lines', () => {
   const started = performance.now();
-  assert.throws(() => explodeHatch(hatch({ a: 0, spacing: 1e-6 })), { message: 'Hatch too dense to explode (more than 1,000,000 lines)' });
+  assert.throws(() => explodeHatch(hatch({ a: 0, spacing: 1e-6 })), { message: 'Hatch too dense to explode. It has more than 1,000,000 lines' });
   assert.ok(performance.now() - started < 2000, 'dense refusal finishes within two seconds');
 });
 

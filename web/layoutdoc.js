@@ -593,7 +593,7 @@ export function autoFit(lay, picked = [], max = Infinity) {
     shiftLayout(next, dx, dy, h - lay.s.sheetH);
     const after = placedAll(next).filter((p) => p.src === 'grid');
     // under 1 mm: the room rounding up to whole mm adds
-    if (after.length !== copies.length || after.some((p, i) => Math.abs(p.x - copies[i].x - dx) >= 1 || Math.abs(p.y - copies[i].y - dy) >= 1)) return { error: 'Auto fit: the grid would move; Apply it first' };
+    if (after.length !== copies.length || after.some((p, i) => Math.abs(p.x - copies[i].x - dx) >= 1 || Math.abs(p.y - copies[i].y - dy) >= 1)) return { error: 'Auto fit: the grid would move. Apply it first' };
     // everything else takes the grid's leftover too, so it keeps its place against the grid
     return { w, h, dx: r6(after[0].x - copies[0].x), dy: r6(after[0].y - copies[0].y) };
   }
@@ -695,7 +695,8 @@ export function cleanSettings(s) {
     fit: s.fit !== false, rows: Math.min(MAX_LINE, Math.max(1, Math.floor(num(s.rows, 1)))), cols: Math.min(MAX_LINE, Math.max(1, Math.floor(num(s.cols, 1)))),     // rows / cols per line: the step-and-repeat limit, so a saved Fit result reads back as saved
     extraRows: gaps(s.extraRows), extraCols: gaps(s.extraCols), gridPart: typeof s.gridPart === 'string' ? s.gridPart : null,
     ...(typeof s.gridPart === 'string' && Number.isSafeInteger(s.gridPerSet) && s.gridPerSet > 1 && { gridPerSet: s.gridPerSet }),
-    ...(typeof s.gridPart === 'string' && Number.isFinite(s.gridOffset) && s.gridOffset >= 0.5 && s.gridOffset <= 50 && { gridOffset: s.gridOffset }),
+    ...(typeof s.gridPart === 'string' && Number.isFinite(s.gridOffset) && s.gridOffset >= 0.5 && s.gridOffset <= 50
+      && { gridOffset: s.gridOffset, ...(['cols', 'rows'].includes(s.gridPair) && { gridPair: s.gridPair }) }),
     guides: cleanGuides(s.guides), guidesShow: s.guidesShow !== false, guidesLock: s.guidesLock === true,
     attmode: [0, 1, 2].includes(s.attmode) ? s.attmode : 1,
     jumboL: num(s.jumboL, 0, 0), jumboW: num(s.jumboW, 0, 0), rollW: num(s.rollW, 0, 0), rollLen: num(s.rollLen, 0, 0),
@@ -784,7 +785,7 @@ function layoutFromMeta(raw, name) {
       ...(typeof p.gid === 'string' && p.gid ? { gid: p.gid } : {}) }));        // gid: the applied grid the copy belongs to
   lay.grids = cleanGrids(m.grids, lay);
   if (m.autoPlan && typeof m.autoPlan === 'object') lay.autoPlan = m.autoPlan;     // cleaned where it is read (autoplandlg.js autoPlanTyped)
-  if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) { lay.s.gridPart = null; delete lay.s.gridPerSet; delete lay.s.gridOffset; }
+  if (lay.s.gridPart && !lay.parts[lay.s.gridPart]) { lay.s.gridPart = null; delete lay.s.gridPerSet; delete lay.s.gridOffset; delete lay.s.gridPair; }
   for (const pm of parts) if (pm.obj === true && lay.parts[pm.id]) {
     const part = lay.parts[pm.id]; part.obj = true;       // an object kept as a block brings its layer colour back too
     for (const e of part.raw.entities) if (raw.layers[e.layer]) layersOf(lay)[e.layer] = raw.layers[e.layer];

@@ -13,5 +13,6 @@
   "hq": "E:/Project B/Claude/rook-hq",
   "support": "E:/Project B/Claude/support",
   "runsFrom": 41,
-  "kit": "E:/Project B/Claude/rook-kit"
+  "kit": "E:/Project B/Claude/rook-kit",
+  "ordersFrom": 245
 }

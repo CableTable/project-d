@@ -1,22 +1,14 @@
-// The floating command bar (TODO 47, mock-up R12b Option B): the bar at the cursor, the last three command lines at the bottom centre
-// of the canvas, the F2 history drawer, and the echo button of the status bar. The logic is in cmdbar.js (pure); this is the DOM.
+// The floating command bar, canvas message line, F2 history drawer and status bar echo. The logic is in cmdbar.js (pure); this is the DOM.
 // Text from a file only ever goes in with textContent / h().
-import { h } from './dom.js';
+import { h, svgIcon } from './dom.js';
 import * as CB from './cmdbar.js';
 
-const NS = 'http://www.w3.org/2000/svg';
 const PATH = {
   term: 'M4 6l6 6-6 6M12 18h8', search: 'M5 11a6 6 0 1 0 12 0a6 6 0 1 0-12 0M16 16l4 4', close: 'M6 6l12 12M18 6L6 18',
   Draw: 'M4 20l4-1 11-11-3-3L5 16z', Annotate: 'M4 8v10M20 8v10M4 13h16', Edit: 'M20 12a8 8 0 1 1-3-6.2M20 4v5h-5',
   Layout: 'M5 5h8v8H5zM15 11l4 4-4 4', View: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0', File: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5',
 };
-function svg(name, size = 14) {
-  const el = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
-  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) el.setAttribute(k, String(v));
-  p.setAttribute('d', PATH[name] || PATH.term);
-  el.append(p);
-  return el;
-}
+const svg = (name, size = 14) => svgIcon(`<path d="${PATH[name] || PATH.term}"/>`, { size, cap: 'round', join: 'round' });
 
 /**
  * hooks: tab() → 'draw' | 'layout', active() → { label, prompt } | null (a command is on), submit(text) (the text goes to the command that is on, or
@@ -26,10 +18,11 @@ export function buildCmdUI(hooks) {
   const resolve = (text, tab = '') => CB.resolve(text, tab, hooks.commands());
   const suggest = (text, tab = '') => CB.suggest(text, tab, 6, hooks.commands());
   const lines = [], typed = [];                // the session's command lines { pre, ans, cls, run } (not saved), and what was typed at the bar
-  let lastName = '', echoName = '', echoAns = [], hi = 0, sugg = [], recall = -1, ptr = null, anchor = { x: 0, y: 0 }, cur = anchor, idle = 0;
-  let corner = null, nudge = null;
+  let lastName = '', echoName = '', echoAns = [], hi = 0, sugg = [], recall = -1, ptr = null, anchor = { x: 0, y: 0 }, cur = anchor;
+  let corner = null, nudge = null, messageTimer = 0;
+  const hints = { grip: '', match: '', hint: '' };
 
-  // the log the rest of the app writes to (tests and screen readers read these two); the sight of them is the fade and the drawer
+  // The log the rest of the app writes to (tests and screen readers read these two).
   const hist = h('div', { class: 'sr-only', 'data-testid': 'cmd-hist' });
   const prompt = h('span', { class: 'sr-only', 'data-testid': 'cmd-prompt', 'aria-live': 'polite' });
   const log = h('div', { class: 'sr-only-box' }, hist, prompt);
@@ -44,8 +37,8 @@ export function buildCmdUI(hooks) {
     h('div', { class: 'cb-in' }, svg('term'), lab, input, h('kbd', null, 'Esc')), promptEl, chips, rows, foot);
 
   const acts = h('div', { class: 'cb-acts' });
-  const fadeRows = h('div', { class: 'cb-fade-rows' });
-  const fade = h('div', { class: 'cfade', 'aria-label': 'Recent command lines', 'data-testid': 'cmd-fade' }, acts, fadeRows);
+  const messageText = h('div', { class: 'cb-message-text', hidden: true, 'data-testid': 'cmd-message-text' });
+  const messageLine = h('div', { class: 'cb-message', 'aria-label': 'Canvas message', 'data-testid': 'cmd-message' }, messageText, acts);
 
   const filter = h('input', { type: 'text', placeholder: 'Filter history…', 'aria-label': 'Filter history', autocomplete: 'off', spellcheck: 'false' });
   const body = h('div', { class: 'cb-drb', 'data-testid': 'cmd-history-lines' });
@@ -94,7 +87,7 @@ export function buildCmdUI(hooks) {
       ? [h('span', null, h('kbd', null, '↑'), h('kbd', null, '↓'), ' choose'), h('span', null, h('kbd', null, 'Tab'), ' or ', h('kbd', null, 'Enter'), ' accept'), lastName ? h('span', null, h('kbd', null, 'Space'), ' on an empty bar repeats ' + labelOf(lastName)) : null]
       : act ? [h('span', null, /angle/i.test(act.prompt) ? 'Type an angle, ' : 'Type a value, ', h('kbd', null, 'x,y'), ', ', h('kbd', null, '@dx,dy'), ' or ', h('kbd', null, '@len<angle')),
         (def = /<([^<>]+)>/.exec(act.prompt)) ? h('span', null, h('kbd', null, 'Enter'), ' takes <' + def[1] + '>') : h('span', null, h('kbd', null, 'Enter'), ' finishes the step')]
-        : [h('span', null, 'Type a command or its alias, e.g. ', h('kbd', null, 'L'), ' ', h('kbd', null, 'OFFSET')), lastName ? h('span', null, h('kbd', null, 'Space'), ' repeats ' + labelOf(lastName)) : null]));
+        : [h('span', null, 'Type a command or its alias, for example ', h('kbd', null, 'L'), ' ', h('kbd', null, 'OFFSET')), lastName ? h('span', null, h('kbd', null, 'Space'), ' repeats ' + labelOf(lastName)) : null]));
     place();
   }
 
@@ -104,13 +97,11 @@ export function buildCmdUI(hooks) {
     corner = null;
     bar.hidden = false; input.value = seed; hi = 0; recall = -1;
     update(); input.focus(); input.setSelectionRange(seed.length, seed.length);
-    fadeUp();
   }
   function close() {
     if (bar.hidden) return;
     bar.hidden = true; input.value = '';
     if (document.activeElement === input) input.blur();
-    fadeUp();
   }
 
   function openNudge(step, apply) {
@@ -147,19 +138,20 @@ export function buildCmdUI(hooks) {
     else if (ans && echoName) echoAns = [...echoAns, ans].slice(-2);       // the command and its last two answers, as the mock-up's "OFFSET  5  ·  Exit"
     echoSpan.textContent = echoName ? [echoName, echoAns.join('  ·  ')].filter(Boolean).join('  ') : 'Command';
     echo.title = echoSpan.textContent;
-    paintFade();
+    clearTimeout(messageTimer);
+    messageTimer = setTimeout(() => { messageTimer = 0; paintMessage(); }, cls === 'er' ? 9000 : 3000);
+    paintMessage();
     if (!drawer.hidden) paintDrawer();
   }
-  function paintFade() {
-    const f = CB.fadeOf(lines);
-    fadeRows.replaceChildren(...f.map((l) => h('div', { class: 'o' + l.age + (l.cls === 'er' ? ' er' : ''), title: l.pre + (l.ans ? ' ' + l.ans : '') }, h('span', null, l.pre), l.ans ? h('span', { class: 'ans' }, l.ans) : null)));
-    fadeUp();
-  }
-  /** The lines show for a while after a change (an error 9 s, so it can be read), then fade away; they stay while the bar or the drawer is open. */
-  function fadeUp() {
-    fade.classList.remove('idle');
-    clearTimeout(idle);
-    idle = setTimeout(() => { if (bar.hidden && drawer.hidden) fade.classList.add('idle'); }, lines.length && lines[lines.length - 1].cls === 'er' ? 9000 : 3000);
+  function paintMessage() {
+    const latest = messageTimer ? lines.at(-1) : null;
+    const kind = latest?.cls === 'er' ? 'error' : latest ? 'message' : Object.keys(hints).find((key) => hints[key]) || '';
+    const pre = hints[kind] || latest?.pre || '';
+    const ans = hints[kind] ? '' : latest?.ans;
+    messageText.dataset.kind = kind;
+    messageText.hidden = !kind;
+    messageText.title = ans ? pre + ' ' + ans : pre;
+    messageText.replaceChildren(pre, ...(ans ? [h('span', { class: 'ans' }, ans)] : []));
   }
 
   /** A line the bar sends: a picked option, a typed answer, a command by name or a highlighted suggestion. */
@@ -198,7 +190,7 @@ export function buildCmdUI(hooks) {
       else if (e.key === 'ArrowDown' && recall >= 0) { recall--; input.value = recall >= 0 ? typed[typed.length - 1 - recall] : ''; update(); }
     } else if (e.key === ' ' && !e.ctrlKey && !e.altKey && !e.metaKey && CB.spaceIsEnter(input.value, act && act.label, hooks.tab(), hooks.commands())) { e.preventDefault(); go(input.value); }
   });
-  for (const el of [bar, drawer, acts]) for (const ev of ['pointerdown', 'pointermove', 'wheel', 'dblclick', 'contextmenu']) el.addEventListener(ev, (e) => e.stopPropagation());       // the canvas under them gets none of it
+  for (const el of [bar, drawer]) for (const ev of ['pointerdown', 'pointermove', 'wheel', 'dblclick', 'contextmenu']) el.addEventListener(ev, (e) => e.stopPropagation());       // the canvas under them gets none of it
   bar.addEventListener('focusout', () => setTimeout(() => { if (!bar.hidden && !bar.contains(document.activeElement)) close(); }));
 
   // every message the app puts in the prompt line is a line of the history (a moving readout settles first)
@@ -217,16 +209,21 @@ export function buildCmdUI(hooks) {
   filter.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); toggleHistory(false); } });       // Esc in the filter shuts the drawer (the page's Esc ignores fields)
   function toggleHistory(on = drawer.hidden) {
     drawer.hidden = !on;
-    if (on) { paintDrawer(); fadeUp(); filter.focus(); }
+    if (on) { paintDrawer(); filter.focus(); }
     else if (document.activeElement === filter) filter.blur();
   }
   async function copyHistory() {
-    try { await navigator.clipboard.writeText(CB.linesText(lines)); hooks.say(`History copied: ${lines.length} lines`); } catch { hooks.say('Could not copy: select the lines in the history and copy them'); }
+    try { await navigator.clipboard.writeText(CB.linesText(lines)); hooks.say(`History copied: ${lines.length} lines`); } catch { hooks.say('Could not copy. Select the lines in the history and copy them'); }
   }
 
   return {
-    hist, prompt, log, input, bar, fade, drawer, acts, echo, hint,
+    hist, prompt, log, input, bar, messageLine, drawer, acts, echo, hint,
     message: (text) => addLine(text),
+    setHint: (kind, text = '') => {
+      if (hints[kind] === text) return;
+      hints[kind] = text;
+      paintMessage();
+    },
     status: (text) => {
       hint.classList.toggle('cycling', !!text);
       hint.replaceChildren(...(text ? [text] : ['Just start typing on the drawing · ', h('kbd', null, 'F2'), ' history']));

@@ -31,7 +31,7 @@ export function openAttributes(ent, blocks, save, auto = null, revision = null) 
     } });
     const prompt = h('input', { type: 'text', class: 'fld', 'aria-label': 'Prompt', value: draft.prompt, oninput: () => { draft.prompt = prompt.value; } });
     ok.disabled = !validTag(draft.tag);
-    contents.push(h('label', null, 'Tag', tag), h('span', { class: 'lbl' }, 'Required; no spaces.'), h('label', null, 'Prompt', prompt));
+    contents.push(h('label', null, 'Tag', tag), h('span', { class: 'lbl' }, 'Required. No spaces.'), h('label', null, 'Prompt', prompt));
   } else {
     contents.push(h('div', { class: 'attribute-block' }, h('span', { class: 'lbl' }, 'Block'), h('strong', null, blockName(ent))));
     const body = h('tbody');

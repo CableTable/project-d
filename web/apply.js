@@ -8,7 +8,7 @@ import { polylines } from './compare.js';
 import { hull as convexHull, outlineOf } from './nestshape.js';
 import { polyAt } from './nest.js';
 import { baseName } from './savepath.js';
-import { markGeometry, stepRepeat, usableArea, TOL } from './layout.js';
+import { gridPlacement, markGeometry, stepRepeat, usableArea, TOL } from './layout.js';
 import { titlePartOf } from './titleblock.js';
 import { newDoc, addLayer, addBlock, addEntities, insert, rect, roundRect, line, circle } from './dxf-write.js';
 
@@ -46,7 +46,7 @@ export function hullOf(fl, space, factor) {
 
 /** Where each copy's INSERT goes, y up: [{ x, y, rot }]. A rotated copy is turned 90° clockwise, as the preview shows it. */
 export function placements(L, sheetH) {
-  return L.positions.map((p) => L.rotated ? { x: p.x, y: sheetH - p.y, rot: 270 } : { x: p.x, y: sheetH - p.y - L.partH, rot: 0 });
+  return L.positions.map((p) => gridPlacement(p, L.partW, L.partH, sheetH, L.rotated));
 }
 
 /**
@@ -55,7 +55,7 @@ export function placements(L, sheetH) {
  */
 export function slotMats(part, L) {
   const f = part.factor || 1, [x0, y0] = part.box;
-  return L.positions.map((p) => L.rotated
+  return L.positions.map((p) => p.turned ? placedMat(part, gridPlacement(p, L.partW, L.partH, 0, L.rotated), 0) : L.rotated
     ? [0, f, f, 0, p.x - y0 * f, p.y - x0 * f]
     : [f, 0, 0, -f, p.x - x0 * f, p.y + L.partH + y0 * f]);
 }
@@ -92,7 +92,7 @@ export const gridPlacements = (L, sheetH, partId) => placements(L, sheetH).map((
 // ---- applied grids (TODO 283): the copies Apply makes keep a grid id (placement.gid); lay.grids[gid] holds that grid's settings and
 // its slots ({ x, y, rot, r, c }: where each copy was laid, row r from the top, column c from the left), so "Update grid" can lay them again.
 /** The step-and-repeat settings the panel shows and edits for an applied grid. */
-export const GRID_KEYS = ['gridPart', 'fit', 'rows', 'cols', 'gapX', 'gapY', 'rotate', 'align', 'extraRows', 'extraCols', 'gridPerSet', 'gridOffset'];
+export const GRID_KEYS = ['gridPart', 'fit', 'rows', 'cols', 'gapX', 'gapY', 'rotate', 'align', 'extraRows', 'extraCols', 'gridPerSet', 'gridOffset', 'gridPair'];
 
 /** Fixed outside contours in sheet mm, y up. The title block keeps its rectangular footprint. */
 export function gridFixed(lay, placed = lay.placed) {
@@ -124,8 +124,8 @@ const same = (a, b) => Math.abs(a - b) < 1e-6;
 const turn = (r) => ((r || 0) % 360 + 360) % 360;
 /** What decides where an applied grid's copies sit: its settings (GRID_KEYS) and the sheet's usable area. Equal to G.sig = nothing to lay again. */
 export const gridSig = (lay, G) => {
-  // Keep the same signature for grids saved before Sets counts or Contour offset.
-  const keys = GRID_KEYS.filter((k) => (k !== 'gridPerSet' || G.gridPerSet > 1) && (k !== 'gridOffset' || G.gridOffset > 0));
+  // Keep the same signature for grids saved before Sets counts, Contour offset or turned pairs.
+  const keys = GRID_KEYS.filter((k) => (k !== 'gridPerSet' || G.gridPerSet > 1) && (k !== 'gridOffset' || G.gridOffset > 0) && (k !== 'gridPair' || G.gridPair));
   return JSON.stringify([...keys.map((k) => G[k]), usableArea(lay.s), gridArea(lay).occupied]);
 };
 

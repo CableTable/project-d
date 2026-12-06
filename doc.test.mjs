@@ -175,8 +175,8 @@ test('bigFileAsk (T273a): exactly 50 MB is fine, one byte more asks; several big
   const MB = 1024 * 1024;
   assert.equal(BIG_FILE, 50 * MB);
   assert.equal(bigFileAsk([{ name: 'a.dxf', size: 50 * MB }, { name: 'b.dxf', size: 0 }]), null);
-  assert.equal(bigFileAsk([{ name: 'a.dxf', size: 50 * MB + 1 }]), 'a.dxf is 50 MB: big drawings may open slowly and some tools may lag. Open it?');
-  assert.equal(bigFileAsk([{ name: 'a.dxf', size: 111 * MB }, { name: 'small.dxf', size: 1 }]), 'a.dxf is 111 MB: big drawings may open slowly and some tools may lag. Open it?');
+  assert.equal(bigFileAsk([{ name: 'a.dxf', size: 50 * MB + 1 }]), 'a.dxf is 50 MB. Big drawings may open slowly and some tools may lag. Open it?');
+  assert.equal(bigFileAsk([{ name: 'a.dxf', size: 111 * MB }, { name: 'small.dxf', size: 1 }]), 'a.dxf is 111 MB. Big drawings may open slowly and some tools may lag. Open it?');
   const q = bigFileAsk([{ name: 'a.dxf', size: 60 * MB }, { name: 'b.dwg', size: 70 * MB }, { name: 'c.dxf', size: 2 * MB }]);
   assert.match(q, /^2 files are big \(a\.dxf 60 MB, b\.dwg 70 MB\)/);
   assert.doesNotMatch(q, /c\.dxf/);

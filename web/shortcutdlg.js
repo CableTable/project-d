@@ -1,16 +1,12 @@
 // R12: DOM only. Binding rules and PGP interchange live in shortcuts.js.
-import { h } from './dom.js';
+import { h, icon, svgIcon } from './dom.js';
 import { COMMANDS } from './cmdbar.js';
 import * as SC from './shortcuts.js';
 import { withExt } from './savepath.js';
 
 const LABELS = { rrect: 'Rounded rectangle', dimlinear: 'Linear dimension', dimradius: 'Radius dimension', dimdiameter: 'Diameter dimension', dimangular: 'Angular dimension', dimstyle: 'Dimension style', newlayout: 'New layout', saveas: 'Save As', selectall: 'Select all', mx: 'Mirror X', my: 'Mirror Y', pdf: 'PDF / Print', history: 'Undo history', closetab: 'Close tab', nexttab: 'Next tab', previoustab: 'Previous tab' };
 const label = (n) => LABELS[n] || n[0].toUpperCase() + n.slice(1);
-function glyph(path, size = 14) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(svg.namespaceURI, 'path');
-  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
-  p.setAttribute('d', path); svg.append(p); return svg;
-}
+const glyph = (path, size = 14) => svgIcon(`<path d="${path}"/>`, { size, cap: 'round', join: 'round' });
 const lock = () => glyph('M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3', 11);
 
 export function openShortcuts(current, save) {
@@ -50,7 +46,7 @@ export function openShortcuts(current, save) {
     lastEdited.alias = lastEdited.key = '';
     const parsed = SC.parsePgp(text, draft);
     draft = parsed.draft; listening = '';
-    status.textContent = `Imported draft · ${parsed.skipped} lines skipped (unknown commands or invalid lines). Save to apply.`;
+    status.textContent = `Imported draft · ${parsed.skipped} lines skipped. They are unknown commands or invalid lines. Save to apply.`;
     update();
   }
   const picker = h('input', { type: 'file', accept: '.pgp', hidden: true, 'data-testid': 'shortcuts-picker', onchange: async () => {
@@ -84,7 +80,7 @@ export function openShortcuts(current, save) {
     } catch (err) { status.textContent = 'Import failed: ' + (err.message || err); }
   });
   const dlg = h('section', { class: 'pop-dialog sc-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Shortcuts', 'data-testid': 'shortcuts-dialog' },
-    h('header', { class: 'sc-head' }, h('div', { class: 'sc-title' }, h('b', null, 'Shortcuts'), h('span', { class: 'chp' }, 'Aliases + keys'), h('span', { class: 'spacer' }), button('×', finish, { class: 'sc-icon', 'aria-label': 'Close shortcuts' })), h('p', null, 'Type an alias, or press a key combination. Use commas for more aliases. Extra keys work beside the main key, also for the reserved ones.')),
+    h('header', { class: 'sc-head' }, h('div', { class: 'sc-title' }, h('b', null, 'Shortcuts'), h('span', { class: 'chp' }, 'Aliases + keys'), h('span', { class: 'spacer' }), button(icon('close', 14), finish, { class: 'sc-icon', 'aria-label': 'Close shortcuts' })), h('p', null, 'Type an alias, or press a key combination. Use commas for more aliases. Extra keys work beside the main key, also for the reserved ones.')),
     h('div', { class: 'sc-filters' }, h('label', { class: 'sc-search' }, glyph('M5 11a6 6 0 1 0 12 0a6 6 0 1 0-12 0M16 16l4 4', 12), search), category, count),
     h('div', { class: 'sc-tablewrap' }, h('table', null, h('colgroup', null, [22, 9, 18, 20, 26, 5].map((w) => h('col', { style: `width:${w}%` }))), h('thead', null, h('tr', null, ['Command', 'Category', 'Aliases', 'Key', 'Extra keys', ''].map((x) => h('th', { scope: 'col', 'aria-label': x ? null : 'Reset row' }, x)))), tbody)),
     status,
@@ -100,7 +96,7 @@ export function openShortcuts(current, save) {
       listening = c.name; listenField = 'key'; status.textContent = `Listening for ${label(c.name)} · Previous key: ${draft[c.name].key || 'none'} · Press the full combination. Esc cancels capture.`; update();
     }, { class: 'sc-key', 'aria-label': label(c.name) + ' key', disabled: SC.fixedKey(c.name), title: SC.fixedKey(c.name) ? 'Reserved: this key stays available.' : 'Press keys…' });
     const chips = h('span', { class: 'sc-chips' });
-    const plus = button('+', () => {
+    const plus = button(icon('plus', 12), () => {
       listening = c.name; listenField = 'extra'; status.textContent = `Listening for an extra key of ${label(c.name)} · Press the full combination. Esc cancels capture.`; update();
     }, { class: 'sc-key sc-plus', 'aria-label': 'Add extra key to ' + label(c.name), title: 'Add an extra key' });
     const dot = h('span', { class: 'sc-dot', title: 'Changed' }, '●');
@@ -126,10 +122,10 @@ export function openShortcuts(current, save) {
       r.key.replaceChildren(...(SC.fixedKey(c.name) ? [lock()] : []), listenKey ? '● Press a key… Esc to cancel' : b.key || 'Press keys…');
       r.key.classList.toggle('sc-listening', listenKey); r.key.classList.toggle('sc-assigned', !!b.key);
       r.input.disabled = busy; r.key.disabled = busy || SC.fixedKey(c.name);
-      r.chips.replaceChildren(...b.extra.map((k) => h('span', { class: 'sc-chip', 'data-key': k }, k, button('×', () => {
+      r.chips.replaceChildren(...b.extra.map((k) => h('span', { class: 'sc-chip', 'data-key': k }, k, button(icon('close', 11), () => {
         draft[c.name].extra = draft[c.name].extra.filter((x) => x !== k); update(); r.plus.focus();
       }, { class: 'sc-chip-x', 'aria-label': `Remove extra key ${k} from ${label(c.name)}`, disabled: busy }))));
-      r.plus.textContent = listenExtra ? '● Press a key… Esc to cancel' : '+'; r.plus.classList.toggle('sc-listening', listenExtra); r.plus.disabled = busy;
+      r.plus.replaceChildren(listenExtra ? '● Press a key… Esc to cancel' : icon('plus', 12)); r.plus.classList.toggle('sc-listening', listenExtra); r.plus.disabled = busy;
       r.warnings.replaceChildren(); r.warningRow.hidden = true;
     }
     for (const conflict of conflicts) {
@@ -162,7 +158,7 @@ export function openShortcuts(current, save) {
   function onKey(e) {
     if (listening) {
       e.preventDefault(); e.stopPropagation();
-      if (e.key === 'Escape') { listening = ''; status.textContent = 'Capture cancelled; previous key kept.'; update(); return; }
+      if (e.key === 'Escape') { listening = ''; status.textContent = 'Capture cancelled. The previous key stays.'; update(); return; }
       const key = SC.eventKey(e);
       if (key == null) return;
       const name = listening, reason = SC.keyReason(key); listening = '';

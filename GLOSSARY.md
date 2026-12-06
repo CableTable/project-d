@@ -59,6 +59,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 **Align to a point**: Choose Relative to Point..., press an Align button, then click a snapped point or type X,Y. The chosen edge or centre meets that point's X or Y. Works with one object; Esc cancels and one Undo restores the move.
 
 **Command bar**: The floating input near the cursor for commands, coordinates and clickable options, with full history available through F2. Where: `DECISIONS.md`, Command bar. Avoid: Fixed bottom command line.
+**Canvas message line**: The strip below the drawing area that shows the current hint or latest command message. F2 opens the command history. Where: `DECISIONS.md`, Canvas message line (TODO 411b).
 **Cursor field**: One editable or read-only box by the cursor or on the drawing beside the segment: Length and Angle take typing (Tab switches), Δx and Δy show live. Before the first point the editable fields are absolute X and Y; comma switches later chain points to coordinate entry. Rectangle and Rounded rectangle use Width and Height at the other corner, signed toward the cursor. Where: `DECISIONS.md`, Dynamic input (TODO 69), Dynamic input fields on the drawing (TODO 155t). Avoid: Command bar.
 **Dynamic input**: The tag beside the cursor during point prompts showing length, angle, Δx and Δy (absolute X and Y before the first point; Width and Height at a rectangle's other corner), where typed numbers go instead of the command bar; F12 or DYN turns it on and off. Where: `DECISIONS.md`, Dynamic input (TODO 69); `TODO.md`, item 69. Avoid: Cursor tag, Live numbers.
 **Dynamic prompt**: The command bar's current prompt for a number or option, shown in the Dynamic input tag. A number prompt has one entry field; an option-only prompt has text and no field. Enter there is the same as Enter in the command bar. Where: `DECISIONS.md`, Dynamic input for every tool (TODO 106). Avoid: Prompt box.
@@ -109,9 +110,19 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Material**: A named stock the user keeps on this PC, holding its Jumbo sheet size, its Jumbo roll width, or both, picked when a layout is started. Where: `rook-hq/runs63/grill-377.md` (TODO 377).
 
-**Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for the print sizes that get the most parts from the Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d).
+**Auto plan**: The search over ranges of ups, gaps, grippers and extra gap for print sizes on a Jumbo sheet or Jumbo roll. Where: `web/autoplan.js`; `rook-hq/runs61/grill-364d.md` (TODO 364d), `rook-hq/runs67/grill-413.md` (TODO 413).
+
+**Scrap %**: The percentage of the print sheet not occupied by parts, including the area taken by gaps and grippers. For a cut into strips, the areas of its print sheets and parts are summed before calculating the percentage.
+
+**Utilisation %**: The percentage of the jumbo sheet or a metre of roll covered by parts. For This sheet, it is the percentage of the print sheet covered by parts.
+
+**Jumbo unused**: The jumbo sheet area outside its print sheets, in cm².
+
+**Roll unused %**: The percentage of the roll width outside its print sheets.
 
 **Contour offset**: An Auto plan spacing choice that sets the minimum distance between outside contours, in mm. Where: `DECISIONS.md`, Auto plan contour offset spacing (TODO 409).
+
+**Turned pair**: A plain part beside a copy turned 180° so their outlines can nest. Auto plan tries pairs along columns or rows in one-part Fill with Contour offset. Where: `DECISIONS.md`, Auto plan turned pairs (TODO 414).
 
 **Near row**: An amber-marked Auto plan result from the separate pass with reduced gap or grippers. The **Tolerance** sets the largest permitted reduction in mm. Where: `rook-hq/runs64/grill-405.md` (TODO 405).
 
@@ -380,6 +391,7 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 **POLYLINE**: The older DXF polyline form with separate VERTEX records, distinct from LWPOLYLINE and sometimes carrying mesh data. Where: `web/drawing.js`, `web/dxf-write.js`.
 
 **Snap**: Places a picked point on supported drawing features such as endpoints, midpoints, centres or the nearest point on a line. Where: `DECISIONS.md`, Snap. Avoid: Grid fit.
+**Snap override**: A snap type for the next point only. None takes the next point without snapping. Pick an override with Shift+right-click or from Snap overrides in the command menu. Where: `DECISIONS.md`, TODO 390 and 392c.
 **Snap preview**: The chip beside SNAP that shows the nearest ticked snap marker and its type name while hovering in Select mode, with SNAP on and no drag. Off by default and remembered on this PC; clicks and selection stay unchanged. Where: `DECISIONS.md`, TODO 212.
 **Nearest snap**: The lowest-priority snap: the closest point on a line, arc, circle, ellipse, polyline or spline under the pointer, drawn as an hourglass; ends, middles and centres win when they are in reach. Where: `DECISIONS.md`, Nearest snap. Avoid: On-line snap.
 
@@ -533,6 +545,14 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Node**: A point of an object the Shape tool edits: a polyline's vertex, a line's or an arc's end, a circle's quadrant (not a segment middle or a centre). An end node is the first or last vertex of an open object (Join nodes takes two of them). A Bezier node (see **Handle**) has a type: **Cusp** (the two handles are free), **Smooth** (collinear, lengths free) or **Symmetrical** (collinear, equal length); a handle drag keeps it (Smooth turns the other handle, Symmetrical mirrors it). Where: `web/shape.js` `nodesOf`, `nodeType`, `setNodeType`.
 
-**Pen tool**: The tool (`pen`, in Draw beside Polyline; no short word, `p` stays Polyline) that draws a SPLINE node by node: a click is a corner node (its segments straight), a click-drag a Symmetrical node (the pointer is its handle, free of snaps; Shift locks the angle). Enter, Space, a double-click or a right-click ends and keeps the path, Esc cancels all of it, `U` drops the last node, a click on node 1 (or `c`) closes it, a drag on node 1 shapes the closing segment first. Always a Bezier SPLINE, also when every node is a corner. Works on Drawings, Layout objects and Compare. Where: `web/draw.js` kind `pen`, `toEntity` case `spline`; `DECISIONS.md` Pen tool (TODO 140a).
+**Reduce nodes** (`reducenodes`) removes eligible nodes from the selected outlines within a tolerance in drawing units. The Shape tool previews the result and applies it in one Undo step. Open ends, polyline arc endpoints and Bezier cusps are kept. Where: `web/shape.js` `reduceNodes`.
+
+**Close outline** joins the two end nodes of one selected open polyline or Bezier SPLINE.
+
+**Select all nodes** selects every node of the objects selected in the Shape tool.
+
+**To curve** converts an outline into a Bezier SPLINE. On a polyline, it targets the segments after the selected nodes or the whole outline when no node is selected. Straight segments stay straight until a handle is dragged. Where: `web/shape.js` `toCurve`.
+
+**Pen tool**: The tool (`pen`, in Draw beside Polyline; no short word, `p` stays Polyline) that draws a SPLINE node by node: a click is a corner node (its segments straight), a click-drag a Symmetrical node (the pointer is its handle, free of snaps; Shift locks the angle). Enter, Space, a double-click or Enter in the right-click menu ends and keeps the path, Esc cancels all of it, `U` drops the last node, a click on node 1 (or `c`) closes it, a drag on node 1 shapes the closing segment first. Always a Bezier SPLINE, also when every node is a corner. Works on Drawings, Layout objects and Compare. Where: `web/draw.js` kind `pen`, `toEntity` case `spline`; `DECISIONS.md` Pen tool (TODO 140a).
 
 **Handle**: The control point beside a Bezier node that sets the curve's direction there (two per segment, on the thirds of a straight one; the Shape tool shows a selected node's and drags it, the Pen tool makes it from a drag). Where: `web/shape.js` `handlesOf`.

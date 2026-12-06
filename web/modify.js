@@ -511,7 +511,7 @@ export function trimShape(sh, edges, pick, quick = false) {
   const P = pathOf(sh), n = P.segs.length;
   if (P.segs.some((s) => dist(s.a, s.b) < 1e-9)) return { error: 'The polyline has a side without length' };
   const cs = cutParams(P, edges.map(pathOf));
-  if (!cs.length) return quick ? { shapes: [], removed: sh } : { error: 'Nothing crosses it here: pick a part between cutting edges' };     // Quick: an object nothing crosses goes whole
+  if (!cs.length) return quick ? { shapes: [], removed: sh } : { error: 'Nothing crosses it here: select a piece between cutting edges' };     // Quick: an object nothing crosses goes whole
   const up = closest(P, pick).u;
   let pieces, removed;
   if (!P.closed) {

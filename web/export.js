@@ -123,7 +123,7 @@ export function paintPage(canvas, page, box, colours, view, margins) {
 export function openExport(host) {
   if (document.querySelector('.pdlg-back')) return;
   const src = host.source();
-  if (!src) { host.note('Nothing to export: open a drawing first'); return; }
+  if (!src) { host.note('Nothing to export. Open a drawing first'); return; }
   const date = today();
   const part = !!src.part, settings = part ? partSettings : layoutSettings;        // Part: the drawing and its dimensions alone, three ways
   let selectionOnly = false, selCut = true, srcFull = { ...src, date, name: baseName(src.name) };
@@ -333,7 +333,7 @@ export function openExport(host) {
   const B = settings.batch;
   const { folderRow, extRow, list, saveTo, renderList } = batchFolder({ B, t, inApp, note: host.note, prefix: 'pdf', onChange: () => refresh(),
     unsupported: (type) => type === 'dxf' ? '' : type === 'dwg' ? 'DWG: open it in a tab first' : 'CorelDRAW: not built yet',
-    empty: inApp ? 'No drawings here yet. Browse to a folder.' : 'No drawings yet. Browse to a folder (the PDFs go to Downloads).' });
+    empty: inApp ? 'No drawings here yet. Browse to a folder.' : 'No drawings yet. Browse to a folder. The PDFs go to Downloads.' });
   ref.mode = sel([['same', 'Same as “This layout”'], ['check', 'Check print, A4 fit'], ['plain', 'Sheet size 1:1, no film options']], B.mode, (v) => { B.mode = v; refresh(); }, { 'data-testid': 'pdf-batch-mode' });      // refresh: an invalid custom scale blocks Convert in "Same as This layout" only
   const batchBody = h('div', { class: 'pd-batch' }, folderRow, extRow, list,
     h('div', { class: 'pd-two' },
@@ -354,7 +354,7 @@ export function openExport(host) {
   ref.go = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'pdf-go', onclick: () => run(false) }, 'Save PDF');
   const dlg = h('div', { class: 'pdlg', role: 'dialog', 'aria-label': 'PDF export', 'aria-modal': 'true', 'data-testid': 'pdf-dialog' },
     h('div', { class: 'pd-head' }, h('h1', null, 'PDF / Print'),
-      h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', style: 'margin-left:auto;width:32px;padding:0;justify-content:center', 'data-testid': 'pdf-close', onclick: close }, '×')),
+      h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', style: 'margin-left:auto;width:32px;padding:0;justify-content:center', 'data-testid': 'pdf-close', onclick: close }, icon('close', 14))),
     h('div', { class: 'pd-tabs', role: 'tablist' }, ref.tabOne, ref.tabBatch),
     oneBody, batchBody,
     h('div', { class: 'pd-footer' }, ref.foot,
@@ -406,7 +406,7 @@ export function openExport(host) {
     srcFull.date = today();
     ref.marginError.hidden = true;
     const showScaleError = (msg) => { ref.scaleError.textContent = msg; ref.scaleError.hidden = !msg; };
-    showScaleError(badScale ? 'Type a scale like 1 : 50 or 2% (from 1 : 1000 to 1000 : 1)' : '');
+    showScaleError(badScale ? 'Type a scale like 1 : 50 or 2%. The range is from 1 : 1000 to 1000 : 1' : '');
     ref.scaleBox.setAttribute('aria-invalid', String(badScale));
     try { plan = planPdf(planSrc(), o); }
     catch (err) {
@@ -422,7 +422,7 @@ export function openExport(host) {
     if (badScale) { ref.print.disabled = true; ref.go.disabled = true; }
     const p0 = plan.pages[0], oneCheck = check || (custom && !p0.tile);       // a custom page that is one page is a check print at the typed scale
     fillMargins();
-    if (!part) for (const k of ['sheetSizeGripper', 'labelGap']) { ref[k].disabled = !oneCheck; ref[k].title = oneCheck ? '' : custom ? 'Needs one page: pick a bigger paper or a smaller scale' : 'Check print only'; }
+    if (!part) for (const k of ['sheetSizeGripper', 'labelGap']) { ref[k].disabled = !oneCheck; ref[k].title = oneCheck ? '' : custom ? 'Needs one page. Use a bigger paper or a smaller scale' : 'Check print only'; }
     if (document.activeElement !== ref.scaleBox) ref.scaleBox.value = check ? scaleText(p0.scale) : settings.scaleText;     // Check print / Scaled to fit: its computed scale, read out
     const typed = parseScale(settings.scaleText);
     ref.scaleOther.textContent = check ? '= ' + percentText(p0.scale) : custom && typed ? '= ' + (settings.scaleText.includes('%') ? scaleText(typed) : percentText(typed)) : '';
@@ -493,7 +493,7 @@ export function openExport(host) {
     const prev = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdf-full-prev', onclick: () => go(settings.pageIdx - 1) }, 'Previous');
     const next = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdf-full-next', onclick: () => go(settings.pageIdx + 1) }, 'Next');
     const fit = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdf-full-fit', onclick: () => { view = FIT; show(); } }, 'Fit');
-    const closeBtn = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', 'data-testid': 'pdf-full-close', onclick: () => closeFull() }, '×');
+    const closeBtn = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', 'data-testid': 'pdf-full-close', onclick: () => closeFull() }, icon('close', 14));
     // Scale and margins: the dialog's own settings, validation and remembered values (typeScale / editMargin); the dialog repaints this bar through refresh
     const scaleBox = h('input', { class: 'fld', type: 'text', style: 'width:90px', 'aria-label': 'Scale', 'data-testid': 'pdf-full-scale' });
     scaleBox.addEventListener('input', () => typeScale(scaleBox.value));
