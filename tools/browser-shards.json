@@ -4,6 +4,7 @@
   "TODO 222a: drawing unit ft / ft-in: typed 3'6\", switching keeps the geometry, a DXF in feet, the sidecar": 3.38,
   "TODO 73: hover tooltips teach aliases and keys; F3 / F7 / F8 flip chips, F9 Wireframe and F12 Dynamic input; fields keep their keys": 1.55,
   "ribbon: each panel once per tab": 0.94,
+  "TODO 411d: line icons and control names across Drawings, Layouts and Compare": 1.47,
   "TODO 67a: sheet and gripper Alignment guides, SNAP, Alt, Shift, Esc and one-step undo": 2.69,
   "TODO 67b: other-part edges and centres, finite guides, copy exclusions, hidden/locked skip and Esc": 1.74,
   "TODO 67c: part gap labels, live decimals, nearest target, cleanup and mid-drag light / dark": 1.31,

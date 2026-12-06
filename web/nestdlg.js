@@ -105,7 +105,7 @@ export function openNest(cfg) {
     h('div', { class: 'pd-head' }, h('h1', null, 'Auto-nest'),
       h('span', { class: 'lbl', 'data-testid': 'nest-sub' }, `${cfg.layName} · sheet ${fmt(cfg.sheetW)} × ${fmt(cfg.sheetH)} mm · gripper ${fmt(cfg.grips.bottom)} mm · gap ${fmt(cfg.gap)} mm`),
       h('span', { style: 'flex:1' }),
-      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: close }, '×')),
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: close }, icon('close', 14))),
     h('div', { class: 'pd-body' }, left, right), foot);
   const back = h('div', { class: 'pdlg-back' }, dlg);
 

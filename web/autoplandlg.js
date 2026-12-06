@@ -1,7 +1,7 @@
 // autoplandlg.js — the Auto plan dialog (TODO 364e1, 373a): the parts ticked, ranges, the live count, Run in autoplan-worker.js, the top
 // plans in a table; a row clicked is applied to the layout (364e2, 373c). The search is autoplan.js (pure), for two or more parts autoplanmany.js
 // (with no jumbo, on this sheet). Part names come from files, so they go in as text, via h().
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, mergeManyRows, searchClearances, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
@@ -631,7 +631,7 @@ export function openAutoPlan(cfg) {
 
   const dlg = h('div', { class: 'pdlg autoplandlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Auto plan', 'data-testid': 'ap-dialog', 'data-state': 'idle' },
     h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }),
-      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, '×')),
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, icon('close', 14))),
     h('div', { class: 'pd-body' }, left, right),
     h('div', { class: 'pd-footer' }, bar, status, elapsed, h('span', { style: 'flex:1' }),
       h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, minBtn, stopBtn, runBtn));

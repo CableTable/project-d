@@ -1599,6 +1599,105 @@ try {
     }
     assert.deepEqual(failures, [], failures.join('\n'));
   });
+  await step('TODO 411d: line icons and control names across Drawings, Layouts and Compare', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const p = await context.newPage(), q = (id) => p.getByTestId(id);
+    const ribbon = p.locator('.ribbon'), panel = p.locator('aside.panel');
+    const jumps = p.locator('.property-jumps:visible');
+    const names = async (scope) => (await scope.ariaSnapshot()).split('\n')
+      .flatMap((line) => line.match(/^\s*- '?button "([^"]*)"/)?.slice(1) ?? []);
+    // Button names and order captured from 326cf42. Repeated names also check the control count.
+    const cycle = 'Cycle ribbon: full, panel titles, tab names';
+    const clipboard = 'Paste|Cut|Copy|Select all';
+    const draw = 'Line|Polyline|Pen|Circle|Arc|Rectangle|Ellipse|Text|Divide / Measure points';
+    const shaping = 'Weld|Trim|Intersect|Simplify|Create boundary|Front minus back|Back minus front|Keep originals';
+    const common = {
+      View: 'Show rulers|Show guides|Snap to guides|Lock guides|Clear all guides|Fit to window|Wireframe|Dotted crosshair|Properties panel|Tool rail|Swatch strip|System|Light|Dark',
+      Output: 'Save|Save As…|PDF / Print…|Export for cutter…'
+    };
+    const expected = {
+      Drawings: {
+        Home: `${clipboard}|${draw}|Move|Rotate|Mirror|Copy|Stretch|Scale|Offset|Array|Fillet|Extend|Trim|Break|Join|Shape|Close|Reverse|Lengthen|Duplicate|Group|Ungroup|+ Add layer|Pick ribbon colour|Fill|Eyedropper|Readout`,
+        Draw: 'Line|Polyline|Pen|Rectangle|Rounded rectangle|Circle|Ellipse|Arc|Text|Text to outlines|Dimension|Leader|Balloon|Measure|Select|Pan',
+        Modify: `Move|Rotate|Mirror|Copy|Stretch|Scale|Offset|Fillet|Extend|Trim|Array|Break|Join|Shape|Close|Reverse|Lengthen|Explode|Break Apart|Combine|Contour|Text to outlines|${shaping}`,
+        Annotate: 'Text|Dimension|Leader|Balloon|Dimension style…|Measure', ...common
+      },
+      Layouts: {
+        Home: `${clipboard}|${draw}|Add to layout|Parts library|Extract part…|Title block|Step and repeat|Auto plan|Copy|Stretch|Rotate|Fillet|Contour|Break|Join|Shape|Close|Reverse|Lengthen|Fill|Eyedropper|${shaping}`,
+        Layout: 'Select sheet|Auto fit|+ Horizontal|+ Vertical|Fit|Auto plan|Measure', ...common,
+        Part: 'Rotate 90°|Mirror X|Mirror Y|Left|Up|Down|Right|Group|Lock|Duplicate'
+      },
+      Compare: {
+        Home: `${clipboard}|${draw}|Copy|Stretch|Align|Fillet|Break|Join|Shape|Close|Reverse|Lengthen|${shaping}|Duplicate|Group|Ungroup|+ Add layer`,
+        Compare: 'Add tab|Add from library|Add file…|Bottom-left|Centres|Manual|Show differences|Compare', ...common
+      }
+    };
+    const checkIcons = async (scope, where) => {
+      const svgs = await scope.locator('svg:visible').evaluateAll((els) => els.map((el) => ({
+        icon: el.closest('button')?.getAttribute('aria-label') || el.closest('button')?.textContent.trim() || el.outerHTML,
+        width: Number(el.getAttribute('stroke-width')), computed: parseFloat(getComputedStyle(el).strokeWidth), box: el.viewBox.baseVal.width
+      })));
+      assert.ok(svgs.length, `${where}: has visible SVGs`);
+      for (const { icon, width, computed, box } of svgs) {
+        assert.equal(width * 24 / box, 1.5, `${where}: ${icon} stroke-width`);
+        assert.equal(computed * 24 / box, 1.5, `${where}: ${icon} computed stroke-width`);
+      }
+    };
+    const raw = newDoc(4), lay = newLayout('Icons 411d');
+    addEntities(raw, dxfPoly([[0, 0], [100, 0], [100, 60], [0, 60]], { closed: true }));
+    lay.parts.plate = makePart('plate', 'Plate', raw);
+    lay.placed = [{ partId: 'plate', x: 200, y: 200, rot: 0 }];
+    const open = async (name, doc) => {
+      await q('picker').setInputFiles({ name, mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
+      await waitTab(p, name);
+    };
+    const compare = async () => {
+      await p.locator('[data-menu=File]').click();
+      await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click();
+      await waitTab(p, 'Compare');
+    };
+    try {
+      await p.goto(URL_); await q('count').waitFor({ state: 'attached' });
+      let normalInfo;
+      const info = q('props-jump-info').locator('.jump-icon svg');
+      for (const [kind, show] of [['Drawings', () => open('icons-411d.dxf', raw)], ['Layouts', () => open('icons-layout-411d.dxf', layoutRaw(lay))], ['Compare', compare]]) {
+        await show(); await p.keyboard.press('Control+a'); await q('ptab-drawing').click();
+        await jumps.first().waitFor();
+        const tabNames = await p.locator('[data-ribbon-tab]').allTextContents();
+        assert.deepEqual(tabNames, Object.keys(expected[kind]), kind);
+        for (const name of tabNames) {
+          await p.locator(`[data-ribbon-tab="${name}"]`).click();
+          const buttonNames = [cycle, ...expected[kind][name].split('|')];
+          assert.equal(await ribbon.getByRole('button').count(), buttonNames.length, `${kind} / ${name} button count`);
+          assert.deepEqual(await names(ribbon), buttonNames, `${kind} / ${name} names`);
+          await checkIcons(ribbon, `${kind} / ${name} ribbon`);
+        }
+        const jumpNames = kind === 'Layouts' ? ['Arrange', 'Transform', 'Duplicate', 'Group/lock'] : ['General', 'Outline', 'Fill', 'Info'];
+        assert.equal(await jumps.getByRole('button').count(), jumpNames.length, `${kind} jump count`);
+        assert.deepEqual(await names(jumps), jumpNames, `${kind} jump names`);
+        assert.deepEqual(await p.locator('.jump-icon').allTextContents(), Array(8).fill(''));
+        assert.equal(await jumps.locator('.jump-icon svg:visible').count(), jumpNames.length);
+        await checkIcons(panel, `${kind} Properties`);
+        if (kind === 'Drawings') normalInfo = await info.innerHTML();
+        if (kind !== 'Compare') {
+          await p.locator('[data-ribbon-tab=Home]').click();
+          mkdirSync('shots-411d', { recursive: true });
+          for (const theme of ['light', 'dark']) {
+            await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+            const path = `shots-411d/after-${kind.toLowerCase()}-${theme}.png`;
+            await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
+          }
+        }
+        await q('ptab-objects').click(); await checkIcons(panel, `${kind} Objects`);
+      }
+      const text = newDoc(4); addEntities(text, dxfText(10, 60, 6, 'Label'));
+      await open('icons-text-411d.dxf', text); await p.keyboard.press('Control+a'); await q('ptab-drawing').click();
+      await info.waitFor();
+      assert.notEqual(await info.innerHTML(), normalInfo, 'Info draws a different icon for selected text');
+      assert.deepEqual(await names(q('props-jump-info')), ['Text']);
+      await checkIcons(panel, 'Text Properties');
+    } finally { await context.close(); }
+  });
   await step('TODO 67a: sheet and gripper Alignment guides, SNAP, Alt, Shift, Esc and one-step undo', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     // TODO 201: isolate box alignment fallback from object snaps at these old fixture positions.
@@ -10738,7 +10837,7 @@ try {
     assert.equal(await t('lib-size').nth(1).textContent(), '100.00 × 60.00', 'the kept dimension is not in the part');
     assert.deepEqual(await page.locator('[data-testid=lib-list] .card img.thumb').evaluateAll((im) => im.map((i) => [i.src.slice(0, 22), i.naturalWidth > 0])), [['data:image/png;base64,', true], ['data:image/png;base64,', true], ['data:image/png;base64,', true]]);
     assert.match(await t('lib-foot').textContent(), /^3 parts · saved inside the app\. Drag a card onto the sheet, or Add to sheet\.$/);
-    assert.deepEqual(await libCard('Plate A').locator('.btn, .tog').allTextContents(), ['Add to sheet', '⋯']);
+    assert.deepEqual(await libCard('Plate A').locator('.btn, .tog').evaluateAll((buttons) => buttons.map((b) => [b.getAttribute('aria-label'), !!b.querySelector('svg')])), [['Add to sheet', true], ['Part menu for Plate A', true]]);
     assert.equal(await libCard('Plate A').locator('.lbl').last().textContent(), 'outline');
     await t('lib-search').fill('PLATE'); assert.deepEqual(await libNames(), ['Plate A', 'Plate B']);
     await t('lib-search').fill('zzz'); assert.deepEqual(await libNames(), []);

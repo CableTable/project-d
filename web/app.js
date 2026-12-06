@@ -1,5 +1,5 @@
 // Project D — screen A: the sheet, step and repeat, layers. Layout maths is in layout.js (pure).
-import { h, icon as domIcon } from './dom.js';       // app.js has its own icon() for the ribbon's markup
+import { h, icon as domIcon, svgIcon as icon } from './dom.js';
 import { numStepper } from './numstep.js';
 import { attachCrosshair } from './crosshair.js';
 import { pickColour, swatches } from './colourpicker.js';
@@ -158,17 +158,9 @@ function s(tag, attrs, ...kids) {
   return el;
 }
 
-/** One of our own fixed icon strings → an <svg> (parsed, never innerHTML). */
-const iconCache = new Map();
-function icon(inner, { size = 20, width = 1.6, cap, join, label, box = 24 } = {}) {
-  const attrs = `xmlns="${SVGNS}" width="${size}" height="${size}" viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${width}"` +
-    (cap ? ` stroke-linecap="${cap}"` : '') + (join ? ` stroke-linejoin="${join}"` : '') +
-    (label ? ` role="img" aria-label="${label}"` : ' aria-hidden="true"');
-  const markup = `<svg ${attrs}>${inner}</svg>`;
-  let tpl = iconCache.get(markup);                      // parsed once: an Objects rebuild asks for thousands of the same few icons (TODO 321b)
-  if (!tpl) iconCache.set(markup, tpl = document.importNode(new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement, true));
-  return tpl.cloneNode(true);
-}
+const lineIcon = (inner, size = 14) => icon(inner, { size, cap: 'round', join: 'round' });
+const INFO_ICON = '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/>';
+const TEXT_INFO_ICON = '<path d="M5 20l7-16 7 16M8 14h8"/>';
 
 // ---- tools (same order and icons as the mock-up) ----
 const TOOLS = [
@@ -809,9 +801,9 @@ function usedColour(key) {
 }
 function buildSwatchStrip() {
   ui.stripScroll = h('div', { class: 'strip-scroll', 'data-testid': 'strip-scroll' });
-  const arrow = (dir, text, label) => h('button', { type: 'button', class: 'strip-arrow', 'aria-label': label, title: label, 'data-testid': 'strip-' + dir, hidden: true,
-    onclick: () => ui.stripScroll.scrollBy({ top: (dir === 'up' ? -1 : 1) * 22 }) }, text);   // 22 px = one swatch row
-  ui.stripArrows = [arrow('up', '▲', 'Scroll swatches up'), arrow('down', '▼', 'Scroll swatches down')];
+  const arrow = (dir, path, label) => h('button', { type: 'button', class: 'strip-arrow', 'aria-label': label, title: label, 'data-testid': 'strip-' + dir, hidden: true,
+    onclick: () => ui.stripScroll.scrollBy({ top: (dir === 'up' ? -1 : 1) * 22 }) }, lineIcon(path, 10));   // 22 px = one swatch row
+  ui.stripArrows = [arrow('up', '<path d="M6 15l6-6 6 6"/>', 'Scroll swatches up'), arrow('down', CHEV_DOWN, 'Scroll swatches down')];
   ui.swatchStrip = h('aside', { class: 'swatch-strip', 'aria-label': 'Swatch strip', 'data-testid': 'swatch-strip', hidden: !strip.on,
     oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); } }, ui.stripArrows[0], ui.stripScroll, ui.stripArrows[1]);
   new ResizeObserver(showStripArrows).observe(ui.stripScroll);
@@ -879,7 +871,7 @@ function closeRibbon() {
 function buildRibbon() {
   ui.ribbonTabs = h('div', { class: 'ribbon-tabs', role: 'tablist', 'aria-label': 'Ribbon tabs' });
   ui.ribbonCycle = h('button', { type: 'button', class: 'ribbon-cycle', 'data-testid': 'ribbon-cycle',
-    'aria-label': 'Cycle ribbon: full, panel titles, tab names', onclick: () => foldRibbon(nextFold(ribbon.mode)) }, '▾ ▴');
+    'aria-label': 'Cycle ribbon: full, panel titles, tab names', onclick: () => foldRibbon(nextFold(ribbon.mode)) }, lineIcon('<path d="m3 10 4 4 4-4m2 4 4-4 4 4"/>', 17));
   ui.ribbonTitles = h('div', { class: 'ribbon-titles' });
   ui.ribbonBody = h('div', { class: 'ribbon-body', role: 'tabpanel', id: 'ribbon-body' });
   ui.ribbonCache = h('div', { hidden: true });
@@ -904,7 +896,7 @@ const commandTooltip = (label, name = label.toLowerCase().replace(/[^a-z]/g, '')
 function ribbonButton(label, svg, action, { small = false, enabled = () => true, pressed, command, description = '' } = {}) {
   const b = h('button', { type: 'button', class: small ? 'ribbon-small' : 'ribbon-big', title: commandTooltip(label, command, description),
     'aria-label': label, onclick: (e) => { if (e.currentTarget.dataset.held) { delete e.currentTarget.dataset.held; return; } action(e); closeRibbon(); renderRibbon(); } },
-  icon(svg, { size: small ? 15 : 30, width: 1.5, cap: 'round', join: 'round' }), h('span', null, label));
+  icon(svg, { size: small ? 15 : 30, cap: 'round', join: 'round' }), h('span', null, label));
   b.ribbonSync = () => { b.title = commandTooltip(b.getAttribute('aria-label'), command, description); b.disabled = !ui.startScreen?.hidden || !enabled(); if (pressed) b.setAttribute('aria-pressed', String(pressed())); };
   return b;
 }
@@ -913,20 +905,20 @@ function ribbonTool(id, small = false) {
   const b = ribbonButton(id === 'divide' ? 'Divide / Measure points' : t.label, t.svg, () => id === 'autoplan' ? openAutoPlanDialog() : id === 'step' ? DO.step() : id === 'rotate' ? (curLay() && !selectedPlaced() ? note('Rotate: select a part first. Align is in the dropdown') : DO.rotate()) : startButtonTool(id),
     { small, enabled: () => id === 'step' || id === 'autoplan' ? !!curLay() : id === 'measure' ? !!measureTarget() : id === 'dimension' || id === 'leader' || id === 'balloon' ? !!dimTarget() : DR.KINDS.includes(id) || id === 'text' ? !!curDoc() : !!editable() || (id === 'contour' && !!curLay()) || (id === 'rotate' && !!curLay()) || (LAY_MODS.includes(id) && !!curLay()), pressed: () => state.tool === id, command: id, description: t.description });
   if (id === 'dimension') {
-    b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, '▾'));
+    b.append(h('span', { class: 'flyout', title: 'Dimension types', 'aria-label': 'Dimension types' }, lineIcon(CHEV_DOWN, 10)));
     b.setAttribute('aria-haspopup', 'menu');
     dimButton(b);
   }
   if (id === 'circle' || id === 'arc') {
     const arc = id === 'arc', mode = arc ? state.arcMode : state.circleMode, Name = t.label;
-    if (mode !== (arc ? '3p' : 'cr')) b.querySelector('svg').replaceWith(icon((arc ? ARC_ICONS : CIRCLE_ICONS)[mode], { size: 30, box: 20, width: 1.5, cap: 'round', join: 'round' }));
-    b.append(h('span', { class: 'flyout', title: Name + ' modes', 'aria-label': Name + ' modes', 'data-testid': id + '-ribbon-flyout' }, '▾'));
+    if (mode !== (arc ? '3p' : 'cr')) b.querySelector('svg').replaceWith(icon((arc ? ARC_ICONS : CIRCLE_ICONS)[mode], { size: 30, box: 20, cap: 'round', join: 'round' }));
+    b.append(h('span', { class: 'flyout', title: Name + ' modes', 'aria-label': Name + ' modes', 'data-testid': id + '-ribbon-flyout' }, lineIcon(CHEV_DOWN, 10)));
     b.setAttribute('aria-haspopup', 'menu');
     modeButton(b, id, true);
   }
   if (id === 'break' || id === 'divide') {
     const label = id === 'divide' ? 'Divide / Measure points' : 'Break options';
-    b.append(h('span', { class: 'flyout', title: label, 'aria-label': label, 'data-testid': `${id}-flyout` }, '▾'));
+    b.append(h('span', { class: 'flyout', title: label, 'aria-label': label, 'data-testid': `${id}-flyout` }, lineIcon(CHEV_DOWN, 10)));
     b.setAttribute('aria-haspopup', 'menu');
     const open = () => { const r = b.getBoundingClientRect(); popMenu(r.left, r.bottom, id === 'divide' ? [['Divide', () => setTool('divide'), 'DIV'], ['Measure points', () => setTool('measurepoints'), 'ME']] : [['Break at point', () => setTool('breakatpoint'), 'BREAKATPOINT']]); };
     b.addEventListener('click', (e) => { if (e.target.closest('.flyout')) { e.stopPropagation(); open(); } }, true);
@@ -934,7 +926,7 @@ function ribbonTool(id, small = false) {
   }
   if (id === 'fillet' || id === 'rotate') {
     const more = id === 'rotate' ? ['Align', 'align', 'AL'] : ['Chamfer', 'chamfer', 'CHA'];
-    b.append(h('span', { class: 'flyout', title: `${t.label} options`, 'aria-label': `${t.label} options`, 'data-testid': `${id}-flyout` }, '▾'));
+    b.append(h('span', { class: 'flyout', title: `${t.label} options`, 'aria-label': `${t.label} options`, 'data-testid': `${id}-flyout` }, lineIcon(CHEV_DOWN, 10)));
     b.setAttribute('aria-haspopup', 'menu');
     const open = () => { const r = b.getBoundingClientRect(); popMenu(r.left, r.bottom, [[more[0], () => setTool(more[1]), more[2]]]); };
     b.addEventListener('click', (e) => { if (e.target.closest('.flyout')) { e.stopPropagation(); open(); } }, true);
@@ -1179,7 +1171,7 @@ function renderTabs() {
   ui.tabs.replaceChildren(
     ...state.docs.map((d, i) => {
       if (d.parked) return null;            // the Start screen is all there is: no tab until a drawing is made or opened
-      const x = h('span', { class: 'x', 'aria-label': 'Close ' + d.name, role: 'button' }, '×');
+      const x = h('span', { class: 'x', 'aria-label': 'Close ' + d.name, role: 'button' }, domIcon('close', 12));
       x.addEventListener('click', (e) => { e.stopPropagation(); closeTab(d); });
       const b = h('button', { class: 'dtab' + (i === state.doc ? ' on' : ''), type: 'button', 'data-kind': d.lay ? 'layout' : d.cmp ? 'compare' : d.model ? 'model' : d.pdf?.pages > 1 ? 'pdf' : 'drawing' },
         d.lay && icon(GRID_ICON, { size: 14 }), h('span', { class: 'tname' }, d.name),
@@ -1668,7 +1660,7 @@ function askPdfOpen(name) {
     const editable = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'pdfopen-editable' }, 'Editable drawing');
     const background = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdfopen-background' }, 'Background picture');
     const pictures = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdfopen-pictures' }, 'Pictures (edit and save as PDF)');
-    const close = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close' }, '×');
+    const close = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close' }, domIcon('close', 14));
     const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Open PDF', 'data-testid': 'pdfopen-dialog' },
       h('div', { class: 'row' }, h('strong', null, name + ' has vector lines. Open it as:'), close),
       h('div', { class: 'row end' }, background, pictures, editable));
@@ -2624,7 +2616,7 @@ function buildPanel() {
   });
   ui.fitText = h('span', { class: 'lbl', 'data-testid': 'fit-state' }, 'On');
   const rowsF = numField('Rows', 'rows', GRID_COUNT), colsF = numField('Columns', 'cols', GRID_COUNT);
-  ui.swapBtn = h('button', { class: 'btn', type: 'button', title: 'Swap rows and columns', 'aria-label': 'Swap rows and columns', 'data-testid': 'swap-rc', onclick: swapRowsCols }, '⇄');
+  ui.swapBtn = h('button', { class: 'btn', type: 'button', title: 'Swap rows and columns', 'aria-label': 'Swap rows and columns', 'data-testid': 'swap-rc', onclick: swapRowsCols }, lineIcon('<path d="M4 8h16l-4-4m4 12H4l4 4"/>'));
   ui.fitNote = h('div', { class: 'lbl warn', 'data-testid': 'fit-note', hidden: true });
   ui.stepHint = h('div', { class: 'lbl', 'data-testid': 'step-hint' });
 
@@ -2673,7 +2665,12 @@ function buildPanel() {
   // Reuse the existing controls and their validation; only their docker and section containers change.
   ui.dockerPanes = Object.fromEntries(tabs.map(([id]) => [id, h('div', { class: 'docker-pane', 'data-docker': id })]));
   ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'Transform'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6]);
-  ui.partJumps = buildPropertyJumps([['Arrange', 'sec-arrange', '⇅'], ['Transform', 'sec-transform', '↻'], ['Duplicate', 'sec-duplicate', '⧉'], ['Group/lock', 'sec-group', '⚿']]);
+  ui.partJumps = buildPropertyJumps([
+    ['Arrange', 'sec-arrange', '<path d="M8 20V4L4 8m4-4 4 4m4-4v16l-4-4m4 4 4-4"/>'],
+    ['Transform', 'sec-transform', '<path d="M20 12a8 8 0 1 1-3-6M20 4v5h-5"/>'],
+    ['Duplicate', 'sec-duplicate', '<path d="M8 16H4V4h12v4"/><rect x="8" y="8" width="12" height="12"/>'],
+    ['Group/lock', 'sec-group', ICONS.lock]
+  ]);
   ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
@@ -2681,11 +2678,11 @@ function buildPanel() {
   ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
-  ui.panelHide = h('button', { class: 'panel-hide', type: 'button', title: 'Hide panel', 'aria-label': 'Hide panel', 'data-testid': 'panel-hide', onclick: toggleProps }, '×');
+  ui.panelHide = h('button', { class: 'panel-hide', type: 'button', title: 'Hide panel', 'aria-label': 'Hide panel', 'data-testid': 'panel-hide', onclick: toggleProps }, domIcon('close', 12));
   ui.panelFold = h('button', { class: 'panel-fold', type: 'button', title: 'Fold panel', 'aria-label': 'Fold panel', 'aria-controls': 'docker-body', 'data-testid': 'panel-fold', onclick: () => {
     docker.folded = true; renderDocker(); rememberDocker();
     ui.dockerTabs.find((button) => button.dataset.tab === state.ptab).focus();
-  } }, '>>');
+  } }, lineIcon('<path d="m5 6 6 6-6 6m8-12 6 6-6 6"/>', 12));
   const tabsEl = h('div', { class: 'ptabs', role: 'tablist', 'aria-label': 'Panel tab', 'aria-orientation': 'vertical' }, ui.dockerTabs);
   tabsEl.addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
@@ -2800,12 +2797,12 @@ function buildPlacedPanel() {
   const px = pfield({ 'data-lockable': '1', 'data-testid': 'rot-px', 'aria-label': 'Pivot X in mm' }, () => { const s = selectedPlaced(); return s ? fmt(pivotPoint(s.part, s.p)[0]) : '—'; }, (t) => setPivotText('x', t), custom);
   const py = pfield({ 'data-lockable': '1', 'data-testid': 'rot-py', 'aria-label': 'Pivot Y in mm' }, () => { const s = selectedPlaced(); return s ? fmt(pivotPoint(s.part, s.p)[1]) : '—'; }, (t) => setPivotText('y', t), custom);
   const mirror = (axis) => h('button', { class: 'btn sm', type: 'button', 'data-testid': 'mirror-' + axis, title: axis === 'x' ? 'Flip the part left to right about its centre' : 'Flip the part top to bottom about its centre', onclick: () => mirrorSel(axis) }, axis === 'x' ? 'Mirror X' : 'Mirror Y');
-  ui.dupAxisBtns = [['x', '→', 'Right (+X)'], ['-x', '←', 'Left (−X)'], ['y', '↑', 'Up (+Y)'], ['-y', '↓', 'Down (−Y)']].map(([a, arrow, label]) =>
-    h('button', { class: 'seg', type: 'button', 'data-testid': 'dup-' + a.replace('-', 'neg'), 'data-axis': a, 'aria-label': label, title: label, onclick: () => { state.dupAxis = a; renderProps(); renderEdit(); } }, arrow));
+  ui.dupAxisBtns = [['x', 0, 'Right (+X)'], ['-x', 180, 'Left (−X)'], ['y', 270, 'Up (+Y)'], ['-y', 90, 'Down (−Y)']].map(([a, turn, label]) =>
+    h('button', { class: 'seg', type: 'button', 'data-testid': 'dup-' + a.replace('-', 'neg'), 'data-axis': a, 'aria-label': label, title: label, onclick: () => { state.dupAxis = a; renderProps(); renderEdit(); } }, lineIcon(`<path d="M5 12h14m-5-5 5 5-5 5" transform="rotate(${turn} 12 12)"/>`)));
   ui.dupGap = pfield({ 'data-testid': 'dup-gap', 'aria-label': 'Distance between copies in mm', title: 'Edge to edge: the space between one copy and the next' }, () => curLay() ? String(+state.dupGap.toFixed(3)) : lengthText(state.dupGap, (v) => String(+v.toFixed(3))), (t) => setDupText('dupGap', t));
   const dcount = pfield({ 'data-testid': 'dup-count', 'aria-label': 'Copies' }, () => String(state.dupCount), (t) => setDupText('dupCount', t));
   const nudge = pfield({ 'data-testid': 'nudge-step2', 'aria-label': 'Nudge step in mm' }, showNudge, setNudgeText);
-  ui.ppLock = h('span', { class: 'chip lockchip', hidden: true, 'data-testid': 'pp-lock' }, icon(ICONS.lock, { size: 12, width: 1.8, cap: 'round', join: 'round' }), 'Locked');
+  ui.ppLock = h('span', { class: 'chip lockchip', hidden: true, 'data-testid': 'pp-lock' }, icon(ICONS.lock, { size: 12, cap: 'round', join: 'round' }), 'Locked');
   ui.members = h('ol', { class: 'members', 'data-testid': 'members', hidden: true });
   const ibtn = (kind, how, label) => h('button', { class: 'ib', type: 'button', 'data-testid': `${kind}-${how}`, 'aria-label': label, title: label, onclick: () => arrange(kind, how) }, icon(ICONS[how], { size: 18, cap: 'round', join: 'round' }));
   ui.relSel = select([['selection', 'Selection'], ['sheet', 'Sheet'], ['first', 'First selected'], ['last', 'Last selected'], ['point', 'Point...'], ['rectangle', 'Rectangle']], state.arrangeRel, setArrangeRel, { 'data-testid': 'arrange-rel', 'aria-label': 'Relative to' });
@@ -4172,7 +4169,7 @@ function renderGuidePanel() {
       input.addEventListener('change', () => { const why = setGuidePos(i, input.value); if (why) { input.value = fmt(gd.mm); note(why); } });
       return h('div', { class: 'row guiderow', 'data-testid': 'guide-row', 'data-axis': gd.axis },
         h('span', { class: 'mono gax' }, gd.axis.toUpperCase()), input,
-        h('button', { class: 'ib', type: 'button', 'data-testid': 'guide-del', 'aria-label': `Delete guide ${G.guideText(gd)}`, title: 'Delete this guide', onclick: () => deleteGuide(i) }, icon('<path d="M5 5l14 14M19 5L5 19"/>', { size: 14, width: 1.8, cap: 'round' })));
+        h('button', { class: 'ib', type: 'button', 'data-testid': 'guide-del', 'aria-label': `Delete guide ${G.guideText(gd)}`, title: 'Delete this guide', onclick: () => deleteGuide(i) }, icon('<path d="M5 5l14 14M19 5L5 19"/>', { size: 14, cap: 'round' })));
     }));
   }
   ui.guideEmpty.hidden = lay.s.guides.length > 0;
@@ -4453,7 +4450,7 @@ function renderPartsList() {
     h('div', { class: 'prow', 'data-part-id': p.id },
       h('span', { class: 'nm' }, p.name),
       h('span', { class: 'lbl mono', 'data-testid': 'part-size', title: 'Size in mm, and how many copies are on the layout' }, `${fmtSize(p.w)} × ${fmtSize(p.h)} · ${uses[p.id] || 0} ${(uses[p.id] || 0) === 1 ? 'copy' : 'copies'}`),
-      h('button', { class: 'tog', type: 'button', 'aria-label': 'Take ' + p.name + ' off this layout', 'data-part-remove': p.id, onclick: () => removeFromLayout(p.id) }, '×'))));
+      h('button', { class: 'tog', type: 'button', 'aria-label': 'Take ' + p.name + ' off this layout', 'data-part-remove': p.id, onclick: () => removeFromLayout(p.id) }, domIcon('close', 12)))));
   if (!lay) return;
   if (!Object.values(lay.parts).some((p) => !p.obj)) ui.partRows.append(h('span', { class: 'lbl' }, 'None yet.'));
 }
@@ -4513,7 +4510,7 @@ function renderLibrary() {
   if (!ui.libList) return;
   const shown = lib.items.filter((r) => !lib.q || r.name.toLowerCase().includes(lib.q));
   ui.libList.replaceChildren(...shown.map((rec) => {
-    const more = h('button', { class: 'tog', type: 'button', 'aria-label': 'Part menu for ' + rec.name, title: 'Open as drawing, Rename, Export, Delete', 'data-testid': 'lib-menu' }, '⋯');
+    const more = h('button', { class: 'tog', type: 'button', 'aria-label': 'Part menu for ' + rec.name, title: 'Open as drawing, Rename, Export, Delete', 'data-testid': 'lib-menu' }, lineIcon('<path d="M5 12h.1m6.9 0h.1m6.9 0h.1"/>'));
     more.addEventListener('click', (e) => {
       e.stopPropagation();
       const r = more.getBoundingClientRect();
@@ -4524,7 +4521,7 @@ function renderLibrary() {
       h('strong', { class: 'cname' }, rec.name),
       h('span', { class: 'lbl mono', 'data-testid': 'lib-size' }, `${fmt(rec.w)} × ${fmt(rec.h)}`),
       h('span', { class: 'lbl' }, rec.source || ''),
-      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', 'data-testid': 'lib-add', title: 'Add to sheet', 'aria-label': 'Add to sheet', onclick: () => addLibToSheet(rec) }, 'Add to sheet'), more));
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', 'data-testid': 'lib-add', title: 'Add to sheet', 'aria-label': 'Add to sheet', onclick: () => addLibToSheet(rec) }, domIcon('plus', 14)), more));
     card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-pd-part', rec.id); e.dataTransfer.setData('text/plain', rec.name); e.dataTransfer.effectAllowed = 'copy'; });
     card.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) openPartAsDrawing(rec); });
     return card;
@@ -4675,7 +4672,7 @@ function popMenu(x, y, items) {
     if (it instanceof HTMLElement) return it;
     if (it === '-') return h('div', { class: 'msep', role: 'separator' });
     const [text, fn, hint, enabled, svg, title, submenu] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
-    const b = h('button', { class: 'mi', type: 'button', role: 'menuitem', disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, width: 1.5, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
+    const b = h('button', { class: 'mi', type: 'button', role: 'menuitem', disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
     if (submenu) b.setAttribute('aria-haspopup', 'menu');
     b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5154,7 +5151,7 @@ function exportDxf() {
   }
   fmt.addEventListener('change', () => { name.value = named(name.value, fmt.value); showFormat(); });
   const cancel = h('button', { class: 'btn', type: 'button', 'data-testid': 'export-dxf-cancel', onclick: finish }, 'Cancel');
-  const close = h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Close', onclick: finish }, '×');
+  const close = h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Close', onclick: finish }, domIcon('close', 12));
   const dlg = h('div', { class: 'pop-dialog export-dxf-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Export', 'data-testid': 'export-dxf-dialog' },
     h('div', { class: 'row between' }, h('strong', null, 'Export'), close),
     h('span', { class: 'lbl' }, 'Write a DXF, SVG or PNG copy with export settings.'),
@@ -5231,7 +5228,7 @@ function exportCutter() {
   const cancel = h('button', { class: 'btn', type: 'button', 'data-testid': 'cutter-cancel', onclick: finish }, 'Cancel');
   const choose = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'cutter-go', onclick: go }, 'Choose file…');
   const dlg = h('div', { class: 'pop-dialog cutdlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Export for cutter', 'data-testid': 'cutter-dialog' },
-    h('div', { class: 'row between' }, h('strong', null, 'Export for cutter'), h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Close', onclick: finish }, '×')),
+    h('div', { class: 'row between' }, h('strong', null, 'Export for cutter'), h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Close', onclick: finish }, domIcon('close', 12))),
     h('div', { class: 'row between' }, h('b', { class: 'mono', 'data-testid': 'cutter-name' }, want), h('span', { class: 'lbl cutchip' }, 'DXF drawing')),
     h('span', { class: 'lbl' }, 'Create a cutter copy from the active drawing.'),
     h('div', { class: 'cutnote' }, h('label', { class: 'row' }, 'Curves flattened to', input, 'mm'),
@@ -5416,7 +5413,7 @@ const OBJ_ICONS = {
 };
 const TRASH = '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/>';
 const CHEV_DOWN = '<path d="M6 9l6 6 6-6"/>', CHEV_RIGHT = '<path d="M9 6l6 6-6 6"/>';
-const oIcon = (inner, size = 14) => icon(inner, { size, width: 1.7, cap: 'round', join: 'round' });
+const oIcon = lineIcon;
 /** The tab's own list state (search, filter, what is open); the layout tab keeps it the same way. */
 const omOf = (d) => d.om || (d.om = { open: null, openB: new Set(), show: new Map(), query: '', filter: 'all', openP: new Set() });
 
@@ -6019,7 +6016,7 @@ function buildSnapTypes() {
       input.addEventListener('change', () => setSnapType(kind, input.checked));
       return h('label', {}, input, name);
     }));
-  const arrow = h('button', { type: 'button', class: 'tog snap-arrow', popovertarget: pop.id, 'aria-label': 'Snap types', 'aria-expanded': 'false', 'aria-controls': pop.id, 'data-testid': 'snap-types-open', title: 'Snap types' }, '▾');
+  const arrow = h('button', { type: 'button', class: 'tog snap-arrow', popovertarget: pop.id, 'aria-label': 'Snap types', 'aria-expanded': 'false', 'aria-controls': pop.id, 'data-testid': 'snap-types-open', title: 'Snap types' }, lineIcon(CHEV_DOWN, 10));
   pop.addEventListener('toggle', () => {
     const open = pop.matches(':popover-open');
     arrow.setAttribute('aria-expanded', String(open));
@@ -7330,7 +7327,7 @@ function renderProps() {
     ui.ppName.textContent = many ? (whole ? `Group of ${items.length}` : `${items.length} parts`) : part.name;
     ui.ppSize.textContent = `${fmtSize(b[2] - b[0])} × ${fmtSize(b[3] - b[1])}`;
     ui.members.hidden = !many;
-    ui.members.replaceChildren(...(many ? items.map((x, n) => { const bx = boxOf(x); return h('li', { class: 'row member' }, h('span', { class: 'lbl mono' }, String(n + 1)), h('span', { class: 'nm' }, x.part.name), x.p.lock ? icon(ICONS.lock, { size: 12, width: 1.8, label: 'Locked' }) : null, h('span', { class: 'lbl mono' }, `${fmtSize(bx[2] - bx[0])} × ${fmtSize(bx[3] - bx[1])}`)); }) : []));
+    ui.members.replaceChildren(...(many ? items.map((x, n) => { const bx = boxOf(x); return h('li', { class: 'row member' }, h('span', { class: 'lbl mono' }, String(n + 1)), h('span', { class: 'nm' }, x.part.name), x.p.lock ? icon(ICONS.lock, { size: 12, label: 'Locked' }) : null, h('span', { class: 'lbl mono' }, `${fmtSize(bx[2] - bx[0])} × ${fmtSize(bx[3] - bx[1])}`)); }) : []));
     ui.secTitle.textContent = many ? (whole ? 'Selected group' : 'Selected parts') : 'Selected part';
     ui.pivotSel.value = state.pivot.kind;
     for (const el of ui.pivotRows) el.hidden = many;
@@ -7844,7 +7841,7 @@ function renderGaps() {
       const list = gapList(axis, gid), i = list.indexOf(e);
       if (state.gapSel && state.gapSel.axis === axis && state.gapSel.after === e.after) state.gapSel = null;
       if (i >= 0) gapEdit(gid, '', 'Remove extra gap', () => list.splice(i, 1)); else update();
-    } }, '×');
+    } }, domIcon('close', 12));
     return h('div', { class: 'gaprow', 'data-gap-row': key },
       h('span', { class: 'lbl' }, gapName(axis, e.after) + ': +'), inp, h('span', { class: 'lbl' }, 'mm'), x);
   }));
@@ -9301,7 +9298,7 @@ function showDimStyle() {
     delete S.presets[name]; if (S.cur === name) S.cur = 'Standard';
     name = 'Standard'; saveDimStyles(); fill(); load(S.presets[name]); paint();
   });
-  const close = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', 'data-testid': 'ds-close', onclick: finish }, '×');
+  const close = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', 'data-testid': 'ds-close', onclick: finish }, domIcon('close', 14));
   const lab = (text, input) => h('label', { class: 'field' }, text, input);
   const dlg = h('div', { class: 'pop-dialog ds', role: 'dialog', 'aria-label': 'Dimension style', 'data-testid': 'dimstyle-dialog' },
     h('div', { class: 'ds-head' }, h('span', null, h('strong', null, 'Dimension style'), h('span', { class: 'lbl' }, 'Format → Dimension style…')), close),
@@ -9666,7 +9663,7 @@ function renderBalloons() {
   }
   ui.balDock.classList.toggle('collapsed', state.balDock.collapsed);
   ui.balDock.style.height = state.balDock.collapsed ? '' : state.balDock.h + 'px';
-  ui.balCollapse.replaceChildren(icon(state.balDock.collapsed ? '<path d="M6 15l6-6 6 6"/>' : '<path d="M6 9l6 6 6-6"/>', { size: 14, width: 2, cap: 'round', join: 'round' }));
+  ui.balCollapse.replaceChildren(lineIcon(state.balDock.collapsed ? '<path d="M6 15l6-6 6 6"/>' : CHEV_DOWN));
   ui.balCollapse.setAttribute('aria-label', state.balDock.collapsed ? 'Expand' : 'Collapse'); ui.balCollapse.title = state.balDock.collapsed ? 'Show the table' : 'Collapse the table';
   ui.balSelBox.hidden = !sel || lib; ui.balNumBox.hidden = !(show || sel) || lib;
   if (d && ui.balNext !== document.activeElement) ui.balNext.value = String(set.next);
@@ -12563,7 +12560,7 @@ function buildTextbar() {
       icon(['<path d="M4 6h16M4 12h10M4 18h13"/>', '<path d="M4 6h16M7 12h10M5.5 18h13"/>', '<path d="M4 6h16M10 12h10M7 18h13"/>'][i], { size: 18, cap: 'round', join: 'round' }));
     return b;
   });
-  ui.txBold = h('button', { class: 'ib bold', type: 'button', 'aria-label': 'Bold', title: 'Bold (saved as MTEXT with a bold font code)', 'aria-pressed': 'false', 'data-testid': 'text-bold', onclick: () => textProp({ bold: !textValues().bold }) }, 'B');
+  ui.txBold = h('button', { class: 'ib bold', type: 'button', 'aria-label': 'Bold', title: 'Bold (saved as MTEXT with a bold font code)', 'aria-pressed': 'false', 'data-testid': 'text-bold', onclick: () => textProp({ bold: !textValues().bold }) }, lineIcon('<path d="M7 4h6a4 4 0 0 1 0 8H7m0-8v16h7a4 4 0 0 0 0-8h-1"/>', 16));
   ui.txLayer = h('span', { class: 'lbl', 'data-testid': 'text-layer' });
   return ui.textbar = h('div', { class: 'propbar textbar', hidden: true, 'data-testid': 'textbar' },
     h('strong', { class: 'name' }, 'Text'), ui.txKind,
@@ -13746,7 +13743,7 @@ function editKey(e) {
 
 function buildDrawingSection() {
   ui.bgName = h('span', { class: 'lbl bgname', 'data-testid': 'bg-name' });
-  ui.bgX = h('button', { class: 'tog', type: 'button', 'aria-label': 'Remove the background', 'data-testid': 'bg-remove', onclick: removeBackground }, '×');
+  ui.bgX = h('button', { class: 'tog', type: 'button', 'aria-label': 'Remove the background', 'data-testid': 'bg-remove', onclick: removeBackground }, domIcon('close', 12));
   ui.scaleTarget = h('select', { class: 'fld', 'aria-label': 'Size and Set length act on', 'data-testid': 'scale-target' }, h('option', { value: 'drawing' }, 'Drawing'), h('option', { value: 'bg' }, 'Background'));
   ui.scaleTarget.addEventListener('change', () => { const d = curDoc(); if (d) { d.scaleTarget = ui.scaleTarget.value; renderEdit(); } });
   ui.bgTrace = h('button', { class: 'btn sm', type: 'button', title: 'Trace this picture into closed outlines on a layer', 'data-testid': 'bg-trace', onclick: traceBitmap }, 'Trace…');
@@ -14076,7 +14073,12 @@ function buildPropsSection() {
   const sec = (name, id, ...kids) => h('section', { 'data-testid': 'props-' + id }, h('h2', { class: 'sec' }, name), ...kids);
   ui.propInfo = sec('Info', 'info', ui.dimRow, ui.ldrRow, ui.propGeo);
   ui.propFillSec = sec('Fill', 'fill', ui.propFillRow);
-  ui.propJumps = buildPropertyJumps([['General', 'props-general', '▤'], ['Outline', 'props-outline', '▭'], ['Fill', 'props-fill', '■'], ['Info', 'props-info', 'ⓘ']]);
+  ui.propJumps = buildPropertyJumps([
+    ['General', 'props-general', '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 9h8m-8 3h8m-8 3h8"/>'],
+    ['Outline', 'props-outline', '<rect x="4" y="7" width="16" height="10" rx="1"/>'],
+    ['Fill', 'props-fill', '<rect x="5" y="5" width="14" height="14" rx="1" fill="currentColor"/>'],
+    ['Info', 'props-info', INFO_ICON]
+  ]);
   ui.propBody = h('div', { class: 'propbody' }, ui.propJumps, sec('General', 'general', ui.propCommon), sec('Outline', 'outline', ui.propWidth, ui.propLineEnds), ui.propFillSec, ui.propInfo);
   ui.propSec = h('section', { class: 'propbox', hidden: true, 'data-testid': 'props-panel' },
     ui.propHead = h('div', { class: 'layers-head' }, h('h2', { class: 'sec' }, 'Properties'), ui.propChip), ui.propEmpty, ui.propBody, sec('Select', 'select', ui.propButtons, ui.selRow));
@@ -14084,13 +14086,13 @@ function buildPropsSection() {
 }
 
 function buildPropertyJumps(groups) {
-  return h('div', { class: 'property-jumps', role: 'group', 'aria-label': 'Property sections' }, groups.map(([name, id, glyph]) => h('button', {
+  return h('div', { class: 'property-jumps', role: 'group', 'aria-label': 'Property sections' }, groups.map(([name, id, inner]) => h('button', {
     class: 'btn sm', type: 'button', 'data-testid': 'props-jump-' + id.replace('props-', ''), onclick: () => {
       const section = ui.panelScroll.querySelector(`[data-testid="${id}"]`);
       docker.folds[section.dataset.section] = false; applySectionFold(section); rememberDocker();
       section.scrollIntoView({ block: 'nearest' });
     }
-  }, h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, glyph), h('span', { class: 'jump-label' }, name))));
+  }, h('span', { class: 'jump-icon', 'aria-hidden': 'true' }, lineIcon(inner, 15)), h('span', { class: 'jump-label' }, name))));
 }
 
 function setSelect(sel, options, current) {
@@ -14132,12 +14134,16 @@ function renderPropsValues(d, lay = curLay()) {
     return;
   }
   const props = propEnts(d), { ents, all, summary: sm, text, width } = props, none = !ents.length;
-  ui.propInfo.querySelector('.section-title').textContent = text ? 'Text' : 'Info';
+  const infoName = text ? 'Text' : 'Info';
+  ui.propInfo.querySelector('.section-title').textContent = infoName;
   if (text && ui.propJumps.nextElementSibling !== ui.propInfo) ui.propJumps.after(ui.propInfo);
   else if (!text && ui.propBody.lastElementChild !== ui.propInfo) ui.propBody.append(ui.propInfo);
   const infoJump = ui.propJumps.querySelector('[data-testid=props-jump-info]');
-  infoJump.querySelector('.jump-label').textContent = text ? 'Text' : 'Info';
-  infoJump.querySelector('.jump-icon').textContent = text ? 'A' : 'ⓘ';
+  const infoLabel = infoJump.querySelector('.jump-label');
+  if (infoLabel.textContent !== infoName) {
+    infoLabel.textContent = infoName;
+    infoJump.querySelector('.jump-icon').replaceChildren(lineIcon(text ? TEXT_INFO_ICON : INFO_ICON, 15));
+  }
   if (text && ui.propJumps.firstElementChild !== infoJump) ui.propJumps.prepend(infoJump);
   else if (!text && ui.propJumps.lastElementChild !== infoJump) ui.propJumps.append(infoJump);
   const group = !lay && wholeDrawingGroup(d.raw.groups, d.sel);
@@ -14582,7 +14588,7 @@ function buildContourPanel() {
   ui.ctWarn = h('span', { class: 'lbl warn', 'data-testid': 'contour-warn', hidden: true });
   ui.ctApply = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'contour-apply', onclick: applyContour }, 'Apply');
   const head = h('div', { class: 'row cthead' }, h('strong', null, 'Contour'),
-    h('button', { class: 'ib', type: 'button', 'data-testid': 'contour-x', 'aria-label': 'Close Contour', style: 'margin-left:auto;width:26px;height:26px', onclick: closeContour }, icon('<path d="M5 5l14 14M19 5L5 19"/>', { size: 12, width: 2, cap: 'round' })));
+    h('button', { class: 'ib', type: 'button', 'data-testid': 'contour-x', 'aria-label': 'Close Contour', style: 'margin-left:auto;width:26px;height:26px', onclick: closeContour }, icon('<path d="M5 5l14 14M19 5L5 19"/>', { size: 12, cap: 'round' })));
   const panel = h('div', { class: 'pop contourpanel', role: 'dialog', 'aria-label': 'Contour', hidden: true, 'data-testid': 'contour-panel' }, head,
     h('div', { class: 'ctbody' }, ui.ctPreview,
       segs('Direction', 'Direction', [['inside', 'Inside'], ['outside', 'Outside']], 'dir'),
@@ -15326,7 +15332,7 @@ function renderCompare() {
       c.items = CMP.removeItem(c.items, x.id); if (c.selected === x.id) { c.selected = c.items.at(-1)?.id; setTool('select'); }
       if (!c.items.some((item) => item.tabId === x.tabId)) c.sources.delete(x.tabId);
       c.res = null; c.stale = false; cmpMoved(d, true);
-    } }, '×'))));
+    } }, domIcon('close', 12)))));
   for (const b of ui.cmpAdd) b.disabled = c.items.length >= CMP.MAX_ITEMS;
   for (const b of ui.cmpModes) { const on = b.dataset.m === c.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   ui.cmpHint.textContent = `Use Select to drag the selected snapshot, or nudge it with the arrow keys by ${state.nudge} mm. SNAP follows the status bar. Draw tools edit its linked drawing. ` +

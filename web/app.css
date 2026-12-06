@@ -73,8 +73,8 @@ a { color: var(--accenttext); } a:hover { color: var(--text); }
 .ribbon-mark:has(:checked) { background: var(--sel); box-shadow: inset 0 0 0 1px var(--accent); }
 .ribbon-mark:has(:focus-visible) { outline: 2px solid var(--accent); }
 .ribbon-big:has(.flyout) { position: relative; }
-.ribbon-big .flyout { position: absolute; right: 0; bottom: 0; padding: 3px; }
-.ribbon-cycle { flex: none; margin: 0 4px 3px auto; height: 20px; border: 1px solid var(--line2); border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.ribbon-big .flyout { position: absolute; right: 0; bottom: 0; padding: 3px; display: inline-flex; }
+.ribbon-cycle { display: inline-flex; align-items: center; flex: none; margin: 0 4px 3px auto; height: 20px; border: 1px solid var(--line2); border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
 .ribbon-body { display: flex; height: 90px; overflow-x: auto; background: var(--ribbon); border-top: 1px solid var(--line2); border-bottom: 1px solid var(--line); }
 .ribbon-body[hidden], .ribbon-titles[hidden], .ribbon-group[hidden], .rail[hidden] { display: none; }
 .ribbon-group { display: flex; flex: none; flex-direction: column; border-right: 1px solid var(--line2); padding: 3px 6px 0; }
@@ -113,7 +113,7 @@ a { color: var(--accenttext); } a:hover { color: var(--text); }
   .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-big {
     flex-direction: row; width: auto; padding: 0 2px; white-space: nowrap;
   }
-  .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-big svg { width: 15px; height: 15px; }
+  .ribbon-body[data-contents$='Home'] :is([data-panel='Shaping'], [data-contents='layoutHome'] [data-panel='Modify']) .ribbon-big > svg { width: 15px; height: 15px; }
   .ribbon-body[data-contents='layoutHome'] [data-panel='Modify'] .flyout { position: static; }
   .ribbon-body[data-contents='layoutHome'] [data-panel='Modify'] [aria-label='Contour'] { grid-row-start: 1; }
 }
@@ -183,7 +183,7 @@ select.fld { font-family: var(--sans); }
 .swatch-strip { width: 30px; flex: 0 0 30px; min-height: 0; display: flex; flex-direction: column; padding: 4px; border-left: 1px solid var(--line); background: var(--panel); }
 .swatch-strip[hidden] { display: none; }
 .strip-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
-.strip-arrow { flex: 0 0 auto; width: 21px; height: 14px; padding: 0; border: 1px solid var(--muted); background: var(--field); color: var(--text); font-size: 11px; line-height: 1; cursor: pointer; }
+.strip-arrow { display: grid; place-items: center; flex: 0 0 auto; width: 21px; height: 14px; padding: 0; border: 1px solid var(--muted); background: var(--field); color: var(--text); cursor: pointer; }
 .strip-arrow[hidden] { display: none; }
 .strip-arrow:hover, .strip-arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .strip-arrow:first-child { margin-bottom: 2px; }
@@ -312,7 +312,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .tog:has(> .icon) { display: inline-flex; align-items: center; gap: 4px; }       /* an icon beside words (Layers + Add) centres on the words */
 .tog.on { color: var(--accenttext); background: var(--sel); }
 .snap-control { display: inline-flex; align-items: center; }
-.snap-arrow { padding: 0 4px; }
+.snap-arrow { display: inline-flex; align-items: center; padding: 0 4px; }
 /* the Snap types popover wears the right-click menu look (388d): .pop border, .mi rows, the tick at the right, a separator under the title; still real checkboxes */
 .snap-types { margin: 0; padding: 4px 0; min-width: 190px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); font: 13px var(--sans); }
 .snap-types strong { display: block; padding: 6px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
@@ -368,7 +368,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .panel-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .property-jumps { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px 6px; }
 .panel .property-jumps .btn { flex: 1 1 0; min-width: min-content; flex-direction: column; height: auto; padding: 3px 0; font-size: 11px; gap: 1px; }
-.jump-icon { font-size: 13px; }
+.jump-icon { display: inline-flex; }
 .propbox > .section-body, [data-testid=sec-transform] > .section-body { padding-left: 0; padding-right: 0; }
 .docker-pane:is([data-docker=drawing], [data-docker=step]) .btnrow { flex-wrap: wrap; }
 .docker-pane[data-docker=drawing] .row { flex-wrap: wrap; }
@@ -618,8 +618,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .card > .mono { grid-column: 2; grid-row: 2; font-size: 11px; }
 .card > .lbl:not(.mono) { display: none; }
 .card > .row { grid-column: 3; grid-row: 1 / 3; gap: 2px; }
-.card .row .btn { width: 22px; height: 22px; padding: 0; text-indent: -100vw; justify-content: center; }
-.card .row .btn::before { content: '+'; font-size: 13px; text-indent: 0; }
+.card .row .btn { width: 22px; height: 22px; padding: 0; justify-content: center; }
 .docker-pane:has(.stepbox.docker-folded) > .stepfoot { display: none; }
 .outbox .btn { align-self: flex-start; }
 .outlist { display: flex; flex-direction: column; gap: 2px; max-height: 104px; overflow-y: auto; }
@@ -1401,7 +1400,7 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line
 .readout-box[hidden] { display: none; }
 .readout-sq { width: 34px; height: 34px; border: 1px solid var(--line2); border-radius: 4px; flex: none; }
 .readout-hex { font-weight: 700; }
-/* number boxes with - / + (TODO 371, numstep.js); the ⇄ button sits between Rows and Columns */
+/* number boxes with - / + (TODO 371, numstep.js); Swap sits between Rows and Columns */
 .numstep { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 2px; min-width: 0; }
 .numstep > label { grid-column: 1 / -1; }
 .numstep > .btn, .rowcol > .btn { width: 28px; height: 34px; padding: 0; flex: none; justify-content: center; user-select: none; touch-action: manipulation; }

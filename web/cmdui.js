@@ -1,21 +1,14 @@
 // The floating command bar, canvas message line, F2 history drawer and status bar echo. The logic is in cmdbar.js (pure); this is the DOM.
 // Text from a file only ever goes in with textContent / h().
-import { h } from './dom.js';
+import { h, svgIcon } from './dom.js';
 import * as CB from './cmdbar.js';
 
-const NS = 'http://www.w3.org/2000/svg';
 const PATH = {
   term: 'M4 6l6 6-6 6M12 18h8', search: 'M5 11a6 6 0 1 0 12 0a6 6 0 1 0-12 0M16 16l4 4', close: 'M6 6l12 12M18 6L6 18',
   Draw: 'M4 20l4-1 11-11-3-3L5 16z', Annotate: 'M4 8v10M20 8v10M4 13h16', Edit: 'M20 12a8 8 0 1 1-3-6.2M20 4v5h-5',
   Layout: 'M5 5h8v8H5zM15 11l4 4-4 4', View: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0', File: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5',
 };
-function svg(name, size = 14) {
-  const el = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
-  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) el.setAttribute(k, String(v));
-  p.setAttribute('d', PATH[name] || PATH.term);
-  el.append(p);
-  return el;
-}
+const svg = (name, size = 14) => svgIcon(`<path d="${PATH[name] || PATH.term}"/>`, { size, cap: 'round', join: 'round' });
 
 /**
  * hooks: tab() → 'draw' | 'layout', active() → { label, prompt } | null (a command is on), submit(text) (the text goes to the command that is on, or

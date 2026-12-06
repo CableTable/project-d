@@ -354,7 +354,7 @@ export function openExport(host) {
   ref.go = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'pdf-go', onclick: () => run(false) }, 'Save PDF');
   const dlg = h('div', { class: 'pdlg', role: 'dialog', 'aria-label': 'PDF export', 'aria-modal': 'true', 'data-testid': 'pdf-dialog' },
     h('div', { class: 'pd-head' }, h('h1', null, 'PDF / Print'),
-      h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', style: 'margin-left:auto;width:32px;padding:0;justify-content:center', 'data-testid': 'pdf-close', onclick: close }, '×')),
+      h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', style: 'margin-left:auto;width:32px;padding:0;justify-content:center', 'data-testid': 'pdf-close', onclick: close }, icon('close', 14))),
     h('div', { class: 'pd-tabs', role: 'tablist' }, ref.tabOne, ref.tabBatch),
     oneBody, batchBody,
     h('div', { class: 'pd-footer' }, ref.foot,
@@ -493,7 +493,7 @@ export function openExport(host) {
     const prev = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdf-full-prev', onclick: () => go(settings.pageIdx - 1) }, 'Previous');
     const next = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdf-full-next', onclick: () => go(settings.pageIdx + 1) }, 'Next');
     const fit = h('button', { class: 'btn', type: 'button', 'data-testid': 'pdf-full-fit', onclick: () => { view = FIT; show(); } }, 'Fit');
-    const closeBtn = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', 'data-testid': 'pdf-full-close', onclick: () => closeFull() }, '×');
+    const closeBtn = h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', 'data-testid': 'pdf-full-close', onclick: () => closeFull() }, icon('close', 14));
     // Scale and margins: the dialog's own settings, validation and remembered values (typeScale / editMargin); the dialog repaints this bar through refresh
     const scaleBox = h('input', { class: 'fld', type: 'text', style: 'width:90px', 'aria-label': 'Scale', 'data-testid': 'pdf-full-scale' });
     scaleBox.addEventListener('input', () => typeScale(scaleBox.value));

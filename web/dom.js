@@ -25,17 +25,24 @@ export function fill(el, ...kids) {
   return el;
 }
 
-// Fixed icons: our own markup, no user text, so innerHTML is safe here.
+/** One of our own fixed icon strings → an SVG with a 1.5-unit stroke on the 24 grid. */
+const iconCache = new Map();
+export function svgIcon(inner, { size = 20, cap, join, label, box = 24 } = {}) {
+  const attrs = `xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${1.5 * box / 24}"` +
+    (cap ? ` stroke-linecap="${cap}"` : '') + (join ? ` stroke-linejoin="${join}"` : '') +
+    (label ? ` role="img" aria-label="${label}"` : ' aria-hidden="true"');
+  const markup = `<svg ${attrs}>${inner}</svg>`;
+  let tpl = iconCache.get(markup);                      // Objects can rebuild thousands of copies of the same few icons (TODO 321b).
+  if (!tpl) iconCache.set(markup, tpl = document.importNode(new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement, true));
+  return tpl.cloneNode(true);
+}
+
 const PATHS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
-  full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'
+  full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  close: '<path d="M5 5l14 14M19 5L5 19"/>'
 };
 export function icon(name, size = 18) {
-  const s = document.createElement('span');
-  s.className = 'icon';
-  s.setAttribute('aria-hidden', 'true');
-  s.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
-    + ' stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + PATHS[name] + '</svg>';
-  return s;
+  return h('span', { class: 'icon', 'aria-hidden': 'true' }, svgIcon(PATHS[name], { size, cap: 'round', join: 'round' }));
 }

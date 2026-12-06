@@ -2,7 +2,7 @@
 // four controls (threshold, detail, smoothing, colour count), a layer name. Nothing is put on the drawing until "Trace".
 // The maths is trace.js (pure); imagetracerjs (web/vendor/imagetracer, a classic script) is loaded when the dialog first opens.
 // The picture's name comes from a file, so it goes in as text, via h().
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import * as T from './trace.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -108,7 +108,7 @@ export function openTrace(cfg) {
   const dlg = h('div', { class: 'pdlg tracedlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Trace bitmap', 'data-testid': 'trace-dialog', 'data-state': phase },
     h('div', { class: 'pd-head' }, h('h1', null, 'Trace bitmap'), h('span', { class: 'lbl', 'data-testid': 'trace-sub' }, cfg.name),
       h('span', { style: 'flex:1' }),
-      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: close }, '×')),
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: close }, icon('close', 14))),
     h('div', { class: 'pd-body' }, left, right), foot);
   const back = h('div', { class: 'pdlg-back' }, dlg);
 
