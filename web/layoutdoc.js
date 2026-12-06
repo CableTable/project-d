@@ -593,7 +593,7 @@ export function autoFit(lay, picked = [], max = Infinity) {
     shiftLayout(next, dx, dy, h - lay.s.sheetH);
     const after = placedAll(next).filter((p) => p.src === 'grid');
     // under 1 mm: the room rounding up to whole mm adds
-    if (after.length !== copies.length || after.some((p, i) => Math.abs(p.x - copies[i].x - dx) >= 1 || Math.abs(p.y - copies[i].y - dy) >= 1)) return { error: 'Auto fit: the grid would move; Apply it first' };
+    if (after.length !== copies.length || after.some((p, i) => Math.abs(p.x - copies[i].x - dx) >= 1 || Math.abs(p.y - copies[i].y - dy) >= 1)) return { error: 'Auto fit: the grid would move. Apply it first' };
     // everything else takes the grid's leftover too, so it keeps its place against the grid
     return { w, h, dx: r6(after[0].x - copies[0].x), dy: r6(after[0].y - copies[0].y) };
   }

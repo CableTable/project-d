@@ -45,7 +45,7 @@ export function keyReason(key) {
   const k = normalizeKey(key);
   if (k == null) return 'Press a recognised key combination.';
   if (RESERVED[k]) return RESERVED[k];
-  if (!/^(Ctrl|Alt)\+/.test(k) && !/^(Shift\+)?F\d+$/.test(k)) return 'Keys without Ctrl or Alt are kept for typing and drawing (letters, Space, Enter, Tab, arrows).';
+  if (!/^(Ctrl|Alt)\+/.test(k) && !/^(Shift\+)?F\d+$/.test(k)) return 'Keys without Ctrl or Alt stay free for typing and drawing. These are letters, Space, Enter, Tab and arrows.';
   return '';
 }
 

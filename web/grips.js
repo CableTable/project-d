@@ -441,7 +441,7 @@ export function rectEdgePoint(ent, id, distance) {
 /** AutoCAD's prompt of an option (as tested 2027): the arc asks for "end point of arc". */
 export const optionPrompt = (ent, name) => ({
   Radius: 'Specify radius:', 'Insert vertex': 'Specify new vertex point:', 'Convert to Arc': 'Specify midpoint of arc segment:',
-  'Remove vertex': 'Pick to remove vertex:', 'Convert to Line': 'Pick to convert to line segment:',
+  'Remove vertex': 'Select the vertex to remove:', 'Convert to Line': 'Select the segment to convert to a line:',
   'Origin Point': 'Specify origin point:', 'Hatch Angle': 'Specify hatch angle:', 'Hatch Scale': 'Specify hatch scale:',
 }[name] || (ent.type === 'ARC' ? 'Specify end point of arc:' : 'Specify end point:'));
 

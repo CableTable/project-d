@@ -56,8 +56,8 @@ test('zero distances make a sharp corner, extending short lines without a zero-l
 
 test('parallel, arc, bulged segment, zero-length and invalid distances are refused', () => {
   assert.equal(solve(10, 10, true, line(0, 10, 100, 10)).error, 'Lines are parallel');
-  assert.equal(solve(10, 10, true, arc(100, 0, 10, 0, 90)).error, 'Chamfer requires 2 lines (not arc segments). ');
-  assert.equal(chamferSegment(lwpoly([[0, 0, 1], [100, 0]]), [50, -50]).error, 'Chamfer requires 2 lines (not arc segments). ');
+  assert.equal(solve(10, 10, true, arc(100, 0, 10, 0, 90)).error, 'Chamfer requires 2 lines, not arc segments.');
+  assert.equal(chamferSegment(lwpoly([[0, 0, 1], [100, 0]]), [50, -50]).error, 'Chamfer requires 2 lines, not arc segments.');
   assert.match(solve(-1).error, /0 or more/); assert.match(solve(NaN).error, /0 or more/);
   assert.match(solve(1e-12, 1e-12).error, /drawing precision/);
   assert.match(chamferEntities(line(0, 0, 0, 0), [0, 0], b, [100, 50], 10, 10).error, /no length/);

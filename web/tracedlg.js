@@ -75,11 +75,11 @@ export function openTrace(cfg) {
       h('button', { class: 'seg', type: 'button', disabled: true, title: 'Centreline: coming later', 'data-testid': 'trace-mode-centreline' }, 'Centreline')),
     threshold.row, thrNote, detail.row, smoothing.row,
     h('label', { class: 'pd-fl' }, h('span', null, 'Colour count'), colours),
-    h('div', { class: 'lbl' }, 'White and see-through areas are the paper: they are not traced.'),
+    h('div', { class: 'lbl' }, 'White and see-through areas are the paper. The tracer does not trace them.'),
     h('label', { class: 'pd-fl' }, h('span', null, 'Trace into layer'), layer), layerErr,
     h('div', { class: 'lbl', 'data-testid': 'trace-limit' },
-      fit.k < 1 ? `This picture is ${cfg.w} × ${cfg.h} px: it is reduced to ${fit.w} × ${fit.h} px before tracing (the limit is ${T.MAX_PX} px on the long side).`
-        : `Pictures over ${T.MAX_PX} px on the long side are reduced to ${T.MAX_PX} px before tracing.`));
+      fit.k < 1 ? `This picture is ${cfg.w} × ${cfg.h} px. The tracer reduces it to ${fit.w} × ${fit.h} px before tracing. The limit is ${T.MAX_PX} px on the long side.`
+        : `The tracer reduces pictures over ${T.MAX_PX} px on the long side to ${T.MAX_PX} px before tracing.`));
 
   // ---- right: the picture and what would be made
   const orig = h('canvas', { width: fit.w, height: fit.h, role: 'img', 'aria-label': 'The picture to trace', 'data-testid': 'trace-original' });
@@ -120,10 +120,10 @@ export function openTrace(cfg) {
     dlg.dataset.state = phase; dlg.dataset.count = String(polys.length);
     layerErr.hidden = !why; layerErr.textContent = why;
     threshold.input.disabled = !two();
-    thrNote.textContent = two() ? 'Threshold: darker than this is ink (two colours, black and white).' : 'Threshold works with 2 colours only. More colours are picked by the tracer.';
+    thrNote.textContent = two() ? 'Threshold: darker than this is ink. It uses two colours, black and white.' : 'Threshold works with 2 colours only. With more colours, the tracer picks them.';
     apply.disabled = phase !== 'ready' || !polys.length || !!why;
     update.disabled = phase === 'tracing';
-    status.textContent = phase === 'tracing' ? 'Tracing…' : phase === 'stale' ? 'Settings changed: Update preview.' : phase === 'error' || phase === 'many' ? '' : !polys.length ? 'Nothing to trace with these settings.' : 'Trace puts the outlines on the layer as closed polylines (one undo step).';
+    status.textContent = phase === 'tracing' ? 'Tracing…' : phase === 'stale' ? 'Settings changed: Update preview.' : phase === 'error' || phase === 'many' ? '' : !polys.length ? 'Nothing to trace with these settings.' : 'Trace puts the outlines on the layer as closed polylines. It is one undo step.';
   }
   function stale() { if (phase === 'ready' || phase === 'error' || phase === 'many') { phase = 'stale'; paintFooter(); } }
 

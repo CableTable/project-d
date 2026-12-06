@@ -341,7 +341,7 @@ function aligned(b, i, type) {
   const unit = (v) => { const l = Math.hypot(...v); return l > 1e-9 ? [v[0] / l, v[1] / l] : null; }, p = b.P[3 * (i ? i - 1 : b.n - 1)], q = b.P[3 * i + 3];
   const uo = unit(so ? [q[0] - c[0], q[1] - c[1]] : vo), ui = unit(si ? [c[0] - p[0], c[1] - p[1]] : [-vi[0], -vi[1]]);       // the direction each side leaves the node in, travelling on
   const sum = uo && ui ? unit([uo[0] + ui[0], uo[1] + ui[1]]) : null, u = so ? uo : si ? ui : sum || uo || ui;
-  if (!u) return { why: 'The handles have no direction (zero length): drag one out first' };
+  if (!u) return { why: 'The handles have zero length, so no direction: drag one out first' };
   if (type === 'Smooth' && (lo < 1e-9 || li < 1e-9)) return { why: 'A handle of zero length has no direction: drag it out first' };
   const L = (so ? lo : si ? li : (lo + li) / 2) || Math.max(lo, li), a = type === 'Smooth' ? lo : L, z = type === 'Smooth' ? li : L;
   if (a + z < 1e-9) return { why: 'The handles have no length: drag one out first' };

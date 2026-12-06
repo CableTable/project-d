@@ -47,7 +47,7 @@ export function explodeHatch(e) {
     const emit = (x0, x1, y) => {
       if (x1 - x0 <= 1e-9) return;
       count++;
-      if (count > 1000000) throw new Error('Hatch too dense to explode (more than 1,000,000 lines)');
+      if (count > 1000000) throw new Error('Hatch too dense to explode. It has more than 1,000,000 lines');
       if (count <= LIMIT) segments.push([(x0 * c - y * s) * (e.flip ? -1 : 1), x0 * s + y * c, (x1 * c - y * s) * (e.flip ? -1 : 1), x1 * s + y * c]);
     };
     const period = f.d.reduce((n, d) => n + Math.abs(d), 0);
@@ -74,6 +74,6 @@ export function explodeHatch(e) {
       }
     }
   }
-  if (count > LIMIT) throw new Error(`Hatch too dense to explode (${count} lines)`);
+  if (count > LIMIT) throw new Error(`Hatch too dense to explode. It has ${count} lines`);
   return segments.map((p) => line(...p, { ...e, fill: null }));
 }

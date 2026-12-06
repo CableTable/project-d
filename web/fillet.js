@@ -73,7 +73,7 @@ function filletCurves(a, p1, b, p2, r, corner) {
   if (!r) {
     if (!X) return { error: 'Radius 0 needs a line and arc, or arcs, that intersect' };
     const k1 = kept(a, p1, X, X), k2 = kept(b, p2, X, X);
-    return k1 && k2 ? { shapes: [k1.shape, k2.shape] } : { error: 'The sharp corner would swallow an arc or line; pick the sides to keep' };
+    return k1 && k2 ? { shapes: [k1.shape, k2.shape] } : { error: 'The sharp corner would swallow an arc or line. Select the sides to keep' };
   }
   let best = null;
   for (const o1 of offsets(a, r)) for (const o2 of offsets(b, r)) {
@@ -98,7 +98,7 @@ function filletCurves(a, p1, b, p2, r, corner) {
       }
     }
   }
-  return best || { error: 'No tangent fillet fits this radius and the picked sides; it would miss or swallow an arc or line' };
+  return best || { error: 'No tangent fillet fits this radius and the selected sides. It would miss or swallow an arc or line' };
 }
 
 function drawingShape(e) {
@@ -117,7 +117,7 @@ export function filletLines(l1, p1, l2, p2, r) {
   if (Math.abs(den) < EPS * n1 * n2) {
     const end = dist(l1[0], p1) <= dist(l1[1], p1) ? 0 : 1, T1 = l1[end];
     const T2 = along(l2[0], d2, dot(sub(T1, l2[0]), d2) / dot(d2, d2)), gap = dist(T1, T2);
-    if (gap < EPS) return { error: 'The lines are parallel: Fillet needs lines that meet' };
+    if (gap < EPS) return { error: 'The lines are parallel. Fillet needs lines that meet' };
     const far = dot(d2, sub(l1[1 - end], T1)) > 0 ? 1 : 0;
     const c = along(T1, sub(T2, T1), .5), ccw = dot(turn(sub(T1, c)), sub(l1[1 - end], T1)) < 0;
     // nothing of line 2 on the body side of T2: its nearer end moves to T2 and the far end stays (never zero length)
@@ -134,7 +134,7 @@ export function filletLines(l1, p1, l2, p2, r) {
   };
   const a = side(l1, d1, n1, p1), b = side(l2, d2, n2, p2);
   const half = Math.acos(Math.max(-1, Math.min(1, dot(a.u, b.u)))) / 2, t = r / Math.tan(half);
-  if (t >= a.reach - EPS || t >= b.reach - EPS) return { error: r ? 'The radius is too big for these lines' : 'Pick each line on the side to keep' };
+  if (t >= a.reach - EPS || t >= b.reach - EPS) return { error: r ? 'The radius is too big for these lines' : 'Select each line on the side to keep' };
   const T1 = along(X, a.u, t), T2 = along(X, b.u, t);
   const keep = (l, s, T) => (s.far === 0 ? [l[0], T] : [T, l[1]]);
   if (!r) return { l1: keep(l1, a, X), l2: keep(l2, b, X), arc: null };
@@ -149,7 +149,7 @@ export function filletEntities(e1, p1, e2, p2, r, trim = true) {
     if (e1 !== e2) return { error: 'Pick two adjacent segments of the same polyline; separate objects cannot be filleted to a polyline' };
     return filletPolyline(e1, p1, p2, r, trim);
   }
-  if (e1 === e2) return { error: 'Pick a second, different line, arc or circle' };
+  if (e1 === e2) return { error: 'Select a second, different line, arc or circle' };
   if (![e1, e2].every((e) => ['LINE', 'ARC', 'CIRCLE'].includes(e?.type))) return { error: 'Fillet takes lines, arcs, circles and polyline corners' };
   if (!(r >= 0) || !Number.isFinite(r)) return { error: 'The radius must be 0 or more' };
   if (!r && [e1, e2].some((e) => e.type === 'CIRCLE')) return { error: 'Fillet with a circle needs a radius above 0' };
@@ -175,7 +175,7 @@ const isPolyline = (e) => ['LWPOLYLINE', 'POLYLINE'].includes(e?.type);
 
 /** The picked straight segment, in drawing coordinates; Chamfer never accepts arc segments. */
 export function chamferSegment(e, p) {
-  const error = 'Chamfer requires 2 lines (not arc segments). ';
+  const error = 'Chamfer requires 2 lines, not arc segments.';
   if (!['LINE', 'LWPOLYLINE'].includes(e?.type)) return { error };
   if (e.type === 'LINE') {
     const s = shapeOf(e, 1);
@@ -194,7 +194,7 @@ export function chamferEntities(e1, p1, e2, p2, d1, d2, trim = true, current = {
   if (![d1, d2].every((v) => Number.isFinite(v) && v >= 0)) return { error: 'Chamfer distances must be 0 or more' };
   const segs = [chamferSegment(e1, p1), chamferSegment(e2, p2)];
   const bad = segs.find((s) => s.error); if (bad) return bad;
-  if (e1 === e2 && segs[0].index === segs[1].index) return { error: 'Pick two different lines or segments' };
+  if (e1 === e2 && segs[0].index === segs[1].index) return { error: 'Select two different lines or segments' };
   const closed = (e) => e.type === 'LWPOLYLINE' && !!((get(e.r, 70) ?? 0) & 1), count = (e) => polyRecords(e).vertices.length;
   if (e1 === e2) {
     const [i, j] = [segs[0].index, segs[1].index], n = count(e1);

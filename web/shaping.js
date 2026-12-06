@@ -58,7 +58,7 @@ export const OPS = {
 export function shape(op, loops, target = -1) {
   const o = OPS[op];
   if (!o) return { error: 'Unknown shaping operation: ' + op };
-  try { return run(o, loops, target); } catch { return { error: 'Shaping failed on these outlines, nothing changed' }; }   // polygon-clipping can throw on degenerate input
+  try { return run(o, loops, target); } catch { return { error: 'Shaping failed on these outlines. Nothing changed' }; }   // polygon-clipping can throw on degenerate input
 }
 
 function run(o, loops, target) {

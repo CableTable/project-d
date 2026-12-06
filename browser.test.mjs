@@ -6824,7 +6824,7 @@ try {
       await q('pdf-custom-paper').selectOption('A4');
       await setScale('200%');
       await q('pdf-scale-error').waitFor();
-      assert.match(await q('pdf-scale-error').textContent(), /^Too many pages \(\d+\): pick a bigger paper or a smaller scale$/);
+      assert.match(await q('pdf-scale-error').textContent(), /^Too many pages \(\d+\): select a bigger paper or a smaller scale$/);
       assert.ok(Number((await q('pdf-scale-error').textContent()).match(/\((\d+)\)/)[1]) > 60);
       assert.equal(await q('pdf-go').isDisabled(), true); assert.equal(await q('pdf-print').isDisabled(), true);
       assert.equal(await p.getByTestId('pdf-pagebtn').count(), 0);
@@ -9074,7 +9074,7 @@ try {
     assert.equal(await t('trace-mode-centreline').isDisabled(), true);
     assert.equal(await t('trace-mode-centreline').getAttribute('title'), 'Centreline: coming later');
     assert.equal(await t('trace-threshold').isDisabled(), false, 'two colours: the threshold works');
-    assert.match(await t('trace-limit').textContent(), /reduced to 1000 px before tracing/);
+    assert.match(await t('trace-limit').textContent(), /reduces pictures over 1000 px on the long side to 1000 px before tracing/);
     assert.match(await t('trace-stats').textContent(), /\d+ outlines? · \d+ points/);
     assert.equal(await t('trace-layer').inputValue(), 'Trace');
     assert.equal(await t('trace-apply').textContent(), 'Trace');
@@ -28454,7 +28454,7 @@ try {
     assert.deepEqual([slot[0], slot.at(-1)].map(({ x, y, b }) => [x, y, b]), [[0, -10, 0], [0, 10, 1]], 'the diverging end keeps its arc and endpoints');
     const collinearBefore = (await savedDoc()).entities;
     await click(240, 0); await click(300, 0);
-    assert.match(await message(), /The lines are parallel: Fillet needs lines that meet/);
+    assert.match(await message(), /The lines are parallel\. Fillet needs lines that meet/);
     assert.deepEqual((await savedDoc()).entities, collinearBefore, 'collinear lines are refused without an edit');
     await page.keyboard.press('Escape'); await closeTabs(/./);
   });
@@ -40752,7 +40752,7 @@ try {
     await typeCmd('cha'); assert.match(await message97f1(), /\bTRIM mode\./);
     await click(150, 100); await click(200, 150); assert.match(await prompt(), /Chamfer distance is too large/);
     assert.deepEqual((await savedDoc()).entities, before);
-    await typeCmd('cha'); await distance97f1(); await click(300, 330); assert.match(await message97f1(), /Chamfer requires 2 lines \(not arc segments\)\. /);
+    await typeCmd('cha'); await distance97f1(); await click(300, 330); assert.match(await message97f1(), /Chamfer requires 2 lines, not arc segments\./);
     assert.equal(await prompt(), first97f1); await click(150, 100); await click(150, 250); assert.match(await prompt(), /Lines are parallel/);
     assert.deepEqual((await savedDoc()).entities, before);
     await typeCmd('cha'); await typeCmd('a'); assert.equal(await prompt(), 'Specify chamfer length on the first line <5.0000>:');
