@@ -2505,7 +2505,7 @@ try {
       await p.locator('[data-panel=Properties]').getByRole('button', { name: 'Fill', exact: true }).click();
       await click(35, 35); assert.equal(fills(await save())[0], 'aci:1');
       await undo(); assert.equal(fills(await save())[0], null, 'one Undo per tool fill');
-      await click(35, 105); assert.match(await q('cmd-hist').textContent(), /Not one closed outline: Join first/);
+      await click(35, 105); assert.match(await q('cmd-hist').textContent(), /Not one closed outline\. Join it first/);
       await p.keyboard.press('Escape'); await p.locator('.coords').click(); await p.keyboard.press('Control+a');
       await swatch('aci:3').click();
       assert.match(await q('cmd-prompt').textContent(), /open shapes.*skipped/);
@@ -8343,7 +8343,7 @@ try {
       await q('cmp-name-2').click(); await q('cmp-lineup-manual').click();
       await tab('original-156d1-fixes.dxf').click(); await command('line'); await tab('Compare').click();
       assert.match(await p.locator('[data-tool=line]').getAttribute('class'), /\bon\b/, 'Line keeps editing meaning in Compare');
-      assert.match(await q('cmp-hint').textContent(), /Use Select to drag the selected snapshot or arrow-nudge it/);
+      assert.match(await q('cmp-hint').textContent(), /Use Select to drag the selected snapshot, or nudge it with the arrow keys/);
       await p.locator('[data-tool=select]').click();
       const from = await point(25, 30), to = await point(37, 38);                   // TODO 391b: the press is inside the selected snapshot's box (outside it a drag is a lasso)
       await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(to.x, to.y, { steps: 3 }); await p.mouse.up();
@@ -8493,7 +8493,7 @@ try {
     try {
       await p.goto(URL_); await p.locator('[data-tool=select]').waitFor();
       await compareMenu(); await dock('objects');
-      assert.equal(await q('layers-empty').textContent(), 'Pick a drawing', 'no snapshot picked');
+      assert.equal(await q('layers-empty').textContent(), 'Select a drawing', 'no snapshot picked');
       assert.equal(await q('layer-add').isVisible(), false, 'Compare has no + Add layer');
       await tab('Compare').locator('.x').click();
       await open('one-156c2.dxf');
@@ -11545,7 +11545,7 @@ try {
     assert.match(label, /^\d+\.\d°$/, 'the angle by the pivot, e.g. 20.0°');
     const angle = await paAfter(beforeTurn);
     approx(angle, 20, 3, 'turned by about 20°' + why(beforeTurn)); approx(parseFloat(label), angle, 0.06, 'label vs pa' + why(beforeTurn));
-    assert.match(await prompt(), /^Plate A turned to [\d.]+°/);
+    assert.match(await prompt(), /^Plate A rotated to [\d.]+°/);
     assert.equal(await page.locator('[data-group=tools] [data-rot]').count(), 4, 'still in rotate mode');
     await menuItem('View', 'Theme: dark'); await page.waitForTimeout(150);
     const beforeShift = await t('pa').inputValue();
@@ -11819,7 +11819,7 @@ try {
     await copy(0); await partTab(); await t('px').fill('5'); await t('px').press('Enter');
     await copy(1); await rows.fill('2'); await rows.press('Tab');
     assert.equal(await nParts(), 4, 'the moved copy, and three laid again in 2 rows (its own slot stays empty)');
-    assert.match(await prompt(), /^Grid updated: 3 copies laid again, 2 taken off\. Copies moved by hand stay where they are$/);
+    assert.match(await prompt(), /^Grid updated: 3 copies laid again, 2 removed\. Copies moved by hand stay where they are$/);
     // the moved copy is on its own now: the live grid is in the section (no grid part)
     await copy(0); await partTab();
     assert.equal((await pos())[0], 5, 'the moved copy stayed');
@@ -14625,7 +14625,7 @@ try {
     assert.equal(await page.locator('[data-group=tools] .pick-badge').count(), 0, 'no pick-order numbers on a whole group');
     assert.equal(await t('members').locator('li').count(), 3);
     assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}Group of 3\. /);
-    assert.equal(await t('hint-pill').textContent(), 'A group moves, turns and copies as one part · Ctrl+Shift+G ungroups');
+    assert.equal(await t('hint-pill').textContent(), 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups');
     const heads = await page.locator('[data-docker=drawing] > section.placedsec:not([hidden]) h2.sec').allTextContents();
     assert.deepEqual(heads.slice(0, 4), ['Selected group', 'Arrange', 'Duplicate', 'Group and lock']);      // 282b Q6 (board A2 order)
     assert.equal(await t('grp-group').isDisabled(), true); assert.equal(await t('grp-ungroup').isDisabled(), false);
@@ -15417,7 +15417,7 @@ try {
     src.parts['hex199'] = makePart('hex199', 'Hexagon', doc, 1);
     src.placed = [{ partId: 'hex199', x: 100, y: 300, rot: 0, mirrorX: false, mirrorY: false }];
     await open('hex199-layout.dxf', layoutRaw(src));
-    assert.match(await t('contour-hint').textContent(), /^Apply adds a contour \(1 outline\) to 1 part/);
+    assert.match(await t('contour-hint').textContent(), /^Apply adds a contour of 1 outline to 1 part/);
     await shotBoth('todo199-layout');
     await t('contour-apply').click();
     await said(/^Contour: 1 part got an outline/);
@@ -16904,7 +16904,7 @@ try {
     assert.equal(await t('tool-chip').textContent(), 'Tool: Contour');
     await t('contour-steps').fill('1'); await t('contour-steps').press('Enter');      // earlier Contour steps leave their values behind
     await t('contour-outside').click(); await t('contour-sharp').click();
-    assert.match(await t('contour-hint').textContent(), /^Apply adds a contour \(2 outlines\) to 2 parts/);
+    assert.match(await t('contour-hint').textContent(), /^Apply adds a contour of 2 outlines to 2 parts/);
     assert.equal(await nParts(), 2, 'the preview is not a part');
     await t('contour-dist').fill('10'); await t('contour-dist').press('Enter');
     await shotBoth('todo147-preview');
@@ -16994,7 +16994,7 @@ try {
       await t('contour-steps').fill('1'); await t('contour-steps').press('Enter');
       await t('contour-outside').click(); await t('contour-sharp').click();
       await t('contour-dist').fill('10'); await t('contour-dist').press('Enter');
-      assert.match(await t('contour-hint').textContent(), /^Apply adds a contour \(2 outlines\) to 2 parts/, 'the layout hint, not the drawing one');
+      assert.match(await t('contour-hint').textContent(), /^Apply adds a contour of 2 outlines to 2 parts/, 'the layout hint, not the drawing one');
       // Pick colour opens on a layout and the swatch follows it; put ByLayer back for the other steps
       await t('contour-colour').click(); await t('colour-hex').fill('3399cd'); await t('colour-ok').click();
       assert.equal(await t('contour-colour').evaluate((el) => el.style.backgroundColor), 'rgb(51, 153, 205)');
@@ -18137,7 +18137,7 @@ try {
     await t('text-editor').waitFor();
     await page.keyboard.press('Enter');
     assert.equal(await entCount(), 3);
-    assert.match(await t('cmd-hist').textContent(), /nothing typed, so nothing was made/);
+    assert.match(await t('cmd-hist').textContent(), /nothing typed\. Nothing was made/);
     const doc = await savedDoc(), tx = texts(doc);
     assert.deepEqual(tx.map((e) => e.type), ['TEXT', 'MTEXT', 'TEXT']);
     assert.equal(tx[1].r.v[tx[1].r.c.indexOf(1)], 'MATERIAL: ACRYLIC 3 MM\\PFINISH: GLOSS');
@@ -19225,7 +19225,7 @@ try {
     // again, onto the circle's centre (170, 100): a snap, so to the digit
     const a2 = await gripBox('0:b'), c = await at(170.3, 99.8);
     await page.mouse.move(a2.x, a2.y); await page.mouse.down(); await page.mouse.move(c.x, c.y, { steps: 5 }); await page.mouse.up();
-    assert.match(await prompt(), /^Stretch line: 1\d\d\.\d\d mm · \d+\.\d\d°\. Ctrl\+Z takes it back:?$/);
+    assert.match(await prompt(), /^Stretch line: 1\d\d\.\d\d mm · \d+\.\d\d°\. Ctrl\+Z undoes it:?$/);
     const doc = await savedDoc(), e = entOf(doc, 0);
     assert.deepEqual([10, 20, 11, 21].map((k) => fieldOf(e, k)), [20, 30, 170, 100], 'the end snapped to the circle\'s centre');
     assert.equal(doc.entities.length, 4);
@@ -19491,7 +19491,7 @@ try {
     await page.keyboard.press('Control+a'); await frames(); await gripWhen(3);
     await hotGrip(await gid('b')); await press(' ');
     await mode('STRETCH');
-    assert.match(await t('cmd-hist').textContent(), /take loose objects only here: use the ribbon command for Parts(?! and)/);
+    assert.match(await t('cmd-hist').textContent(), /take loose objects only here\. Use the ribbon command for Parts(?! and)/);
     await press('Escape'); await noHot();
     // a layout dimension with the line (a loose object too): Move works (156e1c), both go, one Undo
     await typeCmd('dli'); await typeCmd('50,600'); await typeCmd('300,600'); await typeCmd('175,640');
@@ -19544,7 +19544,7 @@ try {
     // U takes the last copy; Esc ends the run and keeps the copies
     await rotating();
     await typeCmd('c'); await typeCmd('90'); await typeCmd('180'); await typeCmd('u');
-    assert.match(await hist(), /Last copy removed \(1 left\)/);
+    assert.match(await hist(), /Last copy removed\. 1 left/);
     await typeCmd('45'); await press('Escape'); await noHot();
     assert.equal(await count(), 6, 'U took the 180° copy, then 45° was added, Esc kept both');
     assert.ok(close(await lineOf(5), [20, 30, 20 + 100 * Math.cos(Math.PI / 4), 30 + 100 * Math.sin(Math.PI / 4)]));
@@ -19621,7 +19621,7 @@ try {
     await hotGrip('0:a'); await press(' ', 2);
     await typeCmd('c'); await typeCmd('90'); await typeCmd('180');
     await undo();
-    assert.match(await hist(), /Last copy removed \(1 left\)/);
+    assert.match(await hist(), /Last copy removed\. 1 left/);
     assert.equal(await page.locator('[data-testid=grip-hot]').count(), 1, 'Ctrl+Z took a copy, the run goes on');
     await typeCmd(''); await noHot();
     assert.equal(await count(), 5, 'one copy is left');
@@ -19639,7 +19639,7 @@ try {
     await hotGrip('0:a'); await press(' ', 2);
     await typeCmd('c'); await typeCmd('90'); await typeCmd('180');
     await t('undo').click();
-    assert.match(await hist(), /Last copy removed \(1 left\)/);
+    assert.match(await hist(), /Last copy removed\. 1 left/);
     assert.equal(await page.locator('[data-testid=grip-hot]').count(), 1, 'the ribbon Undo took a copy, the run goes on');
     await page.evaluate(() => document.activeElement && document.activeElement.blur()); await page.keyboard.press('Control+y');
     assert.match(await hist(), /Redo: finish the grip first/);
@@ -22971,7 +22971,7 @@ try {
     assert.equal(await t('gap-count').textContent(), String(GAP_MARK_CAP));
     assert.equal(await t('gap-show').isEnabled(), true, 'the cap itself still allows Show');
     await tolerance('0.01');
-    await reason('gap-show', 'gap-reason', `Too many gaps to show (${GAP_MARK_CAP + 1}): Join still works`);
+    await reason('gap-show', 'gap-reason', `Too many gaps to show: ${GAP_MARK_CAP + 1}. Join still works`);
     assert.equal(await t('gap-join').isEnabled(), true);
     await shots('cap');
     await t('gap-method').selectOption('average');
@@ -22980,7 +22980,7 @@ try {
     await reason('gap-show', 'gap-reason', 'No tiny gaps');
     await t('duplicate-remove').click(); await frames();
     assert.equal(await t('duplicate-count').textContent(), '0 found');
-    await reason('duplicate-remove', 'duplicate-reason', 'No duplicates since the last check: edit the drawing to check again');
+    await reason('duplicate-remove', 'duplicate-reason', 'No duplicates since the last check. Edit the drawing to check again');
     await shots('none');
     await t('undo').click(); await frames();
     assert.equal(await t('duplicate-remove').isEnabled(), true, 'editing allows another duplicate check');
@@ -23018,7 +23018,7 @@ try {
       await p.locator('.or.layer[data-layer=Locked] [data-act=lock]').click();
       await q('ptab-drawing').click();
       await q('duplicate-remove').click();
-      await p.waitForFunction(() => /^Removed redundant geometry from 1 entities/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
+      await p.waitForFunction(() => /^Removed redundant geometry from 1 objects/.test(document.querySelector('[data-testid=cmd-prompt]').textContent));
       assert.equal(await p.evaluate(() => globalThis.rdCalls), 1, 'one scan of the drawing, not a second one to count the locked layer');
     } finally { await context.close(); }
   });
@@ -24129,7 +24129,7 @@ try {
     await panelControl(p2, p2.locator('[data-testid=tog-otrack]')).click();
     await panelControl(p2, p2.locator('[data-testid=tog-polar]')).click({ button: 'right' });
     await p2.locator('[data-testid=ctx-menu] .mi', { hasText: '22.5°' }).click();
-    assert.match(await panelControl(p2, p2.locator('[data-testid=cmd-prompt]')).textContent(), /^Polar on \(22\.5°\)$/);
+    assert.match(await panelControl(p2, p2.locator('[data-testid=cmd-prompt]')).textContent(), /^Polar on\. Step 22\.5°$/);
     await p2.reload(); await p2.waitForSelector('[data-testid=count]', { state: 'attached' });
     assert.deepEqual([await on2('tog-polar'), await on2('tog-otrack')], [true, false], 'remembered on this PC');
     await panelControl(p2, p2.locator('[data-testid=tog-polar]')).click({ button: 'right' });
@@ -24139,17 +24139,17 @@ try {
     assert.equal(await chipOn('tog-polar'), false, 'the test page starts with tracking off');
     await t('tog-polar').click();
     assert.equal(await chipOn('tog-polar'), true);
-    assert.match(await prompt(), /^Polar on \(15°\)$/);
+    assert.match(await prompt(), /^Polar on\. Step 15°$/);
     await t('tog-ortho').click();
     assert.deepEqual([await chipOn('tog-polar'), await chipOn('tog-ortho')], [false, true], 'ORTHO on turns POLAR off');
     await t('tog-polar').click();
     assert.deepEqual([await chipOn('tog-polar'), await chipOn('tog-ortho')], [true, false], 'POLAR on turns ORTHO off');
     assert.deepEqual(await incMenu(), ['90°', '45°', '30°', '22.5°', '15°●', '10°', '5°']);
     await pickInc('30°');
-    assert.match(await prompt(), /^Polar on \(30°\)$/);
+    assert.match(await prompt(), /^Polar on\. Step 30°$/);
     assert.deepEqual(await incMenu(), ['90°', '45°', '30°●', '22.5°', '15°', '10°', '5°']);
     await pickInc('15°');
-    assert.match(await prompt(), /^Polar on \(15°\)$/);
+    assert.match(await prompt(), /^Polar on\. Step 15°$/);
     await page.keyboard.press('F10');
     assert.equal(await chipOn('tog-polar'), false); assert.match(await prompt(), /^Polar off$/);
     await page.keyboard.press('F10');
@@ -24779,7 +24779,7 @@ try {
     const mm = async (kind, name) => dimGeom(kind, await dim(name), 1, 2).mm;
     // diameter: a chord-end grip turns the dimension round the centre, the value stays
     await pick('diameter', 'PD_DIM_D1'); await gripWhen(3);
-    await drag([120, 190], [100, 230]); await said(/Dimension turned round its centre/);
+    await drag([120, 190], [100, 230]); await said(/Dimension rotated about its centre/);
     let p = await dim('PD_DIM_D1'); near(p.a, [100, 170], 'the diameter turned a quarter: a'); near(p.b, [100, 210], 'b'); assert.ok(Math.abs(await mm('diameter', 'PD_DIM_D1') - 40) < 1e-6, 'the value is still the diameter');
     await undo(); p = await dim('PD_DIM_D1'); near(p.a, [80, 190], 'one Undo turns it back');
     await pick('diameter', 'PD_DIM_D1'); await gripWhen(3);
@@ -24797,7 +24797,7 @@ try {
     const g1 = await at(270, 190), g2 = await at(250, 230);
     await page.mouse.click(g1.x, g1.y); await frames();                         // click the grip ...
     await page.mouse.move(g2.x, g2.y, { steps: 5 }); await frames();
-    await page.mouse.click(g2.x, g2.y); await frames(); await said(/Dimension turned round its centre/);       // ... then click the new place
+    await page.mouse.click(g2.x, g2.y); await frames(); await said(/Dimension rotated about its centre/);       // ... then click the new place
     p = await dim('PD_DIM_R1'); near(p.p, [250, 230], 'click then click turned the radius');
     await undo(); p = await dim('PD_DIM_R1'); near(p.p, [290, 190], 'one Undo for the two clicks');
     await pick('radius', 'PD_DIM_R1'); await gripWhen(3);
@@ -25180,7 +25180,7 @@ try {
     await click(100, 100); await click(100, 100); assert.match(await prompt(), /same point again/);
     await click(60, 150); await page.keyboard.press('Enter'); await t('text-editor').waitFor();
     await page.keyboard.press('Enter');                                              // nothing typed
-    assert.match(await prompt(), /Leader: nothing typed, so nothing was made/);
+    assert.match(await prompt(), /Leader: nothing typed\. Nothing was made/);
     await click(100, 100); await click(60, 150); await page.keyboard.press('Enter'); await t('text-editor').waitFor(); await t('text-editor').fill('NOT KEPT'); await page.keyboard.press('Escape');
     assert.match(await prompt(), /Leader cancelled/); assert.equal((await ldrBlocks()).list.length, 2, 'Esc in the note cancels the whole leader');
     await page.keyboard.press('Escape'); assert.equal(await page.locator('[data-tool=select].on').count(), 1, 'Esc with nothing in progress: back to Select');
@@ -26241,7 +26241,7 @@ try {
     await typeCmd('r'); await click(150, 30); await click(80, 80);
     assert.match(await prompt(), /Enter\. 1 selected\./, 'only the unlocked line is picked');
     await click(80, 80); await page.keyboard.press('Enter');
-    assert.match(await histLine(), /Nothing picked to erase/); assert.equal(await entCount(), 2, 'the locked line is not deleted');
+    assert.match(await histLine(), /Nothing selected to erase/); assert.equal(await entCount(), 2, 'the locked line is not deleted');
     await page.keyboard.press('Escape');
     // a crossing window wholly inside a circle: the circle is not touched, the line through it is cut between the circle's crossings
     const doc2 = newDoc(4);
@@ -32450,7 +32450,7 @@ try {
     await pick('diameter'); await gripWhen(3);
     p = await params('diameter');
     const c = [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2], b0 = p.b;
-    await grip(b0); await put([c[0], c[1] + 60]); await said(/Dimension turned round its centre/);
+    await grip(b0); await put([c[0], c[1] + 60]); await said(/Dimension rotated about its centre/);
     p = await params('diameter'); near(p.b, [c[0], c[1] + 40], 'click then click turned the diameter a quarter');
     await undo(); p = await params('diameter'); near(p.b, b0, 'one Undo');
   });
@@ -33365,7 +33365,7 @@ try {
     await page.keyboard.press('Control+a'); await frames(); await gripWhen(3);
     await hotGrip(await gripId('b')); await press(' ');
     await said(/^Specify stretch point or/);
-    assert.match(await hist(), /take loose objects only here: use the ribbon command for Parts(?! and)/);
+    assert.match(await hist(), /take loose objects only here\. Use the ribbon command for Parts(?! and)/);
     await press('Escape'); await noHot();
     // a loose line plus the leader (it would stay put in a mode): refused the same way, nothing moves
     await page.keyboard.press('Escape'); await typeCmd('line'); await typeCmd('50,260'); await typeCmd('300,260'); await typeCmd(''); await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
@@ -33374,7 +33374,7 @@ try {
     await said(/^2 parts selected/);
     await hotGrip(await gripId('b')); await press(' ');
     await said(/^Specify stretch point or/);
-    assert.match(await hist(), /take loose objects only here: use the ribbon command for Parts(?! and)/);
+    assert.match(await hist(), /take loose objects only here\. Use the ribbon command for Parts(?! and)/);
     await press('Escape'); await noHot();
     await closeTabs(/./);
   });
@@ -33818,7 +33818,7 @@ try {
     await t('new-layout').click(); await typeCmd('line');
     await menuItem('File', 'Compare drawings…');
     assert.match(await prompt(), /Compare: add up to 5 snapshots/);
-    await typeCmd('line'); assert.match(await prompt(), /Pick a snapshot to edit/);
+    await typeCmd('line'); assert.match(await prompt(), /Select a snapshot to edit/);
     await page.locator('[data-tool=select]').click();
   });
 
@@ -34396,7 +34396,7 @@ try {
     // two clicked squares (the second one last), and the open polyline picked too
     await click(190, 160, { shift: true }); await click(300, 100, { shift: true });
     await menuItem('Modify', 'Shaping: Weld');
-    assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm². Skipped 1 open outline. Ctrl+Z puts the originals back');
+    assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm². Skipped 1 open outline. Ctrl+Z undoes it');
     assert.equal(await entCount(), 2, 'both squares are gone, one outline and the open polyline are there');
     await page.screenshot({ path: shotDir + '/shaping-weld-light.png' });
     await theme('dark'); await page.screenshot({ path: shotDir + '/shaping-weld-dark.png' }); await theme('light');
@@ -34409,13 +34409,13 @@ try {
     // Intersect from the command bar
     await click(100, 130); await click(190, 160, { shift: true }); await waitSel('2 selected');
     await typeCmd('intersect');
-    assert.equal(await prompt(), 'Intersect: 2 outlines → 1 outline, area 900.00 mm². Ctrl+Z puts the originals back');
+    assert.equal(await prompt(), 'Intersect: 2 outlines → 1 outline, area 900.00 mm². Ctrl+Z undoes it');
     assert.equal(await entCount(), 2);
     await page.keyboard.press('Control+z');
     // Trim from the command bar: the square clicked last is the target, the other stays
     await click(100, 130); await click(190, 160, { shift: true });
     await typeCmd('shapetrim');
-    assert.equal(await prompt(), 'Trim: 2 outlines → 1 outline, area 2700.00 mm². The cutters stay. Ctrl+Z puts the originals back');
+    assert.equal(await prompt(), 'Trim: 2 outlines → 1 outline, area 2700.00 mm². The cutters stay. Ctrl+Z undoes it');
     saved = await savedDoc();
     assert.equal(saved.entities.length, 3); assert.equal(saved.entities.filter((e) => e.type === 'LWPOLYLINE' && e.r.v[e.r.c.indexOf(70)] === '1').length, 2, 'the first square stays whole beside the trimmed second');
     await page.keyboard.press('Control+z');
@@ -34450,7 +34450,7 @@ try {
     await waitTab(page, 'shaping-288a.dxf');
     await page.keyboard.press('Control+a');                          // no last pick: the largest outline is the target
     await typeCmd('shapetrim');
-    await said(/^Trim: 2 outlines → 2 outlines, area 9600\.00 mm²\. The cutters stay\. Ctrl\+Z puts the originals back$/);
+    await said(/^Trim: 2 outlines → 2 outlines, area 9600\.00 mm²\. The cutters stay\. Ctrl\+Z undoes it$/);
     let saved = await savedDoc();
     assert.equal(saved.entities.length, 3, 'the cutter stays, the big square became 2 rings');
     assert.deepEqual(saved.groups.map((g) => [...g.members].sort()), [[1, 2]], 'the 2 rings (plain drawing, no group before) are one new group; the cutter is not in it');
@@ -34460,7 +34460,7 @@ try {
     assert.equal(saved.entities.length, 2, 'Undo brings both squares back'); assert.equal((saved.groups || []).length, 0, 'Undo takes the new group away too');
     await page.keyboard.press('Control+a');
     await typeCmd('weld');
-    await said(/^Weld: 2 outlines → 1 outline, area 10000\.00 mm²\. Ctrl\+Z puts the originals back$/);
+    await said(/^Weld: 2 outlines → 1 outline, area 10000\.00 mm²\. Ctrl\+Z undoes it$/);
     assert.equal(await entCount(), 1);
     await page.screenshot({ path: shotDir + '/shaping-nested-weld-light.png' });
     await page.keyboard.press('Control+z');
@@ -34491,7 +34491,7 @@ try {
       await click(...picks[0]); await click(...picks[1], { shift: true }); await click(300, 100, { shift: true });
       await waitSel('3 selected');
       if (via === 'menu') await menuItem('Modify', 'Shaping: ' + label); else await typeCmd(cmd);
-      const tail = cmd === 'boundary' ? '. The originals stay. Ctrl+Z removes the boundary' : '. Ctrl+Z puts the originals back';
+      const tail = cmd === 'boundary' ? '. The originals stay. Ctrl+Z removes the boundary' : '. Ctrl+Z undoes it';
       assert.equal(await prompt(), `${label}: 2 outlines → ${count} outline${count === 1 ? '' : 's'}, area ${area} mm². Skipped 1 open outline` + tail);
       assert.equal(await entCount(), cmd === 'boundary' ? 4 : count + 1);
       const saved = withoutHandles((await savedDoc()).entities);
@@ -34516,7 +34516,7 @@ try {
     await waitTab(page, 'shaping-covered.dxf');
     for (const [cmd, label, count, area] of [['simplify', 'Simplify', 1, '3600.00'], ['frontminus', 'Front minus back', 0, '0.00'], ['backminus', 'Back minus front', 0, '0.00']]) {
       await page.keyboard.press('Control+a'); await typeCmd(cmd);
-      assert.equal(await prompt(), `${label}: 2 outlines → ${count} outline${count === 1 ? '' : 's'}, area ${area} mm². Ctrl+Z puts the originals back`);
+      assert.equal(await prompt(), `${label}: 2 outlines → ${count} outline${count === 1 ? '' : 's'}, area ${area} mm². Ctrl+Z undoes it`);
       assert.equal(await entCount(), count);
       await page.keyboard.press('Control+z'); assert.equal(await entCount(), 2);
     }
@@ -34588,7 +34588,7 @@ try {
       await page.locator('[data-menu=Modify]').click(); await tick().click(); await remembered(false);
       await page.keyboard.press('Control+a'); await typeCmd('weld');
       assert.equal(await entCount(), 2, 'off again replaces the closed originals and leaves the open outline');
-      assert.match(await prompt(), /Ctrl\+Z puts the originals back$/);
+      assert.match(await prompt(), /Ctrl\+Z undoes it$/);
       await page.keyboard.press('Control+z'); assert.equal(await save(), original);
       await closeTabs(/./);
       // Empty differences with Keep originals must leave the drawing and Undo history alone.
@@ -34624,7 +34624,7 @@ try {
     await waitTab(page, 'shaping-block.dxf');
     await page.keyboard.press('Control+a');
     await typeCmd('weld');
-    assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm². Skipped 1 block. Explode it first. Ctrl+Z puts the originals back');
+    assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm². Skipped 1 block. Explode it first. Ctrl+Z undoes it');
     assert.equal(await entCount(), 2, 'the welded outline and the block, whole');
     await page.keyboard.press('Control+z');
     await closeTabs(/./);
@@ -35740,7 +35740,7 @@ try {
       } else {
         const l = await at(225, 150); await page.mouse.click(l.x, l.y); await t('bar-lock').click(); quiet = await histLabels();       // (the lock is a step of its own)
         await apply('200');
-        assert.match(await said(/A locked object: unlock it to change its length/), /A locked object/, tab + ': locked object'); await unchanged('a locked object');
+        assert.match(await said(/A locked object\. Unlock it to change its length/), /A locked object/, tab + ': locked object'); await unchanged('a locked object');
       }
     }
   });
@@ -35910,7 +35910,7 @@ try {
         const locked = await save(), noHandle = (raw) => raw.entities.map((e) => ({ ...e, r: { ...e.r, v: e.r.v.slice(1) } }));
         assert.deepEqual(noHandle(locked), noHandle(start), tab + ': the lock changes handles only'); start = locked;
         await apply('150.00'); assert.doesNotMatch(await prompt(), /locked/, tab + ': the shown number on a locked object says nothing'); await unchanged();
-        await apply('-5'); await said(/A locked object: unlock it to change its length/); await unchanged();
+        await apply('-5'); await said(/A locked object\. Unlock it to change its length/); await unchanged();
       }
     }
     await closeTabs(/./);
@@ -40545,7 +40545,7 @@ try {
 
   await step('TODO 97f1: Distance prompts, Trim geometry, Esc, one Undo, source edit and remembered values', async () => {
     await open97f1(); const before = (await savedDoc()).entities;
-    await typeCmd('cha'); assert.match(await message97f1(), /\(TRIM mode\) Current chamfer Dist1 = 5\.0000, Dist2 = 5\.0000/);
+    await typeCmd('cha'); assert.match(await message97f1(), /TRIM mode\. Current chamfer Dist1 = 5\.0000, Dist2 = 5\.0000/);
     assert.equal(await prompt(), first97f1); await typeCmd('p'); assert.equal(await prompt(), 'Select 2D polyline or [Distance/Angle/Method]:'); await key97c('Escape');
     await typeCmd('d'); assert.equal(await prompt(), 'Specify first chamfer distance <5.0000>:');
     await typeCmd('10'); assert.equal(await prompt(), 'Specify second chamfer distance <10.0000>:'); await key97c('Enter');
@@ -40573,7 +40573,7 @@ try {
     let doc = await savedDoc(); assert.deepEqual(doc.entities.slice(0, before.length), before);
     assert.deepEqual(lineEnds97c(doc).at(-1), [0, 100, 200, 300]); await key97c('Control+z');
     await typeCmd('f'); assert.match(await message97f1(), /Mode = NO TRIM/); await typeCmd('t'); await typeCmd('trim'); await key97c('Escape');
-    await typeCmd('cha'); assert.match(await message97f1(), /\(TRIM mode\)/);
+    await typeCmd('cha'); assert.match(await message97f1(), /TRIM mode\./);
     await click(150, 100); await click(200, 150); assert.match(await prompt(), /Chamfer distance is too large/);
     assert.deepEqual((await savedDoc()).entities, before);
     await typeCmd('cha'); await distance97f1(); await click(300, 330); assert.match(await message97f1(), /Chamfer requires 2 lines \(not arc segments\)\. /);
@@ -41158,7 +41158,7 @@ try {
     await open97c(doc97h(), 'reverse97h.dxf');
     await typeCmd('reverse'); assert.equal(await prompt(), 'Select objects:');
     await click(150, 100); await click(320, 100); await key97c('Enter');
-    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. Reversed the direction of 1 object(s).');
     assert.deepEqual(start97h(await savedDoc()), [200, 160], 'the start is the old end');
     assert.equal((await histLabels()).at(-1), 'Reverse');
     await key97c('Control+z'); assert.deepEqual(start97h(await savedDoc()), [100, 100]);
@@ -41166,7 +41166,7 @@ try {
     await typeCmd('reverse'); await click(320, 100); await key97c('Enter');
     assert.equal(await prompt(), 'Found 1. Filtered out 1.'); assert.equal((await histLabels()).length, steps, 'nothing reversible makes no undo step');
     await key97c('Control+a'); await typeCmd('reverse');
-    assert.equal(await prompt(), 'Found 3. Filtered out 1. 2 object(s) direction has been reversed.', 'a selection made first runs at once');
+    assert.equal(await prompt(), 'Found 3. Filtered out 1. Reversed the direction of 2 object(s).', 'a selection made first runs at once');
     let raw = await savedDoc();
     assert.deepEqual(start97h(raw), [200, 160]); assert.deepEqual(lineEnds97c(raw)[0], [180, 220, 100, 220]);
     assert.deepEqual((await histLabels()).slice(steps - 1), ['Reverse'], 'one step for the whole selection (it takes the place of the one taken back)');
@@ -41180,9 +41180,9 @@ try {
     await open97c(raw, 'reverse97h-lock.dxf'); await t('ptab-objects').click();
     await page.locator('[data-testid=obj-tree] .or.layer[data-layer="Locked"] [data-act=lock]').click(); await t('ptab-drawing').click();
     await key97c('Control+a'); await typeCmd('reverse');
-    assert.equal(await prompt(), 'Found 3. Filtered out 1. 2 object(s) direction has been reversed.', 'Select all leaves a locked layer out of the selection');
+    assert.equal(await prompt(), 'Found 3. Filtered out 1. Reversed the direction of 2 object(s).', 'Select all leaves a locked layer out of the selection');
     await key97c('Control+z'); await typeCmd('reverse'); await click(150, 100); await drag97d(80, 280, 200, 320); await key97c('Enter');
-    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.', 'a window round the locked line counts it as filtered out');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. Reversed the direction of 1 object(s).', 'a window round the locked line counts it as filtered out');
     assert.deepEqual(lineEnds97c(await savedDoc()), [[100, 220, 180, 220], [100, 300, 180, 300]], 'the locked line did not turn');
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
@@ -41203,11 +41203,11 @@ try {
     await page.locator('[data-ribbon-tab=Home]').click(); assert.equal(await reverseBtn97h().isEnabled(), true);
     await key97c('Escape'); await reverseBtn97h().click(); assert.equal(await prompt(), 'Select objects:');
     await click(150, 100); await click(320, 100); await key97c('Enter');
-    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. Reversed the direction of 1 object(s).');
     assert.equal(await goesRight(), false); assert.equal(layoutFromRaw(await savedDoc()).placed.length, 3);
     await key97c('Control+z'); assert.equal(await goesRight(), true);
     await key97c('Control+a'); await typeCmd('reverse');
-    assert.equal(await prompt(), 'Found 2. Filtered out 1. 1 object(s) direction has been reversed.', 'the placed part is not counted: it is not an object');
+    assert.equal(await prompt(), 'Found 2. Filtered out 1. Reversed the direction of 1 object(s).', 'the placed part is not counted: it is not an object');
     assert.equal(await goesRight(), false);
     await key97c('Control+z'); assert.equal(await goesRight(), true);
     await closeTabs(/./); assert.deepEqual(errors, []);
@@ -41231,7 +41231,7 @@ try {
     for (const theme of ['light', 'dark']) {
       await menuItem('View', 'Theme: ' + theme); await page.locator('[data-ribbon-tab=Home]').click(); await reverseBtn97h().waitFor();
       await key97c('Control+a'); await typeCmd('reverse');
-      assert.match(await prompt(), /direction has been reversed/); await page.waitForTimeout(700);       // the answer becomes a line of the command history after 350 ms
+      assert.match(await prompt(), /Reversed the direction of/); await page.waitForTimeout(700);       // the answer becomes a line of the command history after 350 ms
       await page.screenshot({ path: `${shotDir}/todo97h-reverse-${theme}.png` }); await key97c('Control+z');
     }
     await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(250);       // the top bar still fits the smallest window with the extra ribbon button (the ribbon itself scrolls sideways)
@@ -42101,11 +42101,11 @@ try {
     assert.equal((await histLabels()).length, labels.length + 1);
     await key97c('Control+z'); assert.deepEqual(await boxes(), before, 'one Undo restores edge distribution');
     const pendingLabels = await histLabels();
-    await t('arrange-rel').selectOption('rectangle'); await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/);
+    await t('arrange-rel').selectOption('rectangle'); await t('distribute-left').click(); await expectNote(/^Select the rectangle$/);
     await key97c('Escape'); assert.deepEqual(await boxes(), before); assert.deepEqual(await histLabels(), pendingLabels);
-    await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/); await click(300, 250);
+    await t('distribute-left').click(); await expectNote(/^Select the rectangle$/); await click(300, 250);
     await expectNote(/^Distribute cancelled$/); assert.deepEqual(await boxes(), before);
-    await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/); await click(140, 100);
+    await t('distribute-left').click(); await expectNote(/^Select the rectangle$/); await click(140, 100);
     await expectNote(/Select a rectangle that is not in the selection/); assert.deepEqual(await boxes(), before);
     await click(450, 225); await expectNote(/^Distributed left edges\. Relative to: the rectangle$/);
     const area = await boxes();
@@ -42118,13 +42118,13 @@ try {
       const path = `shots-292/distribute-${tab}-${theme}.png`; await page.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
     }
     await key97c('Control+z'); assert.deepEqual(await boxes(), before, 'one Undo restores Rectangle distribution');
-    await t('distribute-left').click(); await expectNote(/^Pick the rectangle$/); await key97c('Escape');
+    await t('distribute-left').click(); await expectNote(/^Select the rectangle$/); await key97c('Escape');
     await key97c('ArrowRight'); assert.ok((await boxes())[0][0] > before[0][0], 'source remains editable');
     if (tab === 'Drawing') {
       const inch = newDoc(1); addEntities(inch, dxfLine(1, 1, 2, 1), dxfLine(4, 2, 5, 2), dxfLine(10, 1, 10.5, 5));
       await open97c(inch, 'distribute292-inch.dxf');
       await click(38.1, 25.4); await click(114.3, 50.8, { shift: true });
-      await t('arrange-rel').selectOption('rectangle'); await t('distribute-horizontal').click(); await expectNote(/^Pick the rectangle$/);
+      await t('arrange-rel').selectOption('rectangle'); await t('distribute-horizontal').click(); await expectNote(/^Select the rectangle$/);
       await click(260.35, 76.2); await expectNote(/equal gaps, gaps of -38.10 mm\. Relative to: the rectangle/);
       const moved = boxes97i2(await savedDoc());
       approx(moved[0][0], 10, .000001, 'rectangle converted with d.factor'); approx(moved[1][2], 10.5, .000001, 'two objects flush in inch drawing');

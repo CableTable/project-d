@@ -863,7 +863,7 @@ function applyStripColour(key) {
         });
         selLooseMany = idxs;
         gCommit(g); update();
-        say('Colour → ' + PR.colourLabel(key), loosenedNote(g), 'Ctrl+Z takes it back');
+        say('Colour → ' + PR.colourLabel(key), loosenedNote(g), 'Ctrl+Z undoes it');
       }
       usedColour(key); return;
     }
@@ -2545,7 +2545,7 @@ function applyAutoPlan(d, set, part) {
   state.gapSel = null; gapSig = '';                      // the extra-gap rows hold the old gap objects: rebuilt
   touch(); syncFields(); update();
   const ups = set.gridPerSet ? layout.count : `${set.cols} × ${set.rows}`;
-  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${ups} ups. Ctrl+Z takes it back`);
+  note(`Auto plan: sheet ${set.sheetW} × ${set.sheetH} mm, ${ups} ups. Ctrl+Z undoes it`);
 }
 
 /**
@@ -2584,7 +2584,7 @@ function useSheetSize(kind, i, p) {
   s.sheetW = r2(p.w * 10); s.sheetH = r2(p.h * 10);
   touch(); syncFields(); update();
   ui.sizeSec.querySelector(`[data-testid=use-${kind}-${i}]`)?.focus();
-  note(`Sheet size set to ${s.sheetW} × ${s.sheetH} mm. Ctrl+Z takes it back`);
+  note(`Sheet size set to ${s.sheetW} × ${s.sheetH} mm. Ctrl+Z undoes it`);
 }
 
 function buildPanel() {
@@ -2822,7 +2822,7 @@ function buildPlacedPanel() {
     sec('Group and lock', 'sec-group',
       h('div', { class: 'btnrow wrap' }, gb('grp-group', 'Group', 'group', groupSel, 'Group the selected parts (Ctrl+G)'), gb('grp-ungroup', 'Ungroup', 'ungroup', ungroupSel, 'Ungroup (Ctrl+Shift+G)'),
         gb('grp-lock', 'Lock', 'lock', () => lockSel(true), 'Lock: it cannot be moved, turned, mirrored or deleted'), gb('grp-unlock', 'Unlock', 'unlock', () => lockSel(false), 'Unlock')),
-      ui.groupHelp = h('span', { class: 'lbl' }, 'Group Ctrl+G · Ungroup Ctrl+Shift+G. A group moves, turns and copies as one part.')),
+      ui.groupHelp = h('span', { class: 'lbl' }, 'Group Ctrl+G · Ungroup Ctrl+Shift+G. A group moves, rotates and copies as one part.')),
     sec('Rotate', 'sec-rotate', h('div', { class: 'grid2' }, labelled('Angle (°)', fa, 'field'), ui.pivotRows[0]),
       h('div', { class: 'grid2' }, ui.pivotRows[1], ui.pivotRows[2]),
       ui.rotHelp),
@@ -3077,7 +3077,7 @@ function titleBlockCommand() {
   lay.parts[part.id] = part; lay.placed.push(LD.objectPlacement(part));
   touch(d); update();
   selectLoose(lay.placed.length - 1);
-  note('Title block added at the bottom right. Double-click it to edit its fields. Ctrl+Z takes it back');
+  note('Title block added at the bottom right. Double-click it to edit its fields. Ctrl+Z undoes it');
 }
 
 /** The first part put on a layout is its grid's part (TODO 364b1): no grid yet and no part placed. */
@@ -3097,7 +3097,7 @@ function relayShown(lay, gid, cur) {
   const r = relayGrid(lay, gid);
   if (cur) { const at = lay.placed.indexOf(cur); selLooseMany = [at >= 0 ? at : lay.placed.findIndex((p) => p.gid === gid)]; }
   touch(); update();
-  note(r ? `Grid updated: ${r.moved} copies laid again${r.added ? `, ${r.added} added` : ''}${r.dropped ? `, ${r.dropped} taken off` : ''}. Copies moved by hand stay where they are`
+  note(r ? `Grid updated: ${r.moved} copies laid again${r.added ? `, ${r.added} added` : ''}${r.dropped ? `, ${r.dropped} removed` : ''}. Copies moved by hand stay where they are`
     : 'Nothing fits on the sheet. There is nothing to lay out');
 }
 
@@ -3195,7 +3195,7 @@ function removeFromLayout(id) {
   const lay = curLay();
   if (!lay || !lay.parts[id]) return;
   const name = lay.parts[id].name;
-  pushLay(curDoc(), null, '', `Take off ${name}`);
+  pushLay(curDoc(), null, '', `Remove ${name}`);
   const cids = new Set(lay.placed.filter((p) => p.partId === id && p.cid).map((p) => p.cid));
   const contours = lay.placed.filter((p) => p.ct && cids.has(p.ct));
   lay.placed = lay.placed.filter((p) => p.partId !== id && !contours.includes(p));
@@ -3539,7 +3539,7 @@ function setScaleText(text) {
   const k = Number(text.trim().replace(/%$/, '').trim()) / 100;
   if (!(k >= 1e-4 && k <= 1e4)) return 'The scale factor must be between 0.0001 and 10000';
   const r = editSelected((part, pl, c) => PL.scaleAbout(part, pl, [c.cx, c.cy], k), { label: 'Scale', labelSelection: false });
-  if (r) afterEdit(r, 'Selection scaled. Ctrl+Z takes it back');
+  if (r) afterEdit(r, 'Selection scaled. Ctrl+Z undoes it');
   return '';
 }
 function mirrorSel(axis) {
@@ -3581,7 +3581,7 @@ function duplicate(row = false) {
     const offsets = row ? PL.rowOffsets(OB.boxOf(d.fl, [...sel]), state.dupAxis, state.dupGap / d.factor, state.dupCount) : [[10 / d.factor, 10 / d.factor]];
     return Ed.copyMany(raw, sel, offsets.map(([dx, dy]) => ({ dx, dy })));
   }, { copy: true, label: row ? `Duplicate ×${state.dupCount}` : 'Duplicate' });
-  if (r) note(r.skipped ? `${r.skipped} on locked layers skipped` : 'Selection duplicated. Ctrl+Z takes it back');
+  if (r) note(r.skipped ? `${r.skipped} on locked layers skipped` : 'Selection duplicated. Ctrl+Z undoes it');
 }
 /** Ctrl+D / Copy once: a copy 10 mm right and up (or left and down when that leaves the sheet), never exactly on another copy; the copy is selected. */
 function duplicateOne() {
@@ -4360,7 +4360,7 @@ function placedMove(e) {
   p.acc += PL.turnBetween(p.last, a); p.last = a;
   if (!p.moved) {
     if (Math.hypot(e.clientX - p.cx, e.clientY - p.cy) <= 3) return;
-    p.moved = true; p.g = startGesture(s.d, 'Turn ' + s.part.name); gMark(p.g);
+    p.moved = true; p.g = startGesture(s.d, 'Rotate ' + s.part.name); gMark(p.g);
     p.idxs = gLooseMany(p.g, p.ids); p.idx = p.idxs.at(-1); p.ghost = p.orig; p.ghosts = p.origs.slice(0, -1).map((pl) => ({ part: lay.parts[pl.partId], pl }));
   }
   let turn = p.acc;
@@ -4406,7 +4406,7 @@ function placedUp() {
   if (p.kind === 'move') {
     const b = selBox();
     say(`${name} ${p.copy ? 'copied' : 'moved'} to X ${fmt(b[0])} Y ${fmt(b[1])}`, n > 1 ? offNoteMany() : offNote(s.lay, s.part, s.p), loosenedNote(p.g));
-  } else say(`${s.part.name} turned to ${+Number(s.p.rot).toFixed(2)}°`, offNote(s.lay, s.part, s.p), loosenedNote(p.g));
+  } else say(`${s.part.name} rotated to ${+Number(s.p.rot).toFixed(2)}°`, offNote(s.lay, s.part, s.p), loosenedNote(p.g));
 }
 /** Off-the-sheet wording for the selection of several (after a drag). */
 function offNoteMany() {
@@ -5525,7 +5525,7 @@ function renderObjects(reveal = false) {
   }
   if (!ed) {
     filterBtns(0, 0); ui.objSearch.value = '';
-    ui.objTree.replaceChildren(h('div', { class: 'omempty', 'data-testid': tab?.cmp ? 'layers-empty' : null }, tab?.cmp ? 'Pick a drawing' : 'Open a drawing to see its objects.'));
+    ui.objTree.replaceChildren(h('div', { class: 'omempty', 'data-testid': tab?.cmp ? 'layers-empty' : null }, tab?.cmp ? 'Select a drawing' : 'Open a drawing to see its objects.'));
     ui.objCount.textContent = ''; ui.objSelN.textContent = '';
     return;
   }
@@ -5704,7 +5704,7 @@ async function renameLayerNow(d, name, to) {
     if (!commit(d, { ...OB.renameLayer(d.raw, name, to), renamed: [name, to] }, `Rename layer ${name} → ${to}`)) return;
     layersChanged(d); paintOverlay(); renderLayers(); renderStatus();
   }
-  note(`Layer ${name} is now ${to}. Ctrl+Z takes it back`);
+  note(`Layer ${name} is now ${to}. Ctrl+Z undoes it`);
 }
 /** A layout layer changes (renamed to `to` and / or new properties `def`); the caller has pushed the undo step. */
 function changeLayoutLayer(d, name, change) {
@@ -5827,7 +5827,7 @@ function buildCommand() {
 /** A command is on (a tool, a grip, a rotate, …): its name and what it asks for, for the bar. Null when nothing is running. */
 function activeCmd() {
   if (!ui.startScreen.hidden) return null;
-  if (state.distributeRect) return { label: 'DISTRIBUTE', prompt: state.distributeRect.prompt || 'Pick the rectangle', takes: () => false };
+  if (state.distributeRect) return { label: 'DISTRIBUTE', prompt: state.distributeRect.prompt || 'Select the rectangle', takes: () => false };
   if (state.arrangePoint) return { label: 'ALIGN', prompt: 'Align: click the point, or type X,Y. Snaps are on', takes: () => false };
   if (state.paste) return { label: 'PASTE', prompt: 'Paste: the copy follows the cursor. Click to place it. Esc cancels:', takes: () => false };
   if (state.eatteditAsk) return { label: 'EATTEDIT', prompt: 'Select a block:', takes: () => false };
@@ -5897,7 +5897,7 @@ function cmdEnter(raw) {
       const copy = state.rotCopy; state.rotCopy = false; state.lref = null;
       const turn = v - lr.value, why = setAngleText(String(+(selItems().length > 1 ? turn : rs.p.rot + turn).toFixed(6)), copy); if (why) note(why); return;
     }
-    if (c === 'pivot' || c === 'p') { note('Pivot: drag ◎ on the sheet, or pick Custom in the Rotate section and type its X and Y'); return; }
+    if (c === 'pivot' || c === 'p') { note('Pivot: drag ◎ on the sheet, or select Custom in the Rotate section and type its X and Y'); return; }
     if (c === 'copy' || c === 'c') { state.rotCopy = !state.rotCopy; renderCommand(); note(state.rotCopy ? 'Copy on. The angle you type now turns a copy. The part stays' : 'Copy off'); return; }
     if (PL.parseAngle(c) != null) { const copy = state.rotCopy; state.rotCopy = false; const why = setAngleText(c, copy); if (why) note(why); return; }
   }
@@ -6055,7 +6055,7 @@ function buildStatus() {
       if (t === 'ORTHO') {
         state.ortho = b.classList.contains('on');
         if (state.ortho && state.polar.on) { state.polar.on = false; chip('POLAR', false); }          // ORTHO and POLAR turn each other off
-        clear(); note(state.ortho ? 'Ortho on: the second point stays straight along X or Y from the first' : 'Ortho off: Shift still keeps one pick straight');
+        clear(); note(state.ortho ? 'Ortho on. The second point stays straight along X or Y from the first' : 'Ortho off. Shift still keeps one click straight');
       }
     });
     return b;
@@ -7340,8 +7340,8 @@ function renderProps() {
     ui['bar-lock'].replaceChildren(icon(ICONS[ls[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, ls[0])); ui['bar-lock'].title = commandTooltip(ls[0], ls[1], ls[2]); ui['bar-lock'].setAttribute('aria-label', ls[0]);
   }
   ui.hintPill.hidden = !p;
-  ui.hintPill.textContent = state.mode === 'rotate' ? 'Drag a corner arrow to turn · Shift = 15° steps · drag ◎ to move the pivot · Esc = done'
-    : whole ? 'A group moves, turns and copies as one part · Ctrl+Shift+G ungroups'
+  ui.hintPill.textContent = state.mode === 'rotate' ? 'Drag a corner arrow to rotate. Shift gives 15° steps. Drag ◎ to move the pivot. Esc ends'
+    : whole ? 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups'
     : many ? 'Rubber-band or Shift-click to select several parts · the number shows the selection order'
     : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)';
   renderRibbon();
@@ -7484,12 +7484,12 @@ function bgLive(d) {
 function rotateBackgroundDo(d, deg) {
   const pivot = state.mod.p1.map((v) => v * d.factor);
   setTool('select');
-  if (!d.bg || !Number.isFinite(deg) || Math.abs(deg) < 1e-9) { note('Background not turned'); return; }
+  if (!d.bg || !Number.isFinite(deg) || Math.abs(deg) < 1e-9) { note('Background not rotated'); return; }
   pushHistory(d, snapshotOf(d), `Rotate background ${+deg.toFixed(4)}°`);
   d.bg = Ed.bgTurned(d.bg, pivot, deg);
   if (view.fitted) fit(); else paintOverlay();
   renderEdit();
-  note(`Background turned ${+deg.toFixed(4)}° about the pivot. Ctrl+Z takes it back`);
+  note(`Background rotated ${+deg.toFixed(4)}° about the pivot. Ctrl+Z undoes it`);
 }
 
 // ---- Trace a bitmap (TODO 40): the background picture becomes closed polylines on a layer, at the picture's position and size ----
@@ -7677,7 +7677,7 @@ function explodeOrBurst(burst) {
     const n = ats.length ? LD.explodeDims(lay.lay, ats, () => 'o' + uid()) : 0;
     if (!n) { note(label + ': nothing explodable (0 exploded)' + why); return; }
     state.sel = -1; pushLay(lay, snap, '', label); touch(); update();
-    note(`${label}: ${n} ${dimNoun(items.map((x) => x.part))}${n === 1 ? '' : 's'} exploded into lines, arrows and text` + why + '. Ctrl+Z puts it back');
+    note(`${label}: ${n} ${dimNoun(items.map((x) => x.part))}${n === 1 ? '' : 's'} exploded into lines, arrows and text` + why + '. Ctrl+Z undoes it');
     return;
   }
   const d = editable();
@@ -7727,7 +7727,7 @@ function shapeSelection(op) {
   if (!commit(d, { entities: [...kept.entities, ...made], groups, blocks: kept.blocks }, name)) return;
   if (lay) { selectMany(placedNow.flatMap((p, k) => (p.src === 'loose' && !had.has(p.partId) ? [k] : []))); update(); }      // the new objects; commit's update() has made placedNow
   else setSel(d, new Set(made.map((_, i) => at + i)));
-  note(`${name}: ${r.operands.length} outlines → ${made.length + r.untouched.length} outline${made.length + r.untouched.length === 1 ? '' : 's'}, area ${DU.formatArea(r.area * d.factor * d.factor, drawingUnit())}` + skipped + (op === 'trim' && !keep ? '. The cutters stay' : '') + (op === 'boundary' ? '. The originals stay. Ctrl+Z removes the boundary' : keep ? '. The originals stay. Ctrl+Z removes the result' : '. Ctrl+Z puts the originals back'));
+  note(`${name}: ${r.operands.length} outlines → ${made.length + r.untouched.length} outline${made.length + r.untouched.length === 1 ? '' : 's'}, area ${DU.formatArea(r.area * d.factor * d.factor, drawingUnit())}` + skipped + (op === 'trim' && !keep ? '. The cutters stay' : '') + (op === 'boundary' ? '. The originals stay. Ctrl+Z removes the boundary' : keep ? '. The originals stay. Ctrl+Z removes the result' : '. Ctrl+Z undoes it'));
 }
 
 // ---- extra gaps: click the gap between two rows or columns, type the extra mm (layout.js does the maths) ----
@@ -8383,7 +8383,7 @@ function drawingRotateUp(e) {
       if (!commit(r.d, followDimensions(r.d.raw, next, r.d.factor), 'Rotate')) { paintOverlay(); return; }
       setSel(r.d, g.sel);
       r.box = OB.boxOf(r.d.fl, [...g.sel]); state.drawingRotate = r;
-      note('Selection rotated. Ctrl+Z takes it back');
+      note('Selection rotated. Ctrl+Z undoes it');
     } catch (err) { note(err.message); }
   }
   paintOverlay();
@@ -8464,7 +8464,7 @@ function nudgeDrawing(d, dir, big) {
     view.fitted = false;
     if (!commit(d, followDimensions(d.raw, next, d.factor), 'Nudge')) return;
     setSel(d, sel);
-    note(`Selection moved ${fmt(Math.hypot(dx, dy))} mm ${dir}. Ctrl+Z takes it back`);
+    note(`Selection moved ${fmt(Math.hypot(dx, dy))} mm ${dir}. Ctrl+Z undoes it`);
   } catch (err) { note(err.message); }
 }
 
@@ -8688,7 +8688,7 @@ function keepSelection() {
   if (!selHasPart(d)) { note('Keep only: a kept dimension is not part of a part. Delete the dimension, or select the outline'); return; }
   const kept = d.sel.size, gone = d.raw.entities.length - kept;
   if (!commit(d, Ed.keepOnly(d.raw, d.sel), `Keep only ${kept}`)) return;
-  note(`Kept ${kept}, removed ${gone}. Ctrl+Z brings them back`);
+  note(`Kept ${kept}, removed ${gone}. Ctrl+Z undoes them`);
 }
 function deleteSelection() {
   if (cmpDoc() && !cmpEdit()) return;
@@ -8697,7 +8697,7 @@ function deleteSelection() {
   if (!d || !d.sel.size) return;
   const n = d.sel.size;
   if (!commit(d, Ed.removeEntities(d.raw, d.sel), `Delete ${n}`)) return;
-  note(`Deleted ${n}. Ctrl+Z brings them back`);
+  note(`Deleted ${n}. Ctrl+Z undoes them`);
 }
 /** A Line with only its first point has nothing made to undo: Ctrl+Z drops the point. */
 function dropLinePoint(d) {
@@ -8826,7 +8826,7 @@ function selectionMirror(axis) {
     view.fitted = false;
     if (!commit(d, { entities, blocks, groups: d.raw.groups }, 'Mirror ' + axis.toUpperCase())) return;
     setSel(d, selection);
-    note('Selection mirrored. Ctrl+Z takes it back');
+    note('Selection mirrored. Ctrl+Z undoes it');
   } catch (error) { note(error.message); }
 }
 function sizeTyped(input, axis) {
@@ -8979,7 +8979,7 @@ function dimPlace(d, m) {
     names.taken.add(dim.name.toLowerCase());
     layObjectsAdd(d, 'Dimension', [dim.insert], { [dim.name]: dim.block }, names);
     state.dimRun.push(histTop());
-    note(`Dimension placed: ${dim.label}${suffix}, on the layer ${Ed.DIM_LAYER}. Ctrl+Z takes it back`);
+    note(`Dimension placed: ${dim.label}${suffix}, on the layer ${Ed.DIM_LAYER}. Ctrl+Z undoes it`);
     return true;
   }
   if (!commit(d, Ed.addDimension(d.raw, dim), 'Add dimension')) return;                  // (showDoc inside starts the next one)
@@ -9162,7 +9162,7 @@ function dimDragDone(g, f) {
 }
 /** The message after the dimension drag g (r: dimDragDone) made `built`. */
 function dimDragNote(g, r, built, f) {
-  if (g.circ) return g.edit === 'c' ? 'Radius dimension moved. Ctrl+Z undoes it' : g.edit ? 'Dimension turned round its centre. Ctrl+Z undoes it' : 'Dimension text moved. Ctrl+Z undoes it';
+  if (g.circ) return g.edit === 'c' ? 'Radius dimension moved. Ctrl+Z undoes it' : g.edit ? 'Dimension rotated about its centre. Ctrl+Z undoes it' : 'Dimension text moved. Ctrl+Z undoes it';
   if (r.pt >= 0.001) return `Dimension point moved. It now measures ${built.label}. Ctrl+Z undoes it`;
   return r.sh >= 0.001 ? `Dimension text moved ${fmtSize(Math.abs(g.shift) * f)} mm from the middle of its line. Ctrl+Z undoes it` : `Dimension moved. Its line is ${fmtSize(Math.abs(g.offset) * f)} mm from the points. Ctrl+Z undoes it`;
 }
@@ -9452,7 +9452,7 @@ function balFieldTyped(key) {
   }
   if (raw === it[key]) return;
   balApply(d, BAL.update(balOf(d), it.id, { [key]: raw.slice(0, 200) }), `Balloon ${it.n}: ${BAL_LABEL[key]}`);
-  note(`Balloon ${it.n}: ${BAL_LABEL[key]} changed. Ctrl+Z takes it back`);
+  note(`Balloon ${it.n}: ${BAL_LABEL[key]} changed. Ctrl+Z undoes it`);
 }
 /** Pick from text: the dimension is the text of the PDF under the arrow's tip (vector pages only). */
 function balPick() {
@@ -9597,7 +9597,7 @@ function buildBalloonPanel() {
   ui.balNumBox = h('section', { class: 'balbox', hidden: true, 'data-testid': 'bal-numbering' },
     h('h2', { class: 'sec' }, 'Numbering'),
     h('div', { class: 'row' }, h('label', { class: 'field balnext' }, 'Next number', ui.balNext), h('span', { class: 'lbl', style: 'flex:1' }, 'goes up by itself. Type a number to restart the count')),
-    h('div', { class: 'balLater', 'data-testid': 'bal-later' }, h('span', { class: 'row' }, h('span', { class: 'lt' }, 'Later'), h('strong', null, 'Automatic placement')), h('span', { class: 'lbl' }, 'Vector PDFs: find the dimension texts. Image-only pages: OCR. Not built yet.')));
+    h('div', { class: 'balLater', 'data-testid': 'bal-later' }, h('span', { class: 'row' }, h('span', { class: 'lt' }, 'Later'), h('strong', null, 'Automatic placement')), h('span', { class: 'lbl' }, 'Vector PDFs: find the dimension texts. Picture-only pages: OCR. Not built yet.')));
   return [ui.balSelBox, ui.balNumBox];
 }
 function buildBalloonDock() {
@@ -9803,7 +9803,7 @@ function ldrFieldTyped(which) {
     if (Math.abs(v - (which === 'h' ? m.textH : m.arrow)) < 1e-9 * v) { renderEdit(); return; }
     m = which === 'h' ? { ...m, textH: v } : { ...m, arrow: v }; label = which === 'h' ? 'Leader text height' : 'Leader arrow size';
   }
-  if (d.lay ? ldrReplaceLay(d, sl, m, label) : ldrReplace(d, sl.e, m, label)) note(`${label}. Ctrl+Z takes it back`);
+  if (d.lay ? ldrReplaceLay(d, sl, m, label) : ldrReplace(d, sl.e, m, label)) note(`${label}. Ctrl+Z undoes it`);
 }
 function cancelSetlen() { state.setlen = null; note('Set length cancelled'); renderEdit(); paintOverlay(); }
 /** Set length and Scale Reference share this: one more picked point goes into L.pts; with two in, L.measured is their distance (mm). → 'first' | 'same' | 'done' */
@@ -11165,7 +11165,7 @@ function refTyped(d, R, kind, H, raw) {
   const scaling = kind === 'scale', f = d.factor, inp = DR.parseInput(raw, drawingUnit()), from = (R.pts.at(-1) || H.base).map((v) => v * f), q = DR.typedPoint(inp, from);
   if (q) {
     const p = q.map((v) => v / f);
-    if (R.step === 'new') { if (DR.dist(H.base, p) > 1e-9) refGot(d, R, kind, H, scaling ? scaleDistance(H.base, p) : rotationAngle(H.base, p)); else note('Type a point away from the ' + (scaling ? 'base' : 'pivot')); }
+    if (R.step === 'new') { if (DR.dist(H.base, p) > 1e-9) refGot(d, R, kind, H, scaling ? scaleDistance(H.base, p) : rotationAngle(H.base, p)); else note('Type a point away from the ' + (scaling ? 'base point' : 'pivot')); }
     else refPoint(d, R, kind, H, p, false, true);
     return true;
   }
@@ -11190,7 +11190,7 @@ function transformDo(d, value) {
     view.fitted = false;
     if (!commit(d, m.copy ? next : followDimensions(d.raw, next, d.factor), label)) { const msg = state.msg; setTool('select'); note(msg); return; }
     setTool('select'); setSel(d, sel);
-    note(`Selection ${scaling ? 'scaled' : 'rotated'}${m.copy ? ' as a copy' : ''}. Ctrl+Z takes it back`);
+    note(`Selection ${scaling ? 'scaled' : 'rotated'}${m.copy ? ' as a copy' : ''}. Ctrl+Z undoes it`);
   } catch (err) { note(err.message); }
 }
 /** Copy Array's count is known: the next point is the spacing (or, after F, the last copy). */
@@ -11316,7 +11316,7 @@ function alignDo(d, scale) {
     view.fitted = false;
     if (!commit(d, followDimensions(d.raw, next, d.factor), 'Align')) { const msg = state.msg; setTool('select'); note(msg); return; }
     setTool('select'); setSel(d, sel);
-    note(`${m.lockMessage ? m.lockMessage + '. ' : ''}Selection aligned. Ctrl+Z takes it back`);
+    note(`${m.lockMessage ? m.lockMessage + '. ' : ''}Selection aligned. Ctrl+Z undoes it`);
   } catch (err) { note(err.message); }
 }
 /** Placed parts move and turn; Scale Yes scales the loose objects only (a part keeps its size, its drawing is 1:1). */
@@ -11478,7 +11478,7 @@ function layTransformDo(d, k) {
   if (turn ? !Number.isFinite(k) : !(k >= 1e-4 && k <= 1e4)) { note(turn ? 'Type an angle in degrees' : 'The scale factor must be between 0.0001 and 10000'); return; }
   const to = layResults(m, k)[0], r = editSelected((part, pl, c) => to[c.k], { copy: m.copy, label: turn ? 'Rotate' : 'Scale' });
   setTool('select');
-  const text = `Selection ${turn ? 'rotated' : 'scaled'}${m.copy ? ' as a copy' : ''}. Ctrl+Z takes it back`;
+  const text = `Selection ${turn ? 'rotated' : 'scaled'}${m.copy ? ' as a copy' : ''}. Ctrl+Z undoes it`;
   if (r) afterEdit(r, text); else note(turn ? 'Angle 0: nothing changed' : 'Scale factor 1: nothing changed');
 }
 function layMirrorDo(d, erase) {
@@ -11487,7 +11487,7 @@ function layMirrorDo(d, erase) {
   if (erase && m.items.some((x) => x.orig.lock)) { setTool('select'); note(LOCKED); return; }
   const to = layResults(m, m.p2)[0], r = editSelected((part, pl, c) => to[c.k], { copy: !erase, label: 'Mirror' });
   setTool('select');
-  if (r) afterEdit(r, `Mirrored${erase ? '' : ' as a copy'}. Ctrl+Z takes it back`); else note('Mirror: nothing changed');
+  if (r) afterEdit(r, `Mirrored${erase ? '' : ' as a copy'}. Ctrl+Z undoes it`); else note('Mirror: nothing changed');
 }
 /** Array: separate placed parts, copies of the selection outside the grid, one Undo (Step and repeat stays the live grid). */
 function layArrayDo(d) {
@@ -11756,11 +11756,11 @@ function reverseRun(d) {
   for (const e of picked) { const r = lockedEnt(d, index.get(e)) ? null : reverse(e); if (r) done.set(e, r); }
   const filtered = picked.length > done.size ? `Found ${picked.length}. Filtered out ${picked.length - done.size}. ` : '';
   if (!done.size) { setTool('select'); note(picked.length ? filtered.trim() : 'Reverse: nothing selected'); return; }
-  if (d.vlay) { if (!layGripCommit(d, [...done], 'Reverse')) { setTool('select'); note('Reverse: that would leave nothing of the shape, so it stays as it was'); return; } }
+  if (d.vlay) { if (!layGripCommit(d, [...done], 'Reverse')) { setTool('select'); note('Reverse: that would leave nothing of the shape. It stays as it was'); return; } }
   else if (!commit(d, { entities: all.map((e) => done.get(e) ?? e), groups: remapGroups(d.raw.groups, new Map(all.map((_, i) => [i, [i]]))), blocks: d.raw.blocks }, 'Reverse')) return;
   setTool('select');
   if (!d.vlay) setSel(d, new Set(all.flatMap((e, i) => (done.has(e) ? [i] : []))));
-  note(`${filtered}${done.size} object(s) direction has been reversed.`);
+  note(`${filtered}Reversed the direction of ${done.size} object(s).`);
 }
 const pointsPrompt = (m) => m.stage !== 'value' ? (m.kind === 'divide' ? 'Select object to divide:' : 'Select object to measure:')
   : m.kind === 'divide' ? 'Enter the number of segments:' : m.p1 ? 'Specify second point:' : 'Specify length of segment:';
@@ -11801,10 +11801,10 @@ function breakDo(d, p) {
   if (!pieces) { note(breakWhy(m.ent, m.p0 || p, p)); return; }
   view.fitted = false;
   if (!commit(d, { entities: d.raw.entities.flatMap((e, i) => i === idx ? pieces : [e]), groups: spliceGroups(d.raw.groups, d.raw.entities.length, idx, pieces.length), blocks: d.raw.blocks }, label)) return;
-  setTool('select'); note(`${label}: ${pieces.length} piece${pieces.length === 1 ? '' : 's'}. Ctrl+Z takes it back`);
+  setTool('select'); note(`${label}: ${pieces.length} piece${pieces.length === 1 ? '' : 's'}. Ctrl+Z undoes it`);
 }
 const chamferNumber = (v) => v.toFixed(4);
-const chamferSettings = (m) => `(${m.trim ? 'TRIM' : 'NOTRIM'} mode) Current chamfer ` + (m.values.method === 'Angle'
+const chamferSettings = (m) => `${m.trim ? 'TRIM' : 'NOTRIM'} mode. Current chamfer ` + (m.values.method === 'Angle'
   ? `Length = ${chamferNumber(m.values.length)}, Angle = ${chamferNumber(m.values.angle)}`
   : `Dist1 = ${chamferNumber(m.values.d1)}, Dist2 = ${chamferNumber(m.values.d2)}`);
 function chamferPrompt(m) {
@@ -11914,7 +11914,7 @@ function filletDo(d, ent, p, sharp) {
   if ((r.ents.length === 1 && r.ents[0] === m.ent) ||
       (r.ents.length === 2 && r.ents[0] === m.ent && r.ents[1] === ent)) {
     m.stage = 'obj'; m.ent = null;
-    note('Already a sharp corner. Pick the next first line, arc, circle or polyline segment, or Esc ends'); paintOverlay(); return;
+    note('Already a sharp corner. Select the next first line, arc, circle or polyline segment, or Esc ends'); paintOverlay(); return;
   }
   const i1 = d.raw.entities.indexOf(m.ent), i2 = d.raw.entities.indexOf(ent);
   const ok = filletCommit(d, [...d.raw.entities.map((e, i) => (i === i1 ? r.ents[0] : i === i2 ? r.ents[1] : e)), ...r.ents.slice(i1 === i2 ? 1 : 2)], remapGroups(d.raw.groups, new Map(d.raw.entities.map((_, i) => [i, [i]]))));       // the fillet arc joins no group
@@ -11980,7 +11980,7 @@ function trimFencePoint(d, p) {
 function trimFenceRun(d) {
   const m = state.mod, pts = m.fence;
   m.fence = null;
-  if (pts.length < 2) note('Fence cancelled (it needs two points)');
+  if (pts.length < 2) note('Fence cancelled. It needs two points');
   else trimRegionDo(d, MD.fenceHit(pts), 'The fence');
   renderCommand(); paintOverlay();
 }
@@ -12011,7 +12011,7 @@ function trimCross(d, p, shift) {
   if (!m.cross.p1) { m.cross.p1 = p; note(modPrompt(d).prompt); renderCommand(); paintOverlay(); return; }
   const a = m.cross.p1;
   m.cross = null;
-  if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 1e-9) note('Crossing cancelled (the corners are the same point)');
+  if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 1e-9) note('Crossing cancelled. The corners are the same point');
   else trimRegionDo(d, MD.windowHit(a, p), 'The crossing window', shift);
   renderCommand(); paintOverlay();
 }
@@ -12027,8 +12027,8 @@ function trimEraseRun(d) {
   m.erase = null;
   if (gone.size) {
     if (!trimCommit(d, { entities: d.raw.entities.filter((e) => !gone.has(e)), blocks: d.raw.blocks }, 'Trim')) return;
-    note(`Erased ${gone.size} object${gone.size === 1 ? '' : 's'}. Click the part to cut away. Ctrl+Z takes it back`);
-  } else note('Nothing picked to erase');
+    note(`Erased ${gone.size} object${gone.size === 1 ? '' : 's'}. Click the piece to cut away. Ctrl+Z undoes it`);
+  } else note('Nothing selected to erase');
   renderCommand(); paintOverlay();
 }
 /** A click in Trim or Extend: Shift swaps them (Trim extends, Extend trims); a click on empty space in Quick mode starts a fence. */
@@ -12036,8 +12036,8 @@ function editDo(d, p, shift) {
   const m = state.mod, idx = hitAt(d, p), ext = m.kind === 'extend';
   m.askMode = false;                                            // a click answers the mode question with "stay"
   if (idx < 0 && m.quick && m.stage === 'cut' && !shift && Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d)) >= 0) { note('On a locked layer'); return; }      // not the start of a fence
-  if (idx < 0 && m.quick && m.stage === 'cut' && !shift) { m.fence = [p]; note(`Fence started: click the next point, Enter ${ext ? 'extends' : 'trims'} everything it ${ext ? 'touches' : 'crosses'}, Esc cancels`); renderCommand(); paintOverlay(); return; }
-  if (idx < 0) { note(ext ? 'Extend: nothing there. Click near the end of a line, arc, spline or open polyline' : 'Trim: nothing there. Click the part to cut away'); return; }
+  if (idx < 0 && m.quick && m.stage === 'cut' && !shift) { m.fence = [p]; note(`Fence started. Click the next point. Enter ${ext ? 'extends' : 'trims'} everything it ${ext ? 'touches' : 'crosses'}. Esc cancels`); renderCommand(); paintOverlay(); return; }
+  if (idx < 0) { note(ext ? 'Extend: nothing there. Click near the end of a line, arc, spline or open polyline' : 'Trim: nothing there. Click the piece to cut away'); return; }
   if (ext !== !!shift) extendDo(d, idx, p); else trimDo(d, idx, p);
 }
 /** Every edge Trim was given is an ellipse or spline, which Trim can't cut with yet (Extend can use them). */
@@ -12053,7 +12053,7 @@ function trimDo(d, idx, p) {
   if (m.edges.includes(ent)) { for (const p of r.ents) m.was.set(p, ent); m.edges = m.edges.flatMap((e) => (e === ent ? r.ents : [e])); }
   if (!trimCommit(d, { entities: d.raw.entities.flatMap((e, i) => (i === idx ? r.ents : [e])), groups: spliceGroups(d.raw.groups, d.raw.entities.length, idx, r.ents.length), blocks: d.raw.blocks }, 'Trim')) return;
   renderCommand();
-  note((r.ents.length ? `Trimmed: ${r.ents.length} piece${r.ents.length === 1 ? '' : 's'} left.` : 'Trimmed away.') + ' Click another part, or Esc ends. Ctrl+Z takes it back');
+  note((r.ents.length ? `Trimmed: ${r.ents.length} piece${r.ents.length === 1 ? '' : 's'} left.` : 'Trimmed away.') + ' Click another piece, or Esc ends. Ctrl+Z undoes it');
 }
 /** Extend: the end of the line nearest the click goes on to the nearest boundary ahead, one undo step; repeats until Esc. */
 function extendDo(d, idx, p) {
@@ -12062,7 +12062,7 @@ function extendDo(d, idx, p) {
   view.fitted = false;
   if (m.edges.includes(ent)) { m.was.set(r.ent, ent); m.edges = m.edges.map((e) => (e === ent ? r.ent : e)); }
   if (!trimCommit(d, { entities: d.raw.entities.map((e, i) => (i === idx ? r.ent : e)), blocks: d.raw.blocks }, 'Extend')) return;
-  note('Extended. Click another line end, or Esc ends. Ctrl+Z takes it back');
+  note('Extended. Click another line end, or Esc ends. Ctrl+Z undoes it');
 }
 /** Mirror: the second point is picked, now Yes (the sources go) or No (they stay). One undo step. */
 function modAnswer(d, erase) {
@@ -12344,17 +12344,17 @@ function textCommit() {
     return;
   }
   if (ed.ldr) {                                                       // a leader's note
-    if (!lines) { if (ed.e == null && state.ldr) state.ldr.pts = []; renderCommand(); renderEdit(); paintOverlay(); if (ed.e == null) note('Leader: nothing typed, so nothing was made'); return; }
+    if (!lines) { if (ed.e == null && state.ldr) state.ldr.pts = []; renderCommand(); renderEdit(); paintOverlay(); if (ed.e == null) note('Leader: nothing typed. Nothing was made'); return; }
     if (ed.e == null) ldrAdd(d, { ...ed.ldr, lines });
-    else if (JSON.stringify(lines) !== JSON.stringify(ed.ldr.lines)) { if (ed.lsl ? ldrReplaceLay(d, ed.lsl, { ...ed.ldr, lines }, 'Leader note') : ldrReplace(d, ed.e, { ...ed.ldr, lines }, 'Leader note')) note('Leader note changed. Ctrl+Z takes it back'); }
+    else if (JSON.stringify(lines) !== JSON.stringify(ed.ldr.lines)) { if (ed.lsl ? ldrReplaceLay(d, ed.lsl, { ...ed.ldr, lines }, 'Leader note') : ldrReplace(d, ed.e, { ...ed.ldr, lines }, 'Leader note')) note('Leader note changed. Ctrl+Z undoes it'); }
     else { renderCommand(); renderEdit(); paintOverlay(); }
     return;
   }
-  if (!lines) { renderCommand(); renderEdit(); paintOverlay(); if (ed.e == null) note('Text: nothing typed, so nothing was made'); return; }
+  if (!lines) { renderCommand(); renderEdit(); paintOverlay(); if (ed.e == null) note('Text: nothing typed. Nothing was made'); return; }
   if (ed.e != null) {
     if (JSON.stringify(lines) === JSON.stringify(ed.orig.lines)) { renderCommand(); renderEdit(); paintOverlay(); return; }
     if (!textReplace(d, ed.e, { ...ed.m, lines }, 'Edit text')) return;
-    note(`${TX.kindOf({ ...ed.m, lines })} changed. Ctrl+Z takes it back`);
+    note(`${TX.kindOf({ ...ed.m, lines })} changed. Ctrl+Z undoes it`);
   } else textAdd(d, { ...ed.m, lines });
 }
 /** A plain number over a plain `<>` drives one LINE. True: handled; 'none' / 'multiple': explain the text fallback; false: ordinary text. */
@@ -12368,7 +12368,7 @@ function dimDrive(d, ed, typed) {
   if (entry.reason) return entry.reason;
   const { n, link } = entry;
   const layer = raw.entities[link.i].layer, placed = view && d.lay.placed[view.at[link.i]];
-  if (view ? placed.lock || LD.layersOf(d.lay)[layer]?.flags & 4 : lockedEnt(d, link.i)) { note((view ? placed.lock : d.lockedEnts?.has(raw.entities[link.i])) ? 'A locked object: unlock it to change its length' : `Layer ${layer} is locked`); return done(); }
+  if (view ? placed.lock || LD.layersOf(d.lay)[layer]?.flags & 4 : lockedEnt(d, link.i)) { note((view ? placed.lock : d.lockedEnts?.has(raw.entities[link.i])) ? 'A locked object. Unlock it to change its length' : `Layer ${layer} is locked`); return done(); }
   if (link.zeroExtent) { note(dim.params.axis === 'h' ? 'This line has no width to set' : 'This line has no height to set'); return done(); }
   if (!(n > 0)) { note('Length must be more than 0'); return done(); }
   const factor = d.factor || 1;
@@ -12515,7 +12515,7 @@ function textDragEnd(cancel) {
   if (!g || cancel || !g.next || Math.abs(g.next.h - g.m.h) < 1e-9) { paintOverlay(); return; }
   const f = g.d.factor;
   if (!textReplace(g.d, g.e, { ...g.m, ...g.next }, 'Text height')) return;
-  note(`Height ${fmt(g.m.h * f)} → ${fmt(g.next.h * f)}. Ctrl+Z takes it back`);
+  note(`Height ${fmt(g.m.h * f)} → ${fmt(g.next.h * f)}. Ctrl+Z undoes it`);
 }
 
 /** Overlay pieces for the selected text: its box, corner handles and tag; while a corner is dragged the scaled box, the hot handle and the readout. Returns the readout tip or null. */
@@ -12609,7 +12609,7 @@ function textProp(patch) {
     if (m.font) { next.font = m.font; next.styleName = m.font; }
     if (m.ha != null) next.ha = m.ha;
     if (m.bold != null) next.bold = m.bold;
-    if (JSON.stringify(next) !== JSON.stringify(ts.m)) { if (textReplace(d, ts.e, next, label)) note(`${label.replace('Text ', '')} changed on the selected text. Ctrl+Z takes it back`); }
+    if (JSON.stringify(next) !== JSON.stringify(ts.m)) { if (textReplace(d, ts.e, next, label)) note(`${label.replace('Text ', '')} changed on the selected text. Ctrl+Z undoes it`); }
   } else if (textEditing()) {
     const ed = state.text.ed;
     if (m.h != null) ed.m.h = m.h / ed.d.factor;
@@ -12669,13 +12669,13 @@ function dynamicInputSet(on) {
   for (const a of [state.draw, state.setlen, state.meas, state.dim, state.mod, state.grip, state.pivot]) if (a) a.cursorInput = null;
   state.dynamicInput = on; chip('DYN', on); paintOverlay();
   note(on ? 'Dynamic input on' : 'Dynamic input off');
-  viewStore.put({ id: 'dynamicInput', on }).catch(() => note('Could not remember Dynamic input; it still applies until the app closes'));
+  viewStore.put({ id: 'dynamicInput', on }).catch(() => note('Could not remember Dynamic input. It still applies until the app closes'));
 }
 function polarSet(on) {
   state.polar.on = on; chip('POLAR', on);
   if (on && state.ortho) { state.ortho = false; chip('ORTHO', false); }          // POLAR and ORTHO turn each other off
   saveTrack(); paintOverlay();
-  note(on ? `Polar on (${state.polar.inc}°)` : 'Polar off');
+  note(on ? `Polar on. Step ${state.polar.inc}°` : 'Polar off');
 }
 function otrackSet(on) {
   state.otrack = on; chip('OTRACK', on);
@@ -12875,7 +12875,7 @@ function strandedDims() {
 /** Mode i (Space / Enter cycle it, the right-click menu picks it). */
 const gripModeBlocked = () => curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims());
 function gripModeTo(g, i) {
-  if (gripModeBlocked()) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here: use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
+  if (gripModeBlocked()) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here. Use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
   g.mode = i; g.opt = 0; g.move = null; g.res = null; g.err = null; g.next = null; g.val = null; g.to = null; g.ref = null; g.baseAsk = false; g.cursorPreview = false; g.cursorInput = null;
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   state.msg = null; ui.cmdUI.message(GM.header(GM.MODES[g.mode])); renderCommand(); paintOverlay();
@@ -12909,7 +12909,7 @@ function gripBaseAsk(g) { g.baseAsk = true; note('Specify base point:'); gripRef
 function gripBase(g, q) { g.base = [q[0], q[1]]; g.baseSet = true; g.baseAsk = false; note(`Base point set. ${GM.prompt(GM.MODES[g.mode])}`); gripRefresh(g); }
 /** C: from now on each pick leaves a transformed copy and keeps the originals (`** ROTATE (multiple) **`). */
 function gripCopyOn(g) {
-  if (g.copy) { note('Copy is on already: Enter or Esc ends'); return; }
+  if (g.copy) { note('Copy is on already. Enter or Esc ends'); return; }
   if (g.opt) { note(`${g.opts[g.opt]} makes no copies`); return; }
   g.copy = true; ui.cmdUI.message(GM.header(GM.MODES[g.mode], true)); gripRefresh(g);
 }
@@ -12923,7 +12923,7 @@ const gripRefCtx = (g) => [g.d, g.ref, GM.MODES[g.mode].toLowerCase(), {
 /** U: takes the last copy of the run back. */
 function gripUndoCopy(g) {
   if (!g.hist.length) { note('Nothing to undo'); return; }
-  g.acc = g.hist.pop(); note(`Last copy removed (${g.hist.length} left)`); gripRefresh(g);
+  g.acc = g.hist.pop(); note(`Last copy removed. ${g.hist.length} left`); gripRefresh(g);
 }
 /** A pick is final (the value is in g.val / g.next): a Ctrl pick or the Copy option leaves a copy and goes on, else the grip edit ends. */
 function gripDone(g, ctrl) { g.hot = true; if ((ctrl || g.copy) && !g.opt) gripCopy(g, ctrl); else gripCommit(); }       // an option (Lengthen, Radius) makes no copies
@@ -12946,9 +12946,9 @@ function gripCopy(g, ctrl) {
   if (d.layDim) { note('A leader on a layout cannot be copied with a grip yet'); return; }       // its little drawing has no slot for a copy (gripExit commits through layObjCommit)
   if (!g.mode && (g.nexts ? [...g.nexts.values()].some((x) => x.type === 'LEADER') : ldrPseudo(d, g.e))) { note('A leader cannot be copied with Stretch yet'); return; }
   const next = g.mode ? g.res : g.next && { entities: [...g.acc.entities, ...(g.nexts ? g.nexts.values() : [g.next])], blocks: g.acc.blocks };
-  if (!next) { note(g.err || 'That would not change anything, so no copy is made'); gripRefresh(g); return; }
+  if (!next) { note(g.err || 'That would not change anything. No copy is made'); gripRefresh(g); return; }
   g.hist.push(g.acc); g.acc = next;
-  note(`${GM.nameOf(M)}: ${g.hist.length} cop${g.hist.length === 1 ? 'y' : 'ies'}${leftNote(g)}. Specify the next point; Enter or Esc ends, U takes the last back`);
+  note(`${GM.nameOf(M)}: ${g.hist.length} cop${g.hist.length === 1 ? 'y' : 'ies'}${leftNote(g)}. Specify the next point. Enter or Esc ends. U removes the last copy`);
   gripRefresh(g);
 }
 /** Enter, Esc or X: the copies so far go into the drawing in one undo step; with none (or no Copy) the grip edit is cancelled. */
@@ -12961,7 +12961,7 @@ function gripExit() {
   if (done && !d.vlay) setSel(d, g.sel);
   renderCommand(); paintOverlay();
   if (!done) return;       // too nested: commit showed why, the copies are dropped
-  note(`${label}: ${n} cop${n === 1 ? 'y' : 'ies'} made. Ctrl+Z takes them all back`);
+  note(`${label}: ${n} cop${n === 1 ? 'y' : 'ies'} made. Ctrl+Z undoes them all`);
 }
 /** A tab or tool change drops the grip; a run that has copies puts them into the drawing first. */
 function gripEnd() { if (state.grip && state.grip.hist.length) gripExit(); state.grip = null; }
@@ -13014,10 +13014,10 @@ function shapeDelete() {
     if (r) { if (r.ent) { pairs.push([ent, r.ent]); next.set(i, r.ent); } else dead.set(ent, []); gone += list.length; if (gone > 1) label = 'Delete nodes'; }
   }
   if (dead.size) {
-    if (shapeReplace(d, new Map([...dead, ...[...next].map(([i, e]) => [d.raw.entities[i], [e]])]), label, undefined, true)) note(`${label}: ${dead.size} spline${dead.size === 1 ? ' goes' : 's go'} with fewer than 2 nodes left. Ctrl+Z takes it back`);
+    if (shapeReplace(d, new Map([...dead, ...[...next].map(([i, e]) => [d.raw.entities[i], [e]])]), label, undefined, true)) note(`${label}: ${dead.size} spline${dead.size === 1 ? ' goes' : 's go'} with fewer than 2 nodes left. Ctrl+Z undoes it`);
     return true;
   }
-  if (!pairs.length) { note('Shape: nothing deleted. A polyline keeps at least 2 nodes (3 when closed); a line, arc or circle keeps all its nodes'); return true; }
+  if (!pairs.length) { note('Shape: nothing deleted. A polyline keeps at least 2 nodes, or 3 when closed. A line, arc or circle keeps all its nodes'); return true; }
   const sel = new Set(d.sel);
   view.fitted = false;
   if (d.vlay) { if (!layGripCommit(d, pairs, label, sel)) { note('That would leave nothing of the shape, so it stays as it was'); return true; } }
@@ -13085,7 +13085,7 @@ function shapeMenu(e) {
   const node = (g) => ({ ent: ents[g.e], id: g.id });
   const join = gs.length !== 2 ? { why: 'Select exactly 2 end nodes' } : gs.some((g) => lockedEnt(d, g.e)) ? { why: 'An object is on a locked layer' } : SHP.joinNodes(node(gs[0]), node(gs[1]), { ends: closeEnds });
   const [i] = d.sel, close = SHP.closeOutline(d.sel.size === 1 && !lockedEnt(d, i) ? ents[i] : null);
-  const breakWhy = 'Break at node needs a node inside an open outline, or any node of a closed one (a line or an arc has end nodes only)';
+  const breakWhy = 'Break at node needs a node inside an open outline, or any node of a closed one. A line or an arc has end nodes only';
   const curve = new Map(), lined = new Map();       // TODO 139e1 To curve / To line (grill R1, R4): entity index → shape.js result
   let curveWhy = 'Select a node first', lineWhy = curveWhy;
   const NODE_TYPES = ['Cusp', 'Smooth', 'Symmetrical'], typed = Object.fromEntries(NODE_TYPES.map((t) => [t, { map: new Map(), why: curveWhy }])), have = new Set();
@@ -13103,12 +13103,12 @@ function shapeMenu(e) {
     }
   }
   have.delete(null);
-  const edit = (map, label) => () => { if (shapeEdit(d, new Map([...map].map(([i, r]) => [i, r.ent])), label, new Set([...map].flatMap(([i, r]) => (r.ids || by.get(i)).map((id) => i + ':' + id))))) note(`${label}: ${map.size} object${map.size === 1 ? '' : 's'}. Ctrl+Z takes it back`); };
+  const edit = (map, label) => () => { if (shapeEdit(d, new Map([...map].map(([i, r]) => [i, r.ent])), label, new Set([...map].flatMap(([i, r]) => (r.ids || by.get(i)).map((id) => i + ':' + id))))) note(`${label}: ${map.size} object${map.size === 1 ? '' : 's'}. Ctrl+Z undoes it`); };
   const objects = hasNodes && !m && d === editable() ? drawingMenuRows(d, toDrawing(d, e.clientX, e.clientY)) : [];
   popMenu(e.clientX, e.clientY, [
-    ['Break at node', () => { const all = [...cuts.values()].flat(), n = all.length, w = all.every((x) => x.type === 'SPLINE') ? 'spline' : 'polyline'; if (shapeReplace(d, cuts, 'Break at node')) note(`Break at node: ${n} open ${w}${n === 1 ? '' : 's'}. Ctrl+Z takes it back`); }, null, cuts.size > 0, null, cuts.size ? null : breakWhy],
+    ['Break at node', () => { const all = [...cuts.values()].flat(), n = all.length, w = all.every((x) => x.type === 'SPLINE') ? 'spline' : 'polyline'; if (shapeReplace(d, cuts, 'Break at node')) note(`Break at node: ${n} open ${w}${n === 1 ? '' : 's'}. Ctrl+Z undoes it`); }, null, cuts.size > 0, null, cuts.size ? null : breakWhy],
     ['Join nodes', () => { if (shapeReplace(d, new Map([[ents[gs[1].e], []], [ents[gs[0].e], [join.result]]]), join.label, ents[gs[0].e])) note(join.label === 'Close' ? 'Join nodes: the object is closed. Ctrl+Z takes it back' : 'Join nodes: 2 objects are 1 now. Ctrl+Z takes it back'); }, null, !join.why, null, join.why],
-    ['Close outline', () => { if (shapeEdit(d, new Map([[i, close.result]]), 'Close outline', new Set())) note('Outline closed. Ctrl+Z takes it back'); }, null, !!close.result, null, close.why],
+    ['Close outline', () => { if (shapeEdit(d, new Map([[i, close.result]]), 'Close outline', new Set())) note('Outline closed. Ctrl+Z undoes it'); }, null, !!close.result, null, close.why],
     ['To curve', edit(curve, 'To curve'), null, curve.size > 0, null, curve.size ? null : curveWhy],
     ['To line', edit(lined, 'To line'), null, lined.size > 0, null, lined.size ? null : lineWhy],
     ['Select all nodes', selectAll, 'Ctrl+A', hasNodes, null, hasNodes ? null : 'Select an object with nodes'],
@@ -13235,7 +13235,7 @@ function gripCommit() {
     setSel(d, g.sel);
   }
   const unlinked = (g.nexts ? [...g.nexts].map(([i, n]) => [g.ents.get(i), n]) : [[g.ent, g.next]]).some(([o, n]) => o.type === 'HATCH' && GR.get(o.r, 71) === 1 && GR.get(n.r, 71) === 0);     // 164b1: AutoCAD says so when a Stretch ends the association
-  note(`${label}: ${text}${leftNote(g)}. Ctrl+Z takes it back${unlinked ? '. Hatch boundary associativity removed.' : ''}`);
+  note(`${label}: ${text}${leftNote(g)}. Ctrl+Z undoes it${unlinked ? '. Hatch boundary associativity removed.' : ''}`);
 }
 /** The drawing after a Stretch of several hot grips: the changed objects in place, dimensions following, leaders through their own model. */
 function gripHotsRaw(g) {
@@ -13337,7 +13337,7 @@ function gripModeTyped(g, inp, raw) {
 /** A grip mode (Move, Rotate, Scale, Mirror) puts its result down: every selected object, one undo step named for the mode; the grip edit ends. */
 function gripModeCommit(g) {
   const d = g.d, M = GM.MODES[g.mode], label = GM.nameOf(M);
-  if (!g.res) { note(g.err || (g.to ? 'That would not change anything, so it stays as it was' : `${label} cancelled`)); renderCommand(); paintOverlay(); return; }
+  if (!g.res) { note(g.err || (g.to ? 'That would not change anything. It stays as it was' : `${label} cancelled`)); renderCommand(); paintOverlay(); return; }
   if (moveLocked(d, g.sel)) { paintOverlay(); return; }
   view.fitted = false;
   if (d.layDim) { if (!layDimModeCommit(d, g.res, label)) { note('That would leave nothing of the shape, so it stays as it was'); paintOverlay(); return; } paintOverlay(); }       // a layout's selected leader or dimension (156e1c), as gripCommit
@@ -14132,11 +14132,11 @@ function propWidthSet(value, custom = false) {
     const next = PR.withWidth(ent, value, d.factor);
     return PR.widthKey(next, d.factor) === PR.widthKey(ent, d.factor) ? null : next;
   }, true, true);
-  if (n) note(`Outline width ${label} on ${n} shape${n === 1 ? '' : 's'}. Ctrl+Z takes it back`);
+  if (n) note(`Outline width ${label} on ${n} shape${n === 1 ? '' : 's'}. Ctrl+Z undoes it`);
   if (custom) {
     recentWidths = PR.recentWidths(recentWidths, value);
     try { localStorage.setItem('pd-recent-widths', JSON.stringify(recentWidths)); }
-    catch { note('Could not remember recent widths; they still apply until the app closes'); }
+    catch { note('Could not remember recent widths. They still apply until the app closes'); }
   }
   renderEdit();
 }
@@ -14152,7 +14152,7 @@ function propSet(what, value) {
   if (!summary.n || summary[what] === value) { renderEdit(); return; }
   const label = what === 'layer' ? 'Layer → ' + value : what === 'colour' ? 'Colour → ' + PR.colourLabel(value) : 'Line type → ' + PR.ltLabel(value);
   const n = propCommit(d, label, (ent) => (what === 'layer' ? PR.withLayer(ent, value) : what === 'colour' ? PR.withColour(ent, value) : PR.withLineType(ent, value)));
-  if (n) note(`${label} on ${n} shape${n === 1 ? '' : 's'}. Ctrl+Z takes it back`);
+  if (n) note(`${label} on ${n} shape${n === 1 ? '' : 's'}. Ctrl+Z undoes it`);
 }
 const FIELD_LABELS = { length: 'Length', radius: 'Radius', diameter: 'Diameter', centreX: 'Centre X', centreY: 'Centre Y', textH: 'Text height', textAngle: 'Angle' };
 function propFieldSet(key, textValue) {
@@ -14167,7 +14167,7 @@ function propFieldSet(key, textValue) {
   const shown = key === 'textAngle' ? fmt(v) : lengthText(v);
   const n = propCommit(d, `${label} → ${shown}`, (ent) => { const r = PR.setField(ent, key, v, d.factor); if (!r) failed++; return r; });
   if (!n) { if (!propLocked(d)) note(key === 'length' && ents.some((e) => e.type === 'ARC') ? `${label}: an arc cannot be longer than its full circle` : `${label}: that cannot be set`); }
-  else note(`${label} ${shown}` + (key === 'length' && ents[0].type === 'ARC' ? ' (the radius stays; the sweep changes)' : '') + (failed ? `; ${failed} could not change` : '') + '. Ctrl+Z takes it back');
+  else note(`${label} ${shown}` + (key === 'length' && ents[0].type === 'ARC' ? '. The radius stays. The sweep changes' : '') + (failed ? `. ${failed} could not change` : '') + '. Ctrl+Z undoes it');
   renderEdit();
 }
 
@@ -14176,7 +14176,7 @@ function toggleProps() {
   state.propsOn = !state.propsOn;
   renderDocker(); renderRibbon(); rememberDocker();
   if (focus) (state.propsOn ? docker.folded ? ui.dockerTabs.find((button) => button.dataset.tab === state.ptab) : ui.panelHide : ui.panelShow).focus();
-  note(state.propsOn ? 'Panel shown (Ctrl+1)' : 'Panel hidden (Ctrl+1)');
+  note(state.propsOn ? 'Panel shown. Ctrl+1 hides it' : 'Panel hidden. Ctrl+1 shows it');
 }
 
 // -- Select similar: every shape on the same layer, in the same colour or of the same type as the first one selected
@@ -14270,16 +14270,16 @@ function colourToolClick(d, p) {
   const tool = state.colourTool;
   if (tool.kind === 'fill') {
     const i = closedAt(d, p);
-    if (i < 0) { note(d.vlay && partAt(d, p) ? PART_COLOUR : 'Not one closed outline: Join first'); return; }
+    if (i < 0) { note(d.vlay && partAt(d, p) ? PART_COLOUR : 'Not one closed outline. Join it first'); return; }
     fillTargets(d, [i], currentFill); return;
   }
   const hit = Math.max(closedAt(d, p), hitAt(d, p));
-  if (hit < 0 || d.raw.entities[hit].layer === Ed.DIM_LAYER) { note(d.vlay && partAt(d, p) ? PART_COLOUR : 'Eyedropper: click an object; Esc ends'); return; }
-  if (!tool.source) { tool.source = PR.withColour(d.raw.entities[hit], PR.effectiveColour(d.raw.entities[hit], layerMap(d))); note('Eyedropper: click targets one by one; Esc ends'); return; }
+  if (hit < 0 || d.raw.entities[hit].layer === Ed.DIM_LAYER) { note(d.vlay && partAt(d, p) ? PART_COLOUR : 'Eyedropper: click an object. Esc ends'); return; }
+  if (!tool.source) { tool.source = PR.withColour(d.raw.entities[hit], PR.effectiveColour(d.raw.entities[hit], layerMap(d))); note('Eyedropper: click targets one by one. Esc ends'); return; }
   const next = FI.copyColours(tool.source, d.raw.entities[hit], layerMap(d));
   if (!FI.coloursEqual(next, d.raw.entities[hit]) && !(d.vlay ? layGripCommit(d, [[d.raw.entities[hit], next]], 'Eyedropper colours') : commit(d, { entities: d.raw.entities.map((e, k) => k === hit ? next : e), blocks: d.raw.blocks }, 'Eyedropper colours'))) return;
   usedColour(PR.colourKey(next)); if (next.fill) usedColour(next.fill);
-  renderEdit(); note('Eyedropper: colours copied; click the next target or Esc');
+  renderEdit(); note('Eyedropper: colours copied. Click the next target or Esc');
 }
 
 // -- Colour readout (TODO 148d): a box beside the cursor shows the true colour under it; a click copies the hex; Esc or another tool ends it
@@ -14302,7 +14302,7 @@ function startReadout() {
   for (const t of stops) document.addEventListener(t, swallow, true);
   readout = { box, on, stops, swallow, at: null, rgb: null, raf: 0 };
   renderRibbon();
-  note('Readout: hover for the colour, click copies its hex; Esc ends');
+  note('Readout: hover to see the colour. Click to copy its hex. Esc ends');
 }
 function endReadout() {
   if (!readout) return;
@@ -14368,7 +14368,7 @@ function startMatch() {
   if (state.tool !== 'select') setTool('select');
   state.match = { d, src };
   renderEdit(); renderCommand(); paintOverlay();
-  note('Match properties on. Click each shape that should change; Esc ends');
+  note('Match properties on. Click each shape that should change. Esc ends');
 }
 function endMatch(say = true) {
   if (!state.match) return;
@@ -14391,7 +14391,7 @@ function matchClick(d, p) {
     : commit(d, { entities: d.raw.entities.map((x, i) => (i === hit ? PR.matchProps(srcEnt, x) : x)), blocks: d.raw.blocks }, 'Match properties');
   if (!ok) return;
   if (!d.vlay) setSel(d, keep);
-  note(`Matched ${PR.typeName(dst).toLowerCase()} to ${matchWords(srcEnt)}. Ctrl+Z takes it back; click the next or Esc`);
+  note(`Matched ${PR.typeName(dst).toLowerCase()} to ${matchWords(srcEnt)}. Ctrl+Z undoes it. Click the next shape, or Esc`);
   usedColour(PR.effectiveColour(srcEnt, layerMap(d)));
 }
 
@@ -14496,7 +14496,7 @@ function buildContourPanel() {
 
 function setContourDist(text) {
   const v = PL.parseMm(text);
-  if (v == null || !(v > 0) || v > 10000) return 'Distance must be a number above 0 mm (up to 10000)';
+  if (v == null || !(v > 0) || v > 10000) return 'Distance must be a number above 0 mm and at most 10000';
   state.contourCfg.dist = v; saveContourCfg();
   return '';
 }
@@ -14557,7 +14557,7 @@ function layContourCompute(lay) {
 }
 const layContourHint = (cc, made) => cc.kind === 'none' ? 'Select placed parts on the layout: click one, or drag a box round several.'
   : cc.kind === 'open' ? (cc.noOutline ? 'That selection has no closed outline to follow.' : 'Nothing to make with these values.')
-  : `Apply adds a contour (${made} outline${made === 1 ? '' : 's'}) to ${cc.rows.length} part${cc.rows.length === 1 ? '' : 's'}, attached to it. Applying again replaces it.`;
+  : `Apply adds a contour of ${made} outline${made === 1 ? '' : 's'} to ${cc.rows.length} part${cc.rows.length === 1 ? '' : 's'}. The contour stays attached. Applying again replaces it.`;
 
 /** Shows or hides the Contour panel and brings it, the preview and the top bar up to date (called with every change of the drawing tab). */
 function renderContour() {
@@ -14588,7 +14588,7 @@ function renderContour() {
   const made = res ? (cc.made ?? res.made) : 0;
   ui.ctApply.disabled = made === 0;
   ui.ctHint.textContent = lay ? layContourHint(cc, made) : cc.kind === 'none' ? 'Select a closed outline: right-click an edge → Select connected, or drag a box.'
-    : cc.kind === 'big' ? 'That selection is too big for a contour. Pick one outline.'
+    : cc.kind === 'big' ? 'That selection is too big for a contour. Select one outline.'
     : cc.an.partial ? 'Only part of an outline is selected: right-click → Select connected.'
     : cc.kind === 'open' ? 'No outline to follow.'
     : made ? `Apply makes ${made} new outline${made === 1 ? '' : 's'} on the layer Contour. The part itself is not changed.` : 'Nothing to make with these values.';
@@ -14623,7 +14623,7 @@ function applyContour() {
   const d = editable();
   if (!d) return;
   const cc = contourCompute(d), cfg = state.contourCfg;
-  if (cc.kind !== 'ok' || !cc.res.made) { note('Contour: nothing to apply. Pick an outline first'); return; }
+  if (cc.kind !== 'ok' || !cc.res.made) { note('Contour: nothing to apply. Select an outline first'); return; }
   const res = cc.res, ents = [];
   const ltypes = cfg.lt !== 'BYLAYER' && !d.raw.ltypes[cfg.lt] ? { ...d.raw.ltypes, [cfg.lt]: { pattern: contourStyle().dash.map((x, i) => (i % 2 ? -x : x) / d.factor), contour: true } } : d.raw.ltypes;
   for (const st of res.steps) for (const l of st) ents.push(...CT.toEntities(l, CONTOUR_LAYER));
@@ -14760,9 +14760,9 @@ function removeDuplicates() {
   if (!d) return;
   const r = CL.removeDuplicates(d.raw, (i) => !lockedEnt(d, i));
   d.duplicates = { source: d.raw.entities, count: r.count };      // locked layers are not counted: one pass only
-  if (!r.count) { renderEdit(); note(ui.duplicateRemove.disabled ? ui.duplicateReason.textContent : 'No removable duplicates / overlaps (locked layers are kept)'); return; }
+  if (!r.count) { renderEdit(); note(ui.duplicateRemove.disabled ? ui.duplicateReason.textContent : 'No removable duplicates or overlaps. Locked layers are kept'); return; }
   if (!commit(d, { entities: r.entities, groups: remapGroups(d.raw.groups, r.indexes), blocks: r.blocks }, 'Remove duplicates / overlaps')) return;
-  note(`Removed redundant geometry from ${r.count} entities. Ctrl+Z brings it back`);
+  note(`Removed redundant geometry from ${r.count} objects. Ctrl+Z undoes it`);
 }
 
 /** The tab Preflight checks: a drawing, or the open layout. */
@@ -14827,7 +14827,7 @@ function layFix(d, id) {
     done = pairs.length > 0 && layGripCommit(v, pairs, 'Preflight Join gaps');
   }
   if (layPreflight(d, id)[0].offenders.some((k) => placedNow[k].src === 'loose' && pfLocked(lay, placedNow[k]))) note('Preflight: locked objects skipped');
-  else if (!done) note('Preflight: nothing to fix here (parts, and gaps between two objects, are report only)');
+  else if (!done) note('Preflight: nothing to fix here. Parts, and gaps between two objects, are report only');
 }
 /** Preflight's Hairline Fix on a layout: the unlocked loose objects among `offenders` (placedNow indexes) become hairline objects (objectReplace: new part ids), one undo step. */
 function layHairline(d, offenders) {
@@ -14840,7 +14840,7 @@ function layHairline(d, offenders) {
 
 function showPreflight() {
   const d = pfDoc();
-  if (!d) { note('Preflight works on a drawing or layout tab: open one first'); return; }
+  if (!d) { note('Preflight works on a drawing or layout tab. Open one first'); return; }
   ui.cmdUI.close();
   if (!ui.preflight) {
     ui.preflight = h('section', { class: 'pop preflightpanel', role: 'dialog', 'aria-modal': 'false', 'aria-label': 'Preflight', 'data-testid': 'preflight' });
@@ -14872,12 +14872,12 @@ function recheckPreflight(check) {
     if (d.lay) {
       const offenders = fresh.offenders.filter((k) => !pfLocked(d.lay, placedNow[k]));
       selectMany(offenders); update();
-      note(`Preflight: ${fresh.label} · ${offenders.length} placement${offenders.length === 1 ? '' : 's'} selected` + (offenders.length < fresh.offenders.length ? ' (locked skipped)' : ''));
+      note(`Preflight: ${fresh.label} · ${offenders.length} placement${offenders.length === 1 ? '' : 's'} selected` + (offenders.length < fresh.offenders.length ? '. Locked objects stay as they were' : ''));
       return;
     }
     const offenders = fresh.offenders.filter((i) => !lockedEnt(d, i));
     setSel(d, new Set(offenders));
-    note(`Preflight: ${fresh.label} · ${offenders.length} entities selected` + (offenders.length < fresh.offenders.length ? ' (locked layers skipped)' : ''));
+    note(`Preflight: ${fresh.label} · ${offenders.length} objects selected` + (offenders.length < fresh.offenders.length ? '. Locked layers stay as they were' : ''));
   };
   const fix = (id) => {
     if (d.lay) { if (id === 'wide') layHairline(d, layPreflight(d, 'wide')[0].offenders); else layFix(d, id); }
@@ -15002,7 +15002,7 @@ function renderEdit() {
   if (document.activeElement !== ui.gapTol) ui.gapTol.value = String(state.gapMm);
   ui.gapShow.classList.toggle('on', !!d.gapShow); ui.gapShow.setAttribute('aria-pressed', String(!!d.gapShow));
   ui.gapJoin.disabled = !gl || !gl.length; ui.gapShow.disabled = ui.gapJoin.disabled || countOnly;
-  const gapReason = !gl ? '' : d.gaps.skipped ? 'Tiny gaps not checked: too many objects' : countOnly ? `Too many gaps to show (${gl.length}): Join still works` : !gl.length ? 'No tiny gaps' : '';
+  const gapReason = !gl ? '' : d.gaps.skipped ? 'Tiny gaps not checked: too many objects' : countOnly ? `Too many gaps to show: ${gl.length}. Join still works` : !gl.length ? 'No tiny gaps' : '';
   // Announce changes after a check or edit, without replacing the file-open/font message on the first index.
   if (gl && d.gapReason !== undefined && gapReason && gapReason !== d.gapReason) note(state.msg ? state.msg + '. ' + gapReason : gapReason);
   if (gl) d.gapReason = gapReason;
@@ -15011,7 +15011,7 @@ function renderEdit() {
   const duplicates = d.duplicates?.source === d.raw.entities ? d.duplicates : null;
   ui.duplicateCount.textContent = duplicates ? `${duplicates.count} found` : 'Check';
   ui.duplicateRemove.disabled = duplicates?.count === 0;
-  const duplicateReason = ui.duplicateRemove.disabled ? 'No duplicates since the last check: edit the drawing to check again' : '';
+  const duplicateReason = ui.duplicateRemove.disabled ? 'No duplicates since the last check. Edit the drawing to check again' : '';
   if (duplicateReason && duplicateReason !== d.duplicateReason) note(duplicateReason);
   d.duplicateReason = duplicateReason;
   ui.duplicateReason.textContent = duplicateReason; ui.duplicateReason.hidden = !duplicateReason;
@@ -15032,7 +15032,7 @@ function cmpEdit(action = 'edit') {
   const item = cmpDoc() && cmpSelected(cmpDoc().cmp), d = cmpSourceTab(item);
   if (item && !item.visible) { note(`Show ${item.name} to ${action}`); return null; }
   if (d) return d;
-  note(item?.part ? `Open the part as a drawing to ${action}` : item ? `Open ${item.name} to ${action}` : `Pick a snapshot to ${action}`);
+  note(item?.part ? `Open the part as a drawing to ${action}` : item ? `Open ${item.name} to ${action}` : `Select a snapshot to ${action}`);
   return null;
 }
 /** Refresh changed linked artwork and measurements on return to Compare; closeTab also captures the final copy. */
@@ -15209,7 +15209,7 @@ function renderCompare() {
     } }, '×'))));
   for (const b of ui.cmpAdd) b.disabled = c.items.length >= CMP.MAX_ITEMS;
   for (const b of ui.cmpModes) { const on = b.dataset.m === c.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-  ui.cmpHint.textContent = `Use Select to drag the selected snapshot or arrow-nudge it (${state.nudge} mm; SNAP follows the status bar). Draw tools edit its linked drawing. ` +
+  ui.cmpHint.textContent = `Use Select to drag the selected snapshot, or nudge it with the arrow keys by ${state.nudge} mm. SNAP follows the status bar. Draw tools edit its linked drawing. ` +
     (selected ? `Selected: ${selected.name} · moved X ${fmt(selected.offset[0])}, Y ${fmt(selected.offset[1])} mm` : 'Add drawings to compare');
   if (document.activeElement !== ui.cmpTol) ui.cmpTol.value = String(c.tol);
   ui.cmpShow.checked = c.show;
@@ -15458,7 +15458,7 @@ function cmpKey(e, mod) {
 function cmpCommand(c) {
   const n = c.res ? c.res.diffs.length : 0, chosen = c.items.filter((x) => x.checked);
   ui.hist.textContent = `Command: COMPARE   ${chosen.map((x) => x.name + ` (${x.colour})`).join(' vs ')} · tolerance ${c.tol} mm · ` + (c.res ? `${n} difference${n === 1 ? '' : 's'}${c.stale ? ' (out of date)' : ''}` : c.run ? 'comparing' : chosen.length >= 2 ? 'press Compare' : 'tick at least two drawings');
-  ui.prompt.textContent = state.msg ? state.msg : c.stale ? 'Out of date - press Compare again:' : n ? `Zoom to a difference: click it in the panel (1-${n}):` : 'Line up, Tolerance and Show differences are in the panel:';
+  ui.prompt.textContent = state.msg ? state.msg : c.stale ? 'Out of date - press Compare again:' : n ? `Zoom to a difference: click one in the panel, number 1 to ${n}:` : 'Line up, Tolerance and Show differences are in the panel:';
 }
 
 async function init() {
@@ -15467,9 +15467,9 @@ async function init() {
   try {
     const saved = (await shortcutStore.all()).find((r) => r.id === 'own');
     const loaded = SC.bindings(saved?.overrides);
-    if (SC.clashes(loaded).length) shortcutError = 'Saved shortcuts have conflicts; defaults are active. Import a corrected PGP to change them.';
+    if (SC.clashes(loaded).length) shortcutError = 'Saved shortcuts have conflicts. Defaults are active. Import a corrected PGP to change them.';
     else { ownBindings = loaded; ownCommands = SC.commandsFor(loaded); }
-  } catch (err) { shortcutError = 'Could not load shortcuts; defaults are active: ' + (err.message || err); }
+  } catch (err) { shortcutError = 'Could not load shortcuts. Defaults are active: ' + (err.message || err); }
   try {
     const saved = await viewStore.all();
     state.wireframe = saved.some((r) => r.id === 'wireframe' && r.on === true);
