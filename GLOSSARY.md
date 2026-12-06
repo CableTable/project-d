@@ -550,6 +550,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Select all nodes** selects every node of the objects selected in the Shape tool.
 
+**To curve** converts an outline into a Bezier SPLINE. On a polyline, it targets the segments after the selected nodes or the whole outline when no node is selected. Straight segments stay straight until a handle is dragged. Where: `web/shape.js` `toCurve`.
+
 **Pen tool**: The tool (`pen`, in Draw beside Polyline; no short word, `p` stays Polyline) that draws a SPLINE node by node: a click is a corner node (its segments straight), a click-drag a Symmetrical node (the pointer is its handle, free of snaps; Shift locks the angle). Enter, Space, a double-click or Enter in the right-click menu ends and keeps the path, Esc cancels all of it, `U` drops the last node, a click on node 1 (or `c`) closes it, a drag on node 1 shapes the closing segment first. Always a Bezier SPLINE, also when every node is a corner. Works on Drawings, Layout objects and Compare. Where: `web/draw.js` kind `pen`, `toEntity` case `spline`; `DECISIONS.md` Pen tool (TODO 140a).
 
 **Handle**: The control point beside a Bezier node that sets the curve's direction there (two per segment, on the thirds of a straight one; the Shape tool shows a selected node's and drags it, the Pen tool makes it from a drag). Where: `web/shape.js` `handlesOf`.

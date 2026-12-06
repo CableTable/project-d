@@ -13196,16 +13196,19 @@ function shapeMenu(e) {
   let curveWhy = 'Select a node first', lineWhy = curveWhy;
   const NODE_TYPES = ['Cusp', 'Smooth', 'Symmetrical'], typed = Object.fromEntries(NODE_TYPES.map((t) => [t, { map: new Map(), why: curveWhy }])), have = new Set();
   for (const i of m ? by.keys() : d.sel) {
-    const ent = ents[i];
-    if (!m && ent?.type !== 'SPLINE') continue;
-    if (lockedEnt(d, i)) { curveWhy = lineWhy = 'An object is on a locked layer'; for (const t of NODE_TYPES) typed[t].why = curveWhy; continue; }
-    const c = SHP.toCurve(ent, by.get(i) || []), l = SHP.toLine(ent, by.get(i) || []);
+    const ent = ents[i], ids = by.get(i) || [], wholePoly = !m && ent?.type === 'LWPOLYLINE';
+    if (!m && !wholePoly && ent?.type !== 'SPLINE') continue;
+    const locked = lockedEnt(d, i), lockedWhy = 'An object is on a locked layer';
+    const c = locked ? { why: lockedWhy } : SHP.toCurve(ent, ids);
     if (c.ent) curve.set(i, c); else curveWhy = c.why;
+    if (wholePoly) continue;
+    if (locked) { lineWhy = lockedWhy; for (const t of NODE_TYPES) typed[t].why = lockedWhy; continue; }
+    const l = SHP.toLine(ent, ids);
     if (l.ent) lined.set(i, l); else lineWhy = l.why;
     for (const t of NODE_TYPES) {       // TODO 139e2a Cusp / Smooth / Symmetrical (grill R5): the type of each selected node, and the object each could become
-      const r = SHP.setNodeType(ent, by.get(i) || [], t), me = typed[t];
+      const r = SHP.setNodeType(ent, ids, t), me = typed[t];
       if (r.ent) me.map.set(i, r); else me.why = r.why;
-      for (const id of by.get(i) || []) have.add(SHP.nodeType(ent, id));
+      for (const id of ids) have.add(SHP.nodeType(ent, id));
     }
   }
   have.delete(null);

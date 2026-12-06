@@ -20574,6 +20574,88 @@ try {
     await drawAndReduce(80);
   });
 
+  await step('TODO 416c: To curve on polylines, drag a new handle and Undo on each tab', async () => {
+    const key = async (name) => { await page.keyboard.press(name); await frames(); };
+    const ids = (hot = false) => page.locator(hot ? '[data-testid=grip-hot]' : '[data-grip]').evaluateAll((els) => els.map((el) => el.dataset.grip).sort());
+    const box = async (id) => gripBox((await ids()).find((k) => k.endsWith(':' + id)));
+    const suffixes = async (hot) => (await ids(hot)).map((k) => k.split(':')[1]);
+    const openNodes = async (y) => {
+      const p = await at(100, y); await page.mouse.dblclick(p.x, p.y);
+      await t('shape-bar').waitFor(); await gripWhen(4);
+    };
+    const menu = async (y) => {
+      const p = await at(100, y); await page.mouse.click(p.x, p.y, { button: 'right' });
+      const row = t('ctx-menu').getByRole('menuitem', { name: 'To curve', exact: true });
+      await row.waitFor();
+      assert.ok(await row.isEnabled(), 'To curve is enabled on the polyline');
+      return row;
+    };
+    const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await key('Control+z'); };
+    const drawOutline = async (y) => {
+      await typeCmd('polyline');
+      for (const p of [`50,${y}`, `150,${y}`, `150,${y + 80}`, `230,${y + 80}`]) await typeCmd(p);
+      await typeCmd(''); await page.locator('[data-tool=select]').click();
+    };
+    const bendOutline = async (y, takeShots = false) => {
+      await openNodes(y);
+      const vertices = ['v0', 'v1', 'v2', 'v3'], corners = await Promise.all(vertices.map(box));
+      await page.mouse.click(corners[0].x, corners[0].y);
+      await page.keyboard.down('Shift'); await page.mouse.click(corners[1].x, corners[1].y); await page.keyboard.up('Shift');
+      await frames();
+      assert.deepEqual(await suffixes(true), ['v0', 'v1']);
+      await (await menu(y)).click(); await gripWhen(7);
+      assert.deepEqual(await suffixes(true), ['n0', 'n1']);
+      const handle = await box('o0');
+      assert.ok(near(handle.x, corners[0].x + (corners[1].x - corners[0].x) / 3, 1.5) && near(handle.y, corners[0].y, 1));
+      await page.mouse.move(handle.x, handle.y); await page.mouse.down();
+      await page.mouse.move(handle.x, handle.y - 35, { steps: 6 }); await page.mouse.up();
+      assert.ok(near((await box('o0')).y, handle.y - 35, 1.5), 'the new handle bends the segment');
+      for (const [i, corner] of corners.entries()) {
+        const p = await box('n' + i);
+        assert.ok(near(p.x, corner.x, 1) && near(p.y, corner.y, 1), `corner ${i} stays put`);
+      }
+      if (takeShots) {
+        await page.getByRole('button', { name: 'Zoom out', exact: true }).click({ clickCount: 2 });
+        for (const theme of ['light', 'dark']) {
+          await menuItem('View', 'Theme: ' + theme); await frames();
+          await page.screenshot({ path: join(shotDir, `416c-handle-${theme}.png`) });
+        }
+      }
+      await undo();
+      assert.ok(near((await box('o0')).y, (await box('n0')).y, 1.5), 'one Undo returns the handle to the chord');
+      await undo(); await gripWhen(4);
+      assert.deepEqual(await suffixes(), vertices, 'one more Undo restores the polyline');
+      await key('Escape');
+    };
+
+    await menuItem('View', 'Theme: light');
+    const raw = newDoc(4);
+    addEntities(raw, dxfPoly([[50, 80], [150, 80], [150, 160], [230, 160]]));
+    await openGrips(writeDxf(raw), 'shape-416c.dxf');
+    await openNodes(80); await menu(80); await key('Escape');
+    assert.equal(await t('ctx-menu').count(), 0, 'Esc dismisses To curve');
+    assert.equal(entOf(await savedDoc(), 0).type, 'LWPOLYLINE');
+    await key('Escape');
+    await bendOutline(80, true);
+    await menuItem('View', 'Theme: light');
+    await typeCmd('compare'); await bendOutline(80);
+    await page.locator('.dtab', { hasText: 'shape-416c.dxf' }).click(); await frames();
+    assert.equal(entOf(await savedDoc(), 0).type, 'LWPOLYLINE', 'Compare Undo restores the source');
+    await openNodes(80); assert.deepEqual(await suffixes(true), []);
+    await (await menu(80)).click(); await gripWhen(10);
+    assert.deepEqual(await suffixes(true), ['n0', 'n1', 'n2', 'n3'], 'with no node selected, every node gets its handles');
+    assert.equal(entOf(await savedDoc(), 0).type, 'SPLINE', 'the source is still editable');
+    await undo(); assert.equal(entOf(await savedDoc(), 0).type, 'LWPOLYLINE');
+    await key('Escape'); await closeTabs(/./);
+
+    await freshLayoutWithPlate(); await drawOutline(600); await bendOutline(600); await closeTabs(/./);
+    const sheet = new Page(300, 240); sheet.moveTo(0, 0); sheet.lineTo(300, 0); sheet.stroke();
+    await t('picker').setInputFiles({ name: 'shape-416c-sheet.pdf', mimeType: 'application/pdf', buffer: Buffer.from(writePdf([sheet, sheet])) });
+    await t('bal-sheets').waitFor();
+    await page.locator('[data-testid=canvas]').getByRole('button', { name: 'Fit', exact: true }).click();
+    await drawOutline(80); await bendOutline(80); await closeTabs(/./);
+  });
+
   // ---- TODO 163a: Grip options, the hover list on a line / arc grip ----
   const g163 = {
     list: async () => { await t('ctx-menu').waitFor(); return page.locator('[data-testid=ctx-menu] .mi').allTextContents(); },

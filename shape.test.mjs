@@ -268,6 +268,32 @@ test('joinNodes: refused with its why — an inner node, a closed object, a circ
 const cubicAt = (b, k, t) => [0, 1].map((i) => { const [p0, p1, p2, p3] = b.P.slice(3 * k, 3 * k + 4).map((p) => p[i]), u = 1 - t; return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3; });
 const spl = (c, v) => entity('SPLINE', [[70, 8], ...c.map((k, i) => [k, v[i]])]);
 
+test('TODO 416c: To curve keeps a square and puts straight handles at the thirds', () => {
+  const corners = [[0, 0], [30, 0], [30, 30], [0, 30]], poly = lwpoly(corners, { closed: true });
+  for (const [ids, selected] of [[[], ['n0', 'n1', 'n2', 'n3']], [['v0', 'v2'], ['n0', 'n2']]]) {
+    const result = SH.toCurve(poly, ids);
+    assert.equal(result.ent?.type, 'SPLINE', result.why);
+    assert.deepEqual(result.ids, selected);
+    const b = SH.bezierOf(result.ent);
+    assert.equal(b.closed, true);
+    assert.deepEqual(b.P.filter((_, i) => i % 3 === 0).map((p) => p.slice(0, 2)), [...corners, corners[0]]);
+    assert.deepEqual(b.P.filter((_, i) => i % 3 !== 0).map((p) => p.slice(0, 2)),
+      [[10, 0], [20, 0], [30, 10], [30, 20], [20, 30], [10, 30], [0, 20], [0, 10]]);
+  }
+});
+
+test('TODO 416c: To curve keeps large bulged segments within 0.01 drawing units', () => {
+  const poly = lwpoly([[1000, 0, 1], [-1000, 0, 1]], { closed: true });
+  const result = SH.toCurve(poly, ['v0', 'v1']), b = SH.bezierOf(result.ent);
+  for (let k = 0; k < b.n; k++) for (let i = 0; i <= 40; i++) {
+    const p = cubicAt(b, k, i / 40);
+    assert.ok(Math.abs(Math.hypot(...p) - 1000) <= 0.01, `arc error at ${p}`);
+  }
+  assert.equal(b.closed, true, 'a closed polyline with two bulges keeps both arcs');
+  assert.deepEqual(result.ids.map((id) => b.P[3 * +id.slice(1)].slice(0, 2)), [[1000, 0], [-1000, 0]]);
+  assert.ok(b.P.some((p) => p[1] < 0) && b.P.some((p) => p[1] > 0));
+});
+
 test('toCurve: a circle becomes a closed Bezier spline of 4 cubics on the same circle, layer kept', () => {
   const r = SH.toCurve(circle(5, 7, 10, { layer: 'CUT', aci: 3 }), ['q1']);
   assert.equal(r.ent.type, 'SPLINE'); assert.equal(r.ent.layer, 'CUT'); assert.equal(r.ent.aci, 3);
