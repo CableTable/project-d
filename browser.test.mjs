@@ -40545,7 +40545,7 @@ try {
 
   await step('TODO 97f1: Distance prompts, Trim geometry, Esc, one Undo, source edit and remembered values', async () => {
     await open97f1(); const before = (await savedDoc()).entities;
-    await typeCmd('cha'); assert.match(await message97f1(), /TRIM mode\. Current chamfer Dist1 = 5\.0000, Dist2 = 5\.0000/);
+    await typeCmd('cha'); assert.match(await message97f1(), /\bTRIM mode\. Current chamfer Dist1 = 5\.0000, Dist2 = 5\.0000/);
     assert.equal(await prompt(), first97f1); await typeCmd('p'); assert.equal(await prompt(), 'Select 2D polyline or [Distance/Angle/Method]:'); await key97c('Escape');
     await typeCmd('d'); assert.equal(await prompt(), 'Specify first chamfer distance <5.0000>:');
     await typeCmd('10'); assert.equal(await prompt(), 'Specify second chamfer distance <10.0000>:'); await key97c('Enter');
@@ -40573,7 +40573,7 @@ try {
     let doc = await savedDoc(); assert.deepEqual(doc.entities.slice(0, before.length), before);
     assert.deepEqual(lineEnds97c(doc).at(-1), [0, 100, 200, 300]); await key97c('Control+z');
     await typeCmd('f'); assert.match(await message97f1(), /Mode = NO TRIM/); await typeCmd('t'); await typeCmd('trim'); await key97c('Escape');
-    await typeCmd('cha'); assert.match(await message97f1(), /TRIM mode\./);
+    await typeCmd('cha'); assert.match(await message97f1(), /\bTRIM mode\./);
     await click(150, 100); await click(200, 150); assert.match(await prompt(), /Chamfer distance is too large/);
     assert.deepEqual((await savedDoc()).entities, before);
     await typeCmd('cha'); await distance97f1(); await click(300, 330); assert.match(await message97f1(), /Chamfer requires 2 lines \(not arc segments\)\. /);
