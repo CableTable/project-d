@@ -11449,6 +11449,7 @@ try {
   await step('placing: a selected part shows the hint, size handles and the Part ribbon; Build B wording is gone', async () => {
     await freshLayoutWithPlate();
     assert.deepEqual(await pos(), [450, 320]);
+    await messageKind('hint').waitFor({ timeout: 5000 });
     assert.equal(await messageKind('hint').isVisible(), true);
     assert.equal(await messageKind('hint').textContent(), 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)');
     assert.equal(await page.locator('[data-group=tools] .grip-sq rect').count(), 8, 'handles at the four corners and four mid-sides');
@@ -21264,6 +21265,7 @@ try {
     assert.deepEqual(await page.locator('[data-testid=grip]').evaluateAll((g) => g.map((x) => x.dataset.grip).sort()), ['1:a0', '1:a1', '1:i']);
     const g0 = await gripBox('1:a0'), want = await at(30, 50);
     assert.ok(near(g0.x, want.x, 3) && near(g0.y, want.y, 3), 'the first attribute grip is at its insertion point');
+    await messageKind('grip').waitFor({ timeout: 5000 });
     assert.equal(await messageKind('grip').isVisible(), true);
     await shot('attribute-grips');
     const history = await histLabels();
@@ -21834,6 +21836,7 @@ try {
     await pick(32, 123, 1);
     assert.equal(await t('text-box').count(), 1, 'the text box shows');
     assert.equal(await page.locator('[data-testid^=text-handle-]').count(), 4, 'with its four corner handles');
+    await messageKind('grip').waitFor({ timeout: 5000 });
     assert.equal(await messageKind('grip').isVisible(), true);
     await dragGripTo('0:i', 70, 100);
     let tx = entOf(await savedDoc(), 0);
