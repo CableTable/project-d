@@ -352,7 +352,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .panel-folded .panel-main, .panel-folded .size-strip, .panel-folded .panel-resize { display: none; }
 .panel-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .property-jumps { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px 6px; }
-.panel .property-jumps .btn { flex: 1 1 0; min-width: 0; flex-direction: column; height: auto; padding: 3px 0; font-size: 11px; gap: 1px; }
+.panel .property-jumps .btn { flex: 1 1 0; min-width: min-content; flex-direction: column; height: auto; padding: 3px 0; font-size: 11px; gap: 1px; }
 .jump-icon { font-size: 13px; }
 .propbox > .section-body, [data-testid=sec-transform] > .section-body { padding-left: 0; padding-right: 0; }
 .docker-pane:is([data-docker=drawing], [data-docker=step]) .btnrow { flex-wrap: wrap; }
@@ -370,6 +370,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .docker-folded > .section-body { display: none; }
 .docker-folded > .sec .section-toggle svg, .docker-folded > .layers-head .section-toggle svg { transform: rotate(-90deg); }
 .panel .layers-head > .sec { flex: 1; }
+.panel .layers-head { flex-wrap: wrap; }       /* 411c: head tools (Undo / Redo) drop to a 2nd line instead of widening the panel (Linux fonts); jump buttons likewise (min-content) */
 .panel .layers-head > .tog { flex-shrink: 0; }
 .divbox { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .divbox[hidden] { display: none; }
@@ -965,7 +966,7 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .propbox .fld::placeholder { color: light-dark(var(--muted), #d3d7de); opacity: 1; }
 .widthbox { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 10px; }
 .widthhead { justify-content: space-between; }
-.widthbox .proprow > .lbl:last-child { width: auto; }
+.widthbox .proprow > .lbl:last-child { width: auto; flex-shrink: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .widthpresets { display: flex; flex-wrap: wrap; gap: 4px; margin: 7px 0; }
 .widthpresets .btn { padding: 0 7px; font-size: 11px; }
 .widthpresets .btn[aria-pressed='true'] { border-color: var(--accent); background: var(--sel); color: var(--accenttext); }

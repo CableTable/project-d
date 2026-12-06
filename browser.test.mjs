@@ -3563,7 +3563,14 @@ try {
       assert.equal(await panel.evaluate((e) => e.getBoundingClientRect().width), width);
       const overflow = await panel.evaluate((e) => [e, ...e.querySelectorAll('.panel-main, .panel-scroll, section, .section-body')]
         .filter((x) => x.getBoundingClientRect().width && x.scrollWidth > x.clientWidth + 1).map((x) => x.dataset.testid || x.className));
-      assert.deepEqual(overflow, [], `${width}px: no horizontal scroll or clipped fields`);
+      // names the descendant reaching furthest right, so a CI red says what widened the panel
+      const culprit = overflow.length ? await panel.evaluate((e) => {
+        const name = (x) => x.dataset.testid || `${x.tagName.toLowerCase()}.${x.className}`;
+        const wide = [...e.querySelectorAll('.panel-scroll *')].filter((x) => x.getClientRects().length)
+          .reduce((a, x) => (x.getBoundingClientRect().right > a.getBoundingClientRect().right ? x : a));
+        return `${name(wide)} "${wide.textContent.trim().slice(0, 30)}" scrollWidth ${wide.scrollWidth}, ${Math.round(wide.getBoundingClientRect().width)}px wide`; // inline elements report scrollWidth 0
+      }) : '';
+      assert.deepEqual(overflow, [], `${width}px: no horizontal scroll or clipped fields; widest child: ${culprit}`);
     };
     try {
       await p.goto(URL_); await q('count').waitFor({ state: 'attached' });
