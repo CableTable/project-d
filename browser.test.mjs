@@ -1523,7 +1523,11 @@ try {
       const fits = async (locator, count, label) => {
         const where = `${width} × ${height} ${label}`;
         assert.equal(await locator.count(), count, where);
-        const segoe = await p.evaluate(() => document.fonts.check('12px "Segoe UI"'));
+        const segoe = await p.evaluate(() => {
+          // fonts.check is true for fonts that are not installed: compare text widths instead.
+          const w = (f) => { const c = document.createElement('canvas').getContext('2d'); c.font = `12px ${f}`; return c.measureText('Wmil0 Select layer 1234567890').width; };
+          return w('"Segoe UI", monospace') !== w('monospace');
+        });
         if (!segoe && !skipLogged) { skipLogged = true; console.log('411a fit checks skipped: no Segoe UI'); }
         const names = await clipped(locator, segoe);
         if (names.length) failures.push(`${where}: ${names.join(', ')}`);
