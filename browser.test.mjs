@@ -2005,7 +2005,7 @@ try {
       await p.mouse.click(cv.x + cv.width * .35, cv.y + cv.height * .55); await p.mouse.move(cv.x + cv.width * .55, cv.y + cv.height * .4);
       await p.locator('.drawtip.dynamic-input input.cursor-field').first().waitFor({ state: 'visible' });
       await p.keyboard.press('5'); await p.locator('input.cursor-field.active').waitFor({ state: 'visible' });
-      for (const [theme, box, outline, hint] of [['light', 'rgb(242, 242, 242)', 'rgb(27, 92, 158)', 'rgb(107, 107, 107)'], ['dark', 'rgb(43, 47, 54)', 'rgb(140, 204, 255)', 'rgb(155, 162, 172)']]) {
+      for (const [theme, box, outline, hint] of [['light', 'rgb(242, 242, 242)', 'rgb(27, 92, 158)', 'rgb(95, 95, 95)'], ['dark', 'rgb(43, 47, 54)', 'rgb(140, 204, 255)', 'rgb(155, 162, 172)']]) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
         assert.equal(await bg('.drawtip.dynamic-input'), box, `${theme}: the cursor command box keeps its old colour`);
         assert.equal(await css('input.cursor-field.active', 'outlineColor'), outline, `${theme}: the active cursor field keeps its blue outline`);
@@ -4826,8 +4826,8 @@ try {
         await theme(mode);
         const c = await tokens();
         assert.deepEqual([c.app, c.panel, c.ribbon, c.line, c.line2, c.text, c.muted, c.accent, c.sel, c.canvas, c.ctx], mode === 'light'
-          ? ['#d9d9d9', '#f5f5f5', '#f5f5f5', '#cfcfcf', '#dedede', '#3c3c3c', '#62625f', '#2f7bd0', '#cce6ff', '#e9e9e9', '#2f9e6f']       // 157b: AutoCAD Light
-          : ['#222933', '#3b4453', '#3b4453', '#37404e', '#4b515b', '#f5f5f5', '#b5b2ad', '#0696d7', '#4a6c96', '#212830', '#2fb7a3']);
+          ? ['#d9d9d9', '#f5f5f5', '#f5f5f5', '#cfcfcf', '#dedede', '#3c3c3c', '#5f5f5c', '#2f7bd0', '#cce6ff', '#e9e9e9', '#2f9e6f']       // 411c: muted differs from AutoCAD in both themes for 4.5:1 contrast.
+          : ['#222933', '#3b4453', '#3b4453', '#37404e', '#4b515b', '#f5f5f5', '#d3d0cb', '#0696d7', '#4a6c96', '#212830', '#2fb7a3']);
         for (const bg of ['app', 'panel', 'ribbon', 'sel']) {
           assert.ok(contrastRatio(c.text, c[bg]) >= 4.5, `body text on ${bg}`);
           assert.ok(contrastRatio(c.accenttext, c[bg]) >= 4.5, `blue text on ${bg}`);
