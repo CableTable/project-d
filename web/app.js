@@ -659,13 +659,14 @@ function showStartScreen(on) {
   loadThumbs().then((m) => { if (gen === startGen) { thumbs = m; fillThumbs(); } }).catch(() => { /* no storage: the icons stay */ });
 }
 function buildStartScreen() {
-  const action = (id, label, run) => h('button', { class: 'btn', type: 'button', 'data-testid': 'start-' + id,
-    onclick: async () => { if (await run() !== 'cancelled') showStartScreen(!!curDoc().parked); } }, label);       // a cancelled New layout stays on Start
+  const action = (id, label, glyph, run) => h('button', { class: id === 'new' ? 'btn primary' : 'btn', type: 'button', 'data-testid': 'start-' + id,
+    onclick: async () => { if (await run() !== 'cancelled') showStartScreen(!!curDoc().parked); } }, domIcon(glyph), label);       // a cancelled New layout stays on Start
   ui.startRecent = h('section', { class: 'start-recents', 'aria-label': 'Recent files' });
   ui.startScreen = h('section', { class: 'start-screen', hidden: true, 'data-testid': 'start-screen', 'aria-label': 'Start screen' },
     h('h1', null, 'Start'), h('div', { class: 'start-content' },
-      h('div', { class: 'start-actions' }, action('new', 'New drawing', () => { if (!curDoc().empty || curDoc().parked) addTab(emptyDoc()); }), action('layout', 'New layout', newLayoutTab),
-        action('open', 'Open…', openFile), action('compare', 'Compare drawings…', cmpStart)), ui.startRecent),
+      h('div', { class: 'start-actions' }, action('new', 'New drawing', 'file', () => { if (!curDoc().empty || curDoc().parked) addTab(emptyDoc()); }),
+        action('layout', 'New layout', 'grid', newLayoutTab), action('open', 'Open…', 'folder', openFile),
+        action('compare', 'Compare drawings…', 'compare', cmpStart)), ui.startRecent),
     ui.modelHost = h('div', { class: 'model-host', 'data-testid': 'model-host' }));
   // The overlay's pointer events belong to its controls, not the drawing underneath.
   for (const name of ['pointerdown', 'pointermove', 'pointerup', 'click', 'dblclick', 'wheel', 'contextmenu']) ui.startScreen.addEventListener(name, (e) => e.stopPropagation());

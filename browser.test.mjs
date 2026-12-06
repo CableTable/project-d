@@ -658,6 +658,44 @@ try {
       console.log('136b: icon then thumbnail (160 x 110, blob URL), search by name / path / pinned, Esc clears, Remove drops the thumbnail, reload keeps it, Save As row + thumbnail; light/dark/1024 screenshots');
     } finally { await context.close(); }
   });
+  await step('TODO 411f: Start screen has one primary action and recent rows at most 56px tall', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id);
+      p.on('pageerror', (e) => errors.push(String(e)));
+      const files = Object.fromEntries([
+        ['E:/Jobs/outline.dxf', 'outline'], ['E:/Jobs/sample.dxf', 'sample'], ['D:/Archive/groups.dxf', 'groups']
+      ].map(([path, fixture]) => [path, readFileSync(`fixtures/${fixture}.dxf`, 'utf8')]));
+      await p.addInitScript((files) => {
+        localStorage.setItem('pd-test-start-initialized', '1');
+        localStorage.setItem('pd-start-mode', 'start');
+        localStorage.setItem('pd-recent', JSON.stringify(Object.keys(files)));
+        window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async () => [] },
+          fs: { exists: async () => true, readFile: async (path) => new TextEncoder().encode(files[path]) } };
+      }, files);
+      await p.goto(URL_ + '?autosave=86400000'); await q('start-screen').waitFor();
+      const actions = ['start-new', 'start-layout', 'start-open', 'start-compare'];
+      const primary = await Promise.all(actions.map((id) => q(id).evaluate((el) => el.classList.contains('primary'))));
+      assert.deepEqual(primary, [true, false, false, false], 'only New drawing is primary');
+      for (const path of Object.keys(files)) {
+        const row = p.locator('.start-recent-row').filter({ has: q('start-recent').and(p.getByTitle(path, { exact: true })) });
+        await row.getByTestId('start-recent').click();
+        await q('start-screen').waitFor({ state: 'hidden' });
+        await p.waitForFunction(async (key) => (await (await import('./thumbstore.js')).thumbIds()).includes(key), path.replace(/\//g, '\\').toLowerCase());
+        await p.locator('.tabs .x').click();
+        await row.getByTestId('start-thumb').waitFor();
+      }
+      const heights = await p.locator('.start-recent-row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      assert.equal(heights.length, 3);
+      assert.ok(heights.every((height) => height <= 56), `recent row heights at 1440 × 900: ${heights.join(', ')} px`);
+      for (const theme of ['light', 'dark']) {
+        await p.emulateMedia({ colorScheme: theme });
+        const path = join(shotDir, `todo411f-start-${theme}.png`);
+        await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
+      }
+      console.log(`411f: New drawing is the only primary action; row heights ${heights.join(', ')} px at 1440 × 900; light and dark screenshots verified`);
+    } finally { await context.close(); }
+  });
   await step('TODO 343: no default Drawing 1 tab: Start mode boots on Start only; × on the last tab parks the empty doc; + / New drawing / New layout use it; a real untouched Drawing 1 keeps its tab', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     try {

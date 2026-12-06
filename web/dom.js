@@ -41,7 +41,11 @@ const PATHS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
-  close: '<path d="M5 5l14 14M19 5L5 19"/>'
+  close: '<path d="M5 5l14 14M19 5L5 19"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/>',
+  grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
+  folder: '<path d="M3 6h6l2 3h10v10H3z"/>',
+  compare: '<path d="M4 4h7v16H4zM13 4h7v16h-7z"/>'
 };
 export function icon(name, size = 18) {
   return h('span', { class: 'icon', 'aria-hidden': 'true' }, svgIcon(PATHS[name], { size, cap: 'round', join: 'round' }));
