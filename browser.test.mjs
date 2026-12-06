@@ -27631,7 +27631,7 @@ try {
     await page.keyboard.press('Control+a'); await typeCmd('copy'); await typeCmd('0,0');
     const oldDirection = await at(75, 100); await page.mouse.move(oldDirection.x, oldDirection.y);
     await cmdLine().fill('25');
-    const direction = await at(100, 75); await page.mouse.move(direction.x, direction.y);
+    const direction = await at(40, 30); await page.mouse.move(direction.x, direction.y);       // 411b: the message strip shrinks the fit, so (100, 75) sat under the open command bar, which swallows pointer moves; same 4:3 direction
     await page.keyboard.press('Enter');
     const direct = (await savedDoc()).entities.at(-1), dx = xy(direct)[0] - 20, dy = xy(direct)[1] - 30;
     assert.ok(Math.abs(Math.hypot(dx, dy) - 25) < 1e-5);
