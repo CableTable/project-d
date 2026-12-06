@@ -30356,7 +30356,10 @@ try {
     const dialog = p.getByRole('dialog', { name: 'Shortcuts', exact: true });
     const plus = (name) => dialog.getByRole('button', { name: 'Add extra key to ' + name, exact: true });
     const chips = (name) => dialog.locator(`tr[data-command=${name}] .sc-chip`);
-    const chipsOf = async (name, text) => (await p.waitForFunction(([n, s]) => { const c = [...document.querySelectorAll(`tr[data-command=${n}] .sc-chip`)].map((x) => x.textContent); return (s ? c.some((x) => x.includes(s)) : !c.length) ? c : false; }, [name, text])).jsonValue();       // waits for the chip text ('' = no chip), then the chips
+    const chipsOf = async (name, text, label) => {       // waits for the chip text ('' = no chip), then [key text, count of its named remove button] per chip
+      await p.waitForFunction(([n, s]) => { const c = [...document.querySelectorAll(`tr[data-command=${n}] .sc-chip`)].map((x) => x.textContent); return s ? c.some((x) => x.includes(s)) : !c.length; }, [name, text]);
+      return Promise.all((await chips(name).all()).map(async (c) => { const key = await c.textContent(); return [key, await c.getByRole('button', { name: `Remove extra key ${key} from ${label}`, exact: true }).count()]; }));
+    };
     const dlSave = async (press) => { const [dl] = await Promise.all([p.waitForEvent('download'), p.keyboard.press(press)]); return readDxf(readFileSync(await dl.path(), 'latin1')).entities.length; };
     const open = async () => { await p.locator('[data-menu=Tools]').click(); await p.getByRole('menuitem', { name: 'Shortcuts…' }).click(); await dialog.waitFor(); };
     const load = async () => {
@@ -30367,7 +30370,7 @@ try {
     try {
       await load(); await open();
       await plus('Delete').click(); await p.keyboard.press('Alt+x');
-      assert.deepEqual(await chipsOf('delete', 'Alt+X'), ['Alt+X×'], 'a fixed row takes an extra key; its main key stays locked');
+      assert.deepEqual(await chipsOf('delete', 'Alt+X', 'Delete'), [['Alt+X', 1]], 'a fixed row takes an extra key; its main key stays locked');
       assert.equal(await dialog.getByRole('button', { name: 'Delete key', exact: true }).isDisabled(), true);
       await plus('Delete').click(); await p.keyboard.press('Alt+x');
       await dialog.locator('.sc-status').filter({ hasText: /Alt\+X is already a key of Delete/ }).waitFor();
@@ -30382,7 +30385,7 @@ try {
       assert.deepEqual(await chipsOf('line', ''), []); assert.equal(await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(), false);
       await plus('Save').click(); await p.keyboard.press('Alt+s');
       await plus('Save As').click(); await p.keyboard.press('Control+Alt+s');
-      assert.deepEqual(await chipsOf('save', 'Alt+S'), ['Alt+S×']); assert.deepEqual(await chipsOf('saveas', 'Ctrl+Alt+S'), ['Ctrl+Alt+S×']);
+      assert.deepEqual(await chipsOf('save', 'Alt+S', 'Save'), [['Alt+S', 1]]); assert.deepEqual(await chipsOf('saveas', 'Ctrl+Alt+S', 'Save As'), [['Ctrl+Alt+S', 1]]);
       await dialog.getByRole('searchbox').fill('Ctrl+Alt+S'); assert.equal(await dialog.locator('tr[data-command]:visible').count(), 1, 'search finds an extra key');
       await dialog.getByRole('searchbox').fill('');
       await plus('Line').click(); await p.keyboard.press('Alt+l');
@@ -30413,7 +30416,7 @@ try {
       assert.equal(await dlSave('Alt+s'), all, 'an extra key of Save saves from a text field, as Ctrl+S does');
       await p.keyboard.press('Escape');
       await load(); await open();
-      assert.deepEqual(await chipsOf('delete', 'Alt+X'), ['Alt+X×']); assert.deepEqual(await chipsOf('saveas', 'Ctrl+Alt+S'), ['Ctrl+Alt+S×']);
+      assert.deepEqual(await chipsOf('delete', 'Alt+X', 'Delete'), [['Alt+X', 1]]); assert.deepEqual(await chipsOf('saveas', 'Ctrl+Alt+S', 'Save As'), [['Ctrl+Alt+S', 1]]);
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       assert.equal(await dlSave('Alt+s'), all, 'the extra keys work after a reload');
       await p.locator('[data-menu=Layout]').click(); await p.getByRole('menuitem', { name: 'Add to layout', exact: true }).click(); await p.locator('[data-ribbon-tab=Layout]').click(); await p.locator('[data-testid=sheet-select]').click();
