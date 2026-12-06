@@ -85,6 +85,24 @@ test('411c light and dark chrome text reaches 4.5:1', () => {
   }
 });
 
+test('411c disabled ink is at least 2:1 from --muted, --mutedink and the enabled ink', () => {
+  const light = declarations(':root');
+  const dark = { ...light, ...declarations(":root[data-theme='dark']") };
+  const ratio = (a, b) => {
+    const [x, y] = [a, b].map((hex) => luminance(rgb(hex)));
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  };
+  for (const [theme, tokens] of Object.entries({ light, dark })) {
+    for (const other of ['muted', 'mutedink', 'text']) {
+      const r = ratio(tokens['--disabled'], tokens[`--${other}`]);
+      assert.ok(r >= 2, `${theme} --disabled vs --${other} is ${r.toFixed(2)}:1 (needs 2:1)`);
+    }
+  }
+  for (const selector of ['.ptab:disabled', '.tog:disabled', '.tracedlg .seg:disabled', '.ribbon button:disabled']) {
+    assert.equal(declarations(selector).color, 'var(--disabled)', `${selector} uses the disabled ink`);
+  }
+});
+
 test('411c type sizes and corner radii follow the chrome scale', () => {
   const sizes = ['11px', '12px', '13px', '16px', '20px'];
   const pills = new Set(['.pv-btn', '.status .tool-chip', '.status .plan-chip', '.swin', '.cutchip', '.bn', '.chp', '.chip']);
