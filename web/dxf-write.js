@@ -338,7 +338,7 @@ export const writeDxfWithReport = (doc, opts = {}) => drain(writeDxfSteps(doc, o
 /** writeDxfWithReport as steps: it yields every 64 entities (TODO 237b: autosave runs the steps in idle slices) and returns what writeDxfWithReport returns. */
 export function* writeDxfSteps(doc, opts = {}) {
   const { units, scale = 1, precision = 6 } = opts;
-  if (units !== undefined && !['mm', 'in', 'unitless'].includes(units)) throw new Error('Units must be mm or in (unitless drawings do not convert)');
+  if (units !== undefined && !['mm', 'in', 'unitless'].includes(units)) throw new Error('Units must be mm or in. Unitless drawings do not convert');
   if (!Number.isFinite(scale) || scale <= 0) throw new Error('Scale must be a number above 0');
   if (!Number.isInteger(precision) || precision < 0 || precision > 8) throw new Error('Precision must be a whole number from 0 to 8');
   const source = +doc.header?.$INSUNITS || 0, mm = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000 };

@@ -11285,7 +11285,7 @@ try {
     const tabs = await page.locator('.tabs .dtab').count();
     await fileMenu.click(); await items.filter({ hasText: '1  big273.dxf' }).click();         // Cancel: nothing is read or opened
     await page.waitForFunction(() => window.__ask273.length === 1);
-    assert.equal(await page.evaluate(() => window.__ask273[0]), 'big273.dxf is 111 MB: big drawings may open slowly and some tools may lag. Open it?');
+    assert.equal(await page.evaluate(() => window.__ask273[0]), 'big273.dxf is 111 MB. Big drawings may open slowly and some tools may lag. Open it?');
     assert.match(await t('cmd-prompt').textContent(), /big273\.dxf: not opened/);
     assert.deepEqual([await page.evaluate(() => window.__reads273), await page.locator('.tabs .dtab').count()], [0, tabs], 'Cancel opens nothing');
     await page.evaluate(() => { window.__ans273 = true; });                                    // OK: it opens
@@ -15991,7 +15991,7 @@ try {
       });
       await p.reload(); await q('recover-dialog').waitFor(); await q('recover-ok').click(); await q('recover-dialog').waitFor({ state: 'detached' });
       await p.waitForFunction(() => document.querySelector('[data-testid=cmd-prompt]').textContent.startsWith('Recovered'));
-      assert.match(await q('cmd-prompt').textContent(), /Balloons kept; open the PDF or picture again for the background picture/);
+      assert.match(await q('cmd-prompt').textContent(), /Balloons kept\. Open the PDF or picture again for the background picture/);
       assert.equal(await q('drawing-unit').textContent(), 'inch');
       assert.deepEqual(await p.locator('[data-testid=balloon] .bal-n').allTextContents(), ['9']);
       files = await saveFiles();
@@ -34420,7 +34420,7 @@ try {
     // refusals: text, one object; no Undo step
     const before = await histLabels();
     await page.keyboard.press('Escape'); await click(20, 60); await click(205, 43, { shift: true }); await waitSel('2 selected');
-    await key('Control+l'); await said(/^Combine: a text cannot be combined \(outlines only\)/);
+    await key('Control+l'); await said(/^Combine: a text cannot be combined\. Only outlines can be combined/);
     await page.keyboard.press('Escape'); await click(20, 60); await waitSel('1 selected');
     await key('Control+l'); await said(/^Combine: select at least 2 outlines first/);
     assert.equal(await entCount(), 4); assert.deepEqual(await histLabels(), before, 'no Undo step for a refusal');
@@ -40574,7 +40574,7 @@ try {
     await key97c('Control+a'); await typeCmd('close');
     const text = await prompt(), doc = await savedDoc();
     assert.deepEqual(types97d(doc), ['LWPOLYLINE']); assert.equal(fieldOf(doc.entities[0], 70), 1, 'closed flag'); assert.equal(fieldOf(doc.entities[0], 90), 3); assert.equal(doc.entities[0].aci, 3, 'the first line colour');
-    assert.match(text, /Closed 2 objects into 1 closed polyline\. ends do not meet ahead: closed straight/);
+    assert.match(text, /Closed 2 objects into 1 closed polyline\. ends do not meet ahead\. Closed with a straight line/);
     assert.equal((await histLabels()).at(-1), 'Close');
     await key97c('Control+z'); assert.deepEqual(types97d(await savedDoc()), ['LINE', 'LINE'], 'one Undo brings both lines back');
     await closeTabs(/./);
@@ -42898,7 +42898,7 @@ try {
       const n0 = kind === 'Layouts' ? await nParts() : 0;
       await typeCmd('c');
       await prompt346(centre346, kind);
-      await typeCmd('foo'); assert.match(await said346(), /Point or option keyword required\./, kind);
+      await typeCmd('foo'); assert.match(await said346(), /Enter a point or an option keyword\./, kind);
       await typeCmd('3'); assert.match(await said346(), /Type the centre as x,y/, kind + ': a bare 3 is a number');
       await typeCmd('2P');
       await prompt346(first2p346, kind);
@@ -43038,7 +43038,7 @@ try {
     ['Compare', async () => { await open97c(doc97f2(dxfLine(0, 0, 300, 0), dxfLine(0, 0, 0, 300)), 'circle346-c.dxf'); await typeCmd('compare'); }],
   ];
   const first346 = 'Specify point on object for first tangent of circle:', second346 = 'Specify point on object for second tangent of circle:', third346 = 'Specify point on object for third tangent of circle:';
-  const tan346 = 'Requires a TAN object-snap and selection of Circle, Arc, or Line.';
+  const tan346 = 'Needs the TAN object snap and a selected circle, arc or line.';
   const at346 = (x, y) => page.evaluate(([x, y]) => {
     const svg = document.querySelector('[data-testid=overlay]'), h = +document.querySelector('rect.sheet').getAttribute('height');
     const p = new DOMPoint(x, h - y).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
@@ -43057,8 +43057,8 @@ try {
       await typeCmd('T');
       await prompt346(first346, kind + ': T starts Tan, Tan, Radius');
       await click346(150, 150);                                                              // on no object
-      assert.match(await said346(), /Requires a TAN object-snap and selection of Circle, Arc, or Line\./, kind); await prompt346(first346, kind + ': the prompt repeats');
-      await typeCmd('10,10'); assert.match(await said346(), /Requires a TAN object-snap/, kind + ': a typed point is no object'); await prompt346(first346, kind);
+      assert.match(await said346(), /Needs the TAN object snap and a selected circle, arc or line\./, kind); await prompt346(first346, kind + ': the prompt repeats');
+      await typeCmd('10,10'); assert.match(await said346(), /Needs the TAN object snap/, kind + ': a typed point is no object'); await prompt346(first346, kind);
       await click346(120, 60); await prompt346(second346, kind);
       await click346(60, 120); await prompt346('Specify radius of circle:', kind);
       await typeCmd('0'); assert.match(await said346(), /Value must be positive and nonzero\./, kind); await prompt346('Specify radius of circle:', kind + ': asked again');
@@ -43094,7 +43094,7 @@ try {
       await prompt346(first346, kind + ': the flyout starts Tan, Tan, Tan');
       assert.equal(await stored(), 'ttt', kind);
       assert.match(await page.locator('[data-tool=circle]').getAttribute('title'), /Tan, Tan, Tan/, kind + ': the button shows the mode');
-      await click346(150, 150); assert.match(await said346(), /Requires a TAN object-snap/, kind); await prompt346(first346, kind);
+      await click346(150, 150); assert.match(await said346(), /Needs the TAN object snap/, kind); await prompt346(first346, kind);
       await click346(120, 60); await prompt346(second346, kind);
       await click346(60, 120); await prompt346(third346, kind);
       await click346(130, 130);                                                              // the hypotenuse

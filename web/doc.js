@@ -180,8 +180,8 @@ export const BIG_FILE = 50 * 1024 * 1024;
 export function bigFileAsk(files) {
   const big = files.filter((f) => f.size > BIG_FILE), mb = (f) => Math.round(f.size / 1048576) + ' MB';
   if (!big.length) return null;
-  const tail = 'big drawings may open slowly and some tools may lag.';
-  if (big.length === 1) return `${big[0].name} is ${mb(big[0])}: ${tail} Open it?`;
+  const tail = 'Big drawings may open slowly and some tools may lag.';
+  if (big.length === 1) return `${big[0].name} is ${mb(big[0])}. ${tail} Open it?`;
   return `${big.length} files are big (${big.map((f) => `${f.name} ${mb(f)}`).join(', ')}): ${tail} Open them?`;
 }
 
