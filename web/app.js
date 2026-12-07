@@ -2473,7 +2473,7 @@ function openAutoPlanDialog(onSkip) {
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
   // what the search is about; Apply refuses once it differs from the run's start (edited while the dialog was minimised)
-  const stamp = () => JSON.stringify([pickableParts(d.lay).map(({ part }) => [part.id, part.w, part.h]), d.lay.placed.map((p) => [p.partId, p.x, p.y, p.rot])]);
+  const stamp = () => LD.planStamp(d.lay, pickableParts(d.lay).map(({ part }) => part));
   openAutoPlan({ onSkip, owner: d, stamp, onChip: (text) => planChipSet(d, text), title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     gridFixed: () => gridFixed(lay),

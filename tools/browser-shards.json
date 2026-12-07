@@ -176,6 +176,7 @@
   "TODO 402: Auto plan runs two workers, Stop keeps the rows and terminates both workers": 1.06,
   "TODO 408: Auto plan Minimise while No time limit runs: the workers go on, a chip counts and reopens it, Apply elsewhere says where to go, edited parts refuse, closing the drawing stops it": 22,
   "TODO 419: New layout's Auto plan can be minimised while No time limit runs (button or Esc); the by-hand hint shows once and the reopened window reads Close": 3.63,
+  "TODO 420: a part added to the layout while Auto plan is minimised makes Apply refuse, with no undo step; one added to another layout does not": 3.24,
   "TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it": 7.4,
   "TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges": 2.43,
   "TODO 379: Auto plan parts search hides rows and keeps ticks": 3,

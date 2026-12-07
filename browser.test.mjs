@@ -10915,6 +10915,7 @@ try {
   });
 
   await step('Add to sheet and a drag from the library: placed parts of different parts on one layout; the drop shows its position', async () => {
+    if (only) await ensureLibraryParts();
     await t('new-layout').click();
     assert.equal(await t('library').isVisible(), false, 'a new layout shows its own panel');
     assert.equal(await page.locator('[data-ribbon-tab=Part]').count(), 0);
@@ -13652,6 +13653,55 @@ try {
       }
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
+  });
+
+  await step('TODO 420: a part added to the layout while Auto plan is minimised makes Apply refuse, with no undo step; one added to another layout does not', async () => {
+    await closeTabs(/./);
+    await ensureLibraryParts();    for (const name of ['plan-away.dxf', 'plan-own.dxf']) {
+      const made = newLayout('Plan add');
+      Object.assign(made.s, { jumboL: 123, jumboW: 42, rollW: 100 });
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, name);
+    }
+    const dlg = t('ap-dialog'), chip = t('plan-chip'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    const copies = () => t('part-count').textContent();     // grid copies and placed parts
+    const startMinimised = async () => {
+      await typeCmd('autoplan'); await dlg.waitFor();
+      if (!(await t('ap-nolimit').isChecked())) {
+        for (const name of ['Plate A', 'Dial']) await t('ap-list').locator('.nrow', { hasText: name }).first().locator('input').check();
+        for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+        await t('ap-nolimit').check();
+      }
+      await t('ap-run').click();
+      await page.waitForFunction(() => /^Round 1 · best Utilisation \d/.test(document.querySelector('[data-testid=ap-status]').textContent), null, { timeout: 90000 });
+      await t('ap-minimise').click(); await chip.waitFor();
+    };
+    const addPlate = async () => { await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click(); };
+    const applyFirst = async () => {
+      await chip.click(); await dlg.waitFor();
+      await t('ap-stop').click(); await becomes(() => t('ap-status').textContent(), 'Stopped');
+      await rows.first().locator('td').nth(3).click();
+    };
+    await startMinimised();
+    const empty = await copies();
+    await addPlate();
+    const had = await copies();
+    assert.notEqual(had, empty, 'the part was added');
+    await applyFirst();
+    assert.equal(await dlg.count(), 1, 'Apply refused: the dialog stays open');
+    assert.equal(await t('ap-warn').textContent(), 'Parts changed since the run started; run again');
+    assert.equal(await copies(), had, 'the added part is kept');
+    await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    await becomes(copies, empty, 'one Ctrl+Z takes the Add back: the refused Apply made no undo step');
+    await startMinimised();
+    await page.locator('.tabs .dtab:not([aria-label])', { hasText: 'plan-away' }).first().click(); await waitTab(page, 'plan-away.dxf');
+    await addPlate();
+    await applyFirst(); await dlg.waitFor({ state: 'detached' });
+    await waitTab(page, 'plan-own.dxf');
+    assert.notEqual(await copies(), empty, 'the plan was applied');
+    await closeTabs(/./);
   });
 
   await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {

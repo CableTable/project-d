@@ -1125,4 +1125,21 @@ test('366: status bar text counts placed parts and those with any outline off th
   assert.equal(LD.partCountText(lay, LD.placedAll({ ...lay, s: { ...lay.s, sheetW: 400 } })), `Parts: ${copies}`, 'only the stored p.off counts: nothing is worked out again');
 });
 
+test('TODO 420: the Auto plan stamp changes with the parts, the grid, the sheet size, the grippers and the jumbo', () => {
+  const stampAfter = (change) => { const lay = sample(); change(lay); return LD.planStamp(lay, Object.values(lay.parts)); };
+  const base = stampAfter(() => {});
+  assert.equal(stampAfter(() => {}), base);
+  const changes = {
+    'grid part': (l) => { l.s.gridPart = 'b'; }, 'grid off': (l) => { l.s.gridPart = null; }, 'grid columns': (l) => { l.s.cols = 2; },
+    'placed moved': (l) => { l.placed[0].x += 1; }, 'placed mirrored': (l) => { l.placed[0].mirrorX = false; }, 'placed added': (l) => { l.placed.push(placement1('b', 0, 0, 0)); },
+    'sheet width': (l) => { l.s.sheetW += 1; }, 'sheet height': (l) => { l.s.sheetH += 1; },
+    ...Object.fromEntries(['gripTop', 'gripRight', 'gripBottom', 'gripLeft', 'jumboL', 'jumboW', 'rollW'].map((k) => [k, (l) => { l.s[k] = (l.s[k] || 0) + 1; }])),
+  };
+  for (const [what, change] of Object.entries(changes)) assert.notEqual(stampAfter(change), base, what);
+  // an empty layout that gets its first part as the grid: the same parts are on offer before and after
+  const lay = LD.newLayout('Empty'), offer = [sample().parts.a], before = LD.planStamp(lay, offer);
+  lay.parts.a = offer[0]; lay.s.gridPart = 'a';
+  assert.notEqual(LD.planStamp(lay, offer), before);
+});
+
 console.log(n + ' tests passed');
