@@ -121,6 +121,81 @@ const outlook = (page) => page.locator('#outlook-list li > span:last-child').all
 const openDetail = (page, id) => page.locator(`[data-dialog="${id}"]`).click();
 const closeDetail = (page, id) => page.locator(`#${id}`).getByRole('button', { name: 'Close' }).click();
 
+test('TODO 412b: one header, type scale, radii and agent hues on every tab', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-412b';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const now = Date.now();
+  const docs = {
+    status: { lastUpdate: now - 60_000 },
+    todo: todoFixture,
+    tickets: { rows: [{ id: 'T14', title: 'Refresh the Usage page', status: 'open', tags: ['usage-page'] }] },
+    forhim: { open: [{ n: 84, text: 'Which PDF should open first?', replies: ['First', 'Second'] }] },
+    tokens: { rows: [{ t: now - 3600_000, Rook: 4000, Bishop: 2000, King: 3000, Knight: 1000 }] },
+  };
+  const checkFonts = async (page, label) => {
+    const offScale = await page.locator('body, body *').evaluateAll((nodes, sizes) => nodes.flatMap((node) => {
+      const style = getComputedStyle(node);
+      if (style.visibility !== 'visible' || !node.getClientRects().length) return [];
+      return ['', '::before', '::after'].flatMap((pseudo) => {
+        const rendered = pseudo ? getComputedStyle(node, pseudo) : style;
+        if (pseudo && ['normal', 'none'].includes(rendered.content)) return [];
+        return sizes.includes(rendered.fontSize) ? [] : [`${node.localName}${node.id ? '#' + node.id : ''}${pseudo}: ${rendered.fontSize}`];
+      });
+    }), ['12px', '14px', '16px', '20px', '24px']);
+    assert.deepEqual(offScale, [], `${label}: rendered font sizes`);
+  };
+  for (const [colorScheme, rook] of [['light', '#455ef8'], ['dark', '#7894f8']]) {
+    for (const [width, height] of [[1280, 900], [412, 800]]) await t.test(`${width}x${height} ${colorScheme}`, async () => {
+      const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
+      try {
+        await page.setViewportSize({ width, height });
+        const header = page.locator('.ud-head'), refresh = header.locator('#refresh'), lastUpdate = header.locator('#last-update');
+        const radius = (selector) => page.locator(selector).first().evaluate((node) => getComputedStyle(node).borderRadius);
+        for (const tab of ['usage', 'todo', 'tickets', 'questions']) {
+          await header.locator(`[data-tab=${tab}]`).click();
+          assert.equal(await page.locator(`#${tab}`).isVisible(), true, tab);
+          assert.equal(await header.isVisible(), true, `${tab}: header`);
+          assert.equal(await header.locator('#top').textContent(), 'Project D');
+          assert.equal(await refresh.isVisible(), true, `${tab}: Refresh`);
+          assert.equal(await lastUpdate.isVisible(), true, `${tab}: last update`);
+          assert.match(await lastUpdate.textContent(), /^Updated \d\d:\d\d IST$/);
+          assert.equal(await refresh.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(164, 237, 198)');
+          assert.equal(await radius('#refresh'), '8px');
+          assert.equal(await radius(`[data-tab=${tab}]`), '0px');
+          assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--ud-rook').trim()), rook);
+          await checkFonts(page, tab);
+          await fits(page);
+          const path = `${shotDir}/412b-${tab}-${width}-${colorScheme}.png`;
+          await page.screenshot({ path });
+          const png = readFileSync(path);
+          assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height]);
+          t.diagnostic(path);
+        }
+        const [count, countColor, tabFill] = await header.locator('[data-tab=questions]').evaluate((node) => {
+          const badge = getComputedStyle(node, '::after');
+          return [badge.content, badge.color, getComputedStyle(node).backgroundColor];
+        });
+        assert.equal(count, '"1"');
+        assert.notEqual(countColor, tabFill, 'the Questions count remains visible on the active tab');
+        await header.locator('[data-tab=usage]').click();
+        assert.equal(await radius('#work'), '12px');
+        assert.equal(await radius('#breaks .ud-card'), '12px');
+        await openDetail(page, 'usage-history');
+        assert.equal(await radius('#usage-history'), '12px');
+        const chartRadii = await page.locator('#usage-history').evaluate((dialog) => [
+          getComputedStyle(dialog.querySelector('#token-legend i')).borderRadius,
+          getComputedStyle(dialog.querySelector('.token-bar')).rx,
+        ]);
+        assert.deepEqual(chartRadii, ['50%', '4px']);
+        await checkFonts(page, 'History');
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+  }
+});
+
 test('TODO upage-a: Questions tab answers by button or text box, marks sent, folds closed lines, opens first on a phone', async (t) => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   t.after(() => browser.close());

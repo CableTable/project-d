@@ -31,7 +31,6 @@ let tabSettled = false; // once he taps a tab, or the first for-him doc is read,
 function setPage(name, remember = true) {
   if (!['usage', 'todo', 'tickets', 'questions'].includes(name)) name = 'usage';
   document.body.classList.toggle('show-usage', name === 'usage');
-  document.getElementById('top').textContent = name === 'usage' ? 'Project D' : 'Usage';
   document.querySelectorAll('[data-page]').forEach((page) => { page.hidden = page.id !== name; });
   document.querySelectorAll('[data-tab]').forEach((button) => button.setAttribute('aria-pressed', button.dataset.tab === name));
   if (remember) try { localStorage.setItem('usage-tab', name); } catch { /* Private browsing can deny storage. */ }
@@ -602,7 +601,7 @@ const message = document.getElementById('message');
 const signin = document.getElementById('signin'), signout = document.getElementById('signout');
 const refreshButton = document.getElementById('refresh'), dashboard = document.getElementById('dashboard');
 const pageTabs = document.querySelector('.page-tabs');
-const lastUpdateLabel = document.getElementById('last-update'), offline = document.getElementById('offline');
+const lastUpdateLabel = document.getElementById('usage-updated'), offline = document.getElementById('offline');
 const lastErrorLabel = document.getElementById('last-error');
 const rookStuck = document.getElementById('rook-stuck');
 const IST_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -627,8 +626,7 @@ function showStatus() {
   const errorAt = currentStatus.lastErrorAt?.toMillis();
   const newest = newestTime([last, Date.parse(queueUpdated), ...data.limits.map((r) => Date.parse(r.as_of))]); // the hourly refresh alone would hide the 30 s limit and queue uploads
   const updated = newest ? 'Updated ' + HM.format(newest) + ' IST' : 'Awaiting update';
-  lastUpdateLabel.textContent = newest ? updated : 'Last update: —'; // Tickets and Questions show the same time as Usage
-  document.getElementById('usage-updated').textContent = updated;
+  lastUpdateLabel.textContent = newest ? updated : 'Last update: —';
   document.getElementById('work-date').textContent = WORK_DATE.format(Date.now()).replace(/^(\w+) /, '$1, ');
   lastErrorLabel.hidden = !allowed || !currentStatus.lastError;
   const shortError = currentStatus.lastError && /^(?:(?:Rook|Bishop|King|Knight) usage probe failed, exit (?:\d+|unknown)|(?:Main|Second|Third) account: 100%, limit reached|Usage refresh failed; see the local agent log)$/.test(currentStatus.lastError)
