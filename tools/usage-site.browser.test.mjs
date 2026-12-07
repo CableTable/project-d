@@ -203,6 +203,68 @@ test('TODO 412b: one header, type scale, radii and agent hues on every tab', asy
   }
 });
 
+test('TODO 412c: ruled lists wrap full titles with plain status text', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-412c';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const title = 'Show the complete drawing title at every width and wrap the sheet identifier '.padEnd(120, 'X');
+  const docs = {
+    todo: { sections: [{ title: 'Whole TODO', items: [{ num: 412, title, status: 'planned' }, { num: 413, title: 'Print preview margins', status: 'held' }] }] },
+    tickets: { rows: [{ id: 'T14', title, status: 'built' }, { id: 'T21', title: 'Open bug', status: 'open' }] },
+    forhim: {
+      open: [{ n: 84, text: 'Which PDF should open first?', replies: ['Sheet set', 'Single drawing'] }, { n: 85, text: 'Keep the toolbar?' }],
+      closed: [{ n: 83, text: 'Both layouts shipped.' }],
+    },
+    release: { tagName: 'v0.9.14', publishedAt: '2026-12-04T03:28:00Z', body: 'Build note\n361 Layer list actions' },
+    runs: { rows: [{ id: 'run1', agent: 'King', session: '68', task: 'Layer list actions', kind: 'build', model: 'Fixture', new_tokens: '10', total_tokens: '20', verdict: 'OK' }] },
+  };
+  for (const colorScheme of ['light', 'dark']) for (const [width, height] of [[1280, 900], [412, 800]]) {
+    await t.test(`${width}x${height} ${colorScheme}`, async () => {
+      const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
+      try {
+        await page.setViewportSize({ width, height });
+        const shot = (name) => page.screenshot({ path: `${shotDir}/412c-${name}-${width}-${colorScheme}.png`, fullPage: true });
+        for (const [tab, list] of [['todo', '#todo-sections'], ['tickets', '#ticket-list'], ['questions', '#question-list']]) {
+          await page.locator(`[data-tab=${tab}]`).click();
+          if (tab !== 'questions') {
+            const row = page.locator(`${list} .ud-row`).first();
+            const titleCell = row.locator('span:nth-child(2)');
+            assert.equal(await titleCell.textContent(), title, `${tab} shows the whole 120-character title`);
+            if (width === 412) assert.equal(await titleCell.evaluate((node) => node.offsetHeight > parseFloat(getComputedStyle(node).lineHeight)), true, `${tab} title wraps`);
+            const status = row.locator('.ud-st');
+            assert.equal(await status.evaluate((node) => getComputedStyle(node).borderWidth), '0px');
+            assert.equal(await status.evaluate((node) => getComputedStyle(node).color === getComputedStyle(document.body).color), true, 'info status uses normal text colour');
+            assert.equal(await page.locator(`${list} .ud-row`).nth(1).evaluate((node) => getComputedStyle(node).borderTopWidth), '1px');
+          }
+          const region = page.locator(`#${tab}`);
+          assert.equal(await region.locator('.ud-card').count(), 0);
+          assert.equal(await region.evaluate((node) => getComputedStyle(node).maxWidth), '760px');
+          const [outer, inner] = await Promise.all([page.locator('#dashboard').boundingBox(), page.locator(list).boundingBox()]);
+          assert.equal(inner.width, Math.min(outer.width, 760));
+          assert.equal(inner.x - outer.x, (outer.width - inner.width) / 2);
+          await fits(page);
+          await shot(tab);
+        }
+        const answer = page.getByRole('textbox', { name: 'Answer to question 84' });
+        assert.deepEqual(await answer.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [style.borderWidth, style.borderRadius, style.backgroundColor === getComputedStyle(document.body).backgroundColor];
+        }), ['1px', '8px', true]);
+        await page.locator('[data-tab=usage]').click();
+        await shot('usage');
+        await openDetail(page, 'usage-history');
+        const history = page.locator('#usage-history');
+        assert.equal(await history.locator('.ud-card').count(), 0);
+        assert.equal(await history.locator('table').count(), 2);
+        assert.deepEqual(await history.locator('.ud-history-section').evaluateAll((sections) => sections.map((section) => getComputedStyle(section).borderTopWidth)), ['1px', '1px', '1px', '1px']);
+        await shot('history');
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+  }
+});
+
 test('TODO upage-a: Questions tab answers by button or text box, marks sent, folds closed lines, opens first on a phone', async (t) => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   t.after(() => browser.close());
@@ -474,7 +536,7 @@ test('TODO upage-d4: Message Rook box always shown, many sends as answer 0, 2,00
   }
 });
 
-test('TODO upage-a: Todo and Tickets rows are number, short title, status chip; screenshots', async (t) => {
+test('TODO upage-a: Todo and Tickets rows are number, full title, status text; screenshots', async (t) => {
   const shotDir = process.env.SHOTS_DIR || 'shots';
   mkdirSync(shotDir, { recursive: true });
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
@@ -497,7 +559,6 @@ test('TODO upage-a: Todo and Tickets rows are number, short title, status chip; 
     status: { lastUpdate: now - 60_000, lastError: '', lastErrorAt: 0 },
   };
   const rows = (page, box) => page.locator(box + ' .ud-row').evaluateAll((all) => all.map((row) => [...row.children].map((c) => c.textContent).join('|')));
-  const cut = long.slice(0, 60).trimEnd() + '…';
   for (const colorScheme of ['light', 'dark']) for (const width of [390, 1024, 1280]) {
     const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
     try {
@@ -507,14 +568,14 @@ test('TODO upage-a: Todo and Tickets rows are number, short title, status chip; 
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now', 'Next · from TODO order']);
       await fits(page); await shot('usage');
       await page.locator('[data-tab=todo]').click();
-      assert.deepEqual(await rows(page, '#todo'), [`355.|${cut}|running`, '356.|Trim a polyline|planned', '357.|Hatch pick points|held', '358.|Block editor|open']);
-      assert.deepEqual(await page.locator('#todo .ud-chip').evaluateAll((all) => all.map((c) => c.className)), ['ud-chip warn', 'ud-chip info', 'ud-chip bad', 'ud-chip muted']);
+      assert.deepEqual(await rows(page, '#todo'), [`355.|${long}|running`, '356.|Trim a polyline|planned', '357.|Hatch pick points|held', '358.|Block editor|open']);
+      assert.deepEqual(await page.locator('#todo .ud-st').evaluateAll((all) => all.map((c) => c.className)), ['ud-st warn', 'ud-st info', 'ud-st bad', 'ud-st muted']);
       assert.equal(await page.locator('#todo .ud-row > *').count(), 12, 'three cells a row, nothing else');
       await fits(page); await shot('todo');
       await page.locator('#todo-closed').click();
       assert.deepEqual(await rows(page, '#todo'), ['354.|Usage page build|done']);
       await page.locator('[data-tab=tickets]').click();
-      assert.deepEqual(await rows(page, '#tickets'), [`T14|${cut}|building`, 'T21|Open bug|open']);
+      assert.deepEqual(await rows(page, '#tickets'), [`T14|${long}|building`, 'T21|Open bug|open']);
       assert.equal(await page.locator('#tickets .ud-row > *').count(), 6);
       await fits(page); await shot('tickets');
       await page.locator('[data-tab=questions]').click();
@@ -739,7 +800,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       await page.screenshot({ path: `${shotDir}/s15-usage-fix-phone-${colorScheme}.png`, fullPage: true });
       await closeDetail(page, 'usage-history');
 
-      // TODO rows are number, title and status chip; the tab is remembered across a reload.
+      // TODO rows are number, title and status text; the tab is remembered across a reload.
       await page.locator('[data-tab=todo]').click();
       assert.equal(await page.locator('#usage').isVisible(), false);
       const checkTodo = async (device) => {
@@ -750,8 +811,8 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
         await noOverflow();
         await page.screenshot({ path: `${shotDir}/todo107-${device}-${colorScheme}.png`, fullPage: true });
         // TODO Open / Closed: Open is the default and shows not-done items; Closed shows done items only.
-        const titles = (n) => page.locator('#todo-sections > .ud-card').nth(n).locator('.ud-row > span:nth-child(2)').allTextContents();
-        const empty = (n) => page.locator('#todo-sections > .ud-card').nth(n).locator(':scope > p').textContent();
+        const titles = (n) => page.locator('#todo-sections > .ud-todo').nth(n).locator('.ud-row > span:nth-child(2)').allTextContents();
+        const empty = (n) => page.locator('#todo-sections > .ud-todo').nth(n).locator(':scope > p').textContent();
         const todoPressed = (id) => page.locator(id).getAttribute('aria-pressed');
         assert.equal(await todoPressed('#todo-open'), 'true');
         assert.equal(await todoPressed('#todo-closed'), 'false');
@@ -765,7 +826,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
         assert.deepEqual(await titles(1), ['Old win']);
         assert.equal(await empty(2), 'No closed items.');
         // A done row from an agent that sends no status yet reads "open" (missing status = open).
-        assert.deepEqual(await page.locator('#todo .ud-chip').allTextContents(), ['open', 'open']);
+        assert.deepEqual(await page.locator('#todo .ud-st').allTextContents(), ['open', 'open']);
         await noOverflow();
         await page.screenshot({ path: `${shotDir}/todo-closed-${device}-${colorScheme}.png`, fullPage: true });
         await page.locator('#todo-open').click();
@@ -792,8 +853,8 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       assert.equal(await page.locator('#ticket-list').textContent(), 'No tickets');
       await tagSelect.selectOption('');
       assert.deepEqual(await ticketIds(), ['T17', 'T20']);
-      assert.equal(await page.locator('.ticket[data-id=T17] .ud-chip').getAttribute('class'), 'ud-chip ok');
-      assert.equal(await page.locator('.ticket[data-id=T20] .ud-chip').getAttribute('class'), 'ud-chip ok'); // "Done 2026-11-01" is green too.
+      assert.equal(await page.locator('.ticket[data-id=T17] .ud-st').getAttribute('class'), 'ud-st ok');
+      assert.equal(await page.locator('.ticket[data-id=T20] .ud-st').getAttribute('class'), 'ud-st ok'); // "Done 2026-11-01" is green too.
       await page.getByRole('button', { name: 'Open', exact: true }).click();
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
       // A ticket with no tags stays listed under All tags and does not throw when a tag is picked.
@@ -807,7 +868,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
       await page.getByRole('button', { name: 'Closed', exact: true }).click();
       assert.deepEqual(await ticketIds(), ['T17', 'T20', 'T71']);
-      assert.equal(await page.locator('.ticket[data-id=T71] .ud-chip').getAttribute('class'), 'ud-chip ok');
+      assert.equal(await page.locator('.ticket[data-id=T71] .ud-st').getAttribute('class'), 'ud-st ok');
       await page.getByRole('button', { name: 'Open', exact: true }).click();
       await page.evaluate(() => window.__emit('tickets', window.__docs.tickets));
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
@@ -1259,7 +1320,7 @@ test('TODO 397c: Breaks day zoom, navigation, bar details and redraw', async (t)
 });
 
 test('TODO u3d: Usage fits at 412×800 with an open question and four limits in both themes', async (t) => {
-  const shotDir = 'mockups/shots-U3e';
+  const shotDir = process.env.SHOTS_DIR || 'mockups/shots-U3e';
   mkdirSync(shotDir, { recursive: true });
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   t.after(() => browser.close());

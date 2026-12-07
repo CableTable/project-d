@@ -315,13 +315,13 @@ function drawByAgent(rows) {
   rows.forEach((r) => { const tr = el('tr'); tr.append(el('td', null, String(r.session)), el('td', null, r.agent), el('td', 'num', String(r.runs)), el('td', 'num', compact(r.new_tokens))); tb.append(tr); });
 }
 
-// One Todo / Tickets row: id, short title, status chip.
-function shortRow(id, title, status, cls) {
-  const row = el('li', 'ud-row'), full = String(title ?? '');
-  row.append(el('span', 'ud-muted', id), el('span', null, full.length > 60 ? full.slice(0, 60).trimEnd() + '…' : full), el('span', 'ud-chip ' + cls, status));
+// One Todo / Tickets row: id, title, status.
+function listRow(id, title, status, cls) {
+  const row = el('li', 'ud-row');
+  row.append(el('span', 'ud-muted', id), el('span', null, title), el('span', 'ud-st ' + cls, status));
   return row;
 }
-const TODO_CHIP = { done: 'ok', running: 'warn', planned: 'info', held: 'bad' };
+const TODO_STATUS = { done: 'ok', running: 'warn', planned: 'info', held: 'bad' };
 
 let todoClosed = false, todoSections = [];
 for (const [id, closed] of [['todo-open', false], ['todo-closed', true]]) document.getElementById(id).addEventListener('click', () => { todoClosed = closed; drawTodo(todoSections); });
@@ -332,16 +332,16 @@ function drawTodo(sections) {
   document.getElementById('todo-closed').setAttribute('aria-pressed', todoClosed);
   if (!sections.length) box.append(el('p', 'ud-muted', 'No TODO uploaded yet.'));
   for (const section of sections) {
-    const card = el('div', 'ud-card ud-todo');
-    card.append(el('h3', null, section.title));
+    const group = el('section', 'ud-todo');
+    group.append(el('h3', null, section.title));
     const open = el('ul', 'ud-rows');
     for (const item of section.items) {
       if (!!item.done !== todoClosed) continue;
       const status = item.status || 'open';
-      open.append(shortRow(item.num + '.', item.title, status, TODO_CHIP[status] || 'muted'));
+      open.append(listRow(item.num + '.', item.title, status, TODO_STATUS[status] || 'muted'));
     }
-    card.append(open.childElementCount ? open : el('p', 'ud-muted', todoClosed ? 'No closed items.' : 'No open items.'));
-    box.append(card);
+    group.append(open.childElementCount ? open : el('p', 'ud-muted', todoClosed ? 'No closed items.' : 'No open items.'));
+    box.append(group);
   }
 }
 
@@ -391,11 +391,11 @@ function drawTickets() {
   box.replaceChildren();
   const rows = data.tickets.filter((row) => isClosed(row) === ticketClosed && (!ticketTag || (row.tags || []).includes(ticketTag)));
   if (!rows.length) { box.append(el('p', 'ud-muted', 'No tickets')); return; }
-  const card = el('div', 'ud-card'), list = el('ul', 'ud-rows');
-  card.append(list); box.append(card);
+  const list = el('ul', 'ud-rows');
+  box.append(list);
   for (const row of rows) {
     const statusClass = isClosed(row) ? 'ok' : /^built/i.test(row.status) ? 'info' : /^(?:building|in TODO)/i.test(row.status) ? 'warn' : 'bad';
-    const item = shortRow(row.id, row.title, row.status, statusClass);
+    const item = listRow(row.id, row.title, row.status, statusClass);
     item.classList.add('ticket'); item.dataset.id = row.id; list.append(item);
   }
 }
@@ -434,13 +434,13 @@ function drawQuestions() {
   const count = openCount(forhim);
   if (!open.length) box.append(el('p', 'ud-muted', count ? `${count} open question${count === 1 ? '' : 's'}` : 'No open questions'));
   for (const { n, text, replies, needed, sent } of open) {
-    const card = el('div', 'ud-card ud-question'), line = el('p');
-    line.append(el('strong', null, n + '. '), el('span', null, text)); card.append(line);
-    if (needed) card.append(el('p', 'ud-muted', 'needed by ' + needed));
+    const row = el('div', 'ud-question'), line = el('p');
+    line.append(el('strong', null, n + '. '), el('span', null, text)); row.append(line);
+    if (needed) row.append(el('p', 'ud-muted', 'needed by ' + needed));
     const mine = kept[n];
     if (sent || mine) {
-      if (mine) card.append(words(mine.text));
-      card.append(el('p', 'ud-muted', (mine ? HM.format(mine.at) + ' · ' : '') + (sent ? 'PC got it' : 'sending')));
+      if (mine) row.append(words(mine.text));
+      row.append(el('p', 'ud-muted', (mine ? HM.format(mine.at) + ' · ' : '') + (sent ? 'PC got it' : 'sending')));
     } else {
       const busy = answers.has(n), choices = el('div', 'tag-filters'), form = el('form', 'ud-answer'), input = el('input'), send = el('button', null, 'Send');
       for (const reply of replies || []) {
@@ -456,18 +456,18 @@ function drawQuestions() {
       input.placeholder = 'Your answer'; input.setAttribute('aria-label', 'Answer to question ' + n);
       input.addEventListener('input', () => drafts.set(n, input.value));
       form.addEventListener('submit', (event) => { event.preventDefault(); sendAnswer(n, input.value.trim()); });
-      form.append(input, send); card.append(choices, form);
-      if (busy) card.append(el('p', 'ud-muted', 'sending…'));
-      else if (failed.has(n)) card.append(el('p', 'ud-hit', failed.get(n)));
+      form.append(input, send); row.append(choices, form);
+      if (busy) row.append(el('p', 'ud-muted', 'sending…'));
+      else if (failed.has(n)) row.append(el('p', 'ud-hit', failed.get(n)));
     }
-    box.append(card);
+    box.append(row);
   }
   const hisWords = (n) => (kept[n]?.gone ? [words(kept[n].text)] : []); // `gone`: the entry belongs to a closed line, not an open one
   const newest = closed.at(-1), older = closed.slice(0, -1); // last in file = newest
   if (newest) {
-    const card = el('div', 'ud-card ud-reply');
-    card.append(el('p', 'ud-muted', 'Closed: ' + newest.n + '.'), ...hisWords(newest.n), el('p', null, rookReply(newest.text)));
-    box.append(card);
+    const row = el('div', 'ud-reply');
+    row.append(el('p', 'ud-muted', 'Closed: ' + newest.n + '.'), ...hisWords(newest.n), el('p', null, rookReply(newest.text)));
+    box.append(row);
   }
   if (older.length) {
     const fold = el('details', 'ud-fold'), list = el('ul', 'ud-rows');
@@ -482,7 +482,7 @@ function drawQuestions() {
 
 // "Message Rook": always on the Questions tab, sent as answer 0. Built once, outside the redrawn list, so a redraw keeps the draft and the keyboard.
 {
-  const card = el('div', 'ud-card ud-message'), form = el('form'), input = el('textarea'), foot = el('div', 'ud-mrow');
+  const box = el('section', 'ud-message'), form = el('form'), input = el('textarea'), foot = el('div', 'ud-mrow');
   const count = el('span', 'ud-muted'), send = el('button', null, 'Send'), error = el('p', 'ud-hit'), list = el('ul', 'ud-rows');
   input.rows = 3; input.maxLength = MAX_MESSAGE; input.placeholder = 'Your message'; input.setAttribute('aria-label', 'Message Rook');
   const drawCount = () => { count.textContent = input.value.length.toLocaleString('en') + ' / ' + MAX_MESSAGE.toLocaleString('en'); };
@@ -500,9 +500,9 @@ function drawQuestions() {
     } catch (e) { error.textContent = 'Not sent: ' + e.message; }
     send.disabled = input.readOnly = false;
   });
-  foot.append(count, send); form.append(input, foot); card.append(el('h3', null, 'Message Rook'), form, error, list);
+  foot.append(count, send); form.append(input, foot); box.append(el('h3', null, 'Message Rook'), form, error, list);
   drawCount(); drawMessages();
-  document.getElementById('questions').append(card);
+  document.getElementById('questions').append(box);
 }
 
 function renderWork() {

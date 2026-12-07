@@ -89,48 +89,44 @@
     <dialog id="usage-history" aria-labelledby="history-title">
       <div class="ud-dialog">
         <div class="ud-split"><h2 id="history-title">History &amp; latest exe</h2><form method="dialog"><button>Close</button></form></div>
-        <div class="ud-card" id="tokens">
+        <section class="ud-history-section" id="tokens">
           <h2>Tokens per day</h2>
           <div class="ud-chart" id="token-chart"></div>
           <div class="legend" id="token-legend" aria-label="Agents"></div>
           <p class="ud-muted" id="token-note"></p>
-        </div>
-
-        <section class="ud-sec" id="release" hidden>
-          <h2>Latest exe</h2>
-          <div class="ud-card" id="release-card"></div>
         </section>
 
-        <section class="ud-sec" id="runs">
+        <section class="ud-history-section" id="release" hidden>
+          <h2>Latest exe</h2>
+          <div id="release-card"></div>
+        </section>
+
+        <section class="ud-history-section" id="runs">
           <h2>Runs</h2>
-          <div class="ud-grid">
-            <div class="ud-card">
-              <div><h3>New tokens by agent</h3><p class="ud-muted">Per session. New tokens move the limits; cache reads barely do.</p></div>
-              <div class="ud-twrap"><table>
-                <thead><tr><th>Session</th><th>Agent</th><th class="num">Runs</th><th class="num">New tokens</th></tr></thead>
-                <tbody id="byagent"></tbody>
-              </table></div>
-            </div>
+          <div><h3>New tokens by agent</h3><p class="ud-muted">Per session. New tokens move the limits; cache reads barely do.</p></div>
+          <div class="ud-twrap"><table>
+            <thead><tr><th>Session</th><th>Agent</th><th class="num">Runs</th><th class="num">New tokens</th></tr></thead>
+            <tbody id="byagent"></tbody>
+          </table></div>
+        </section>
+        <section class="ud-history-section">
+          <div class="ud-agent">
+            <div><h3>Every run</h3><p class="ud-muted">Builds, reviews and tests by Bishop, King and Knight. Bars share one scale.</p></div>
+            <input type="search" id="q" placeholder="Search runs" aria-label="Search runs">
           </div>
-          <div class="ud-card">
-            <div class="ud-agent">
-              <div><h3>Every run</h3><p class="ud-muted">Builds, reviews and tests by Bishop, King and Knight. Bars share one scale.</p></div>
-              <input type="search" id="q" placeholder="Search runs" aria-label="Search runs">
-            </div>
-            <div class="ud-twrap"><table class="run-table">
-              <thead><tr>
-                <th>S</th><th>Agent</th><th>Task</th>
-                <th class="num">New</th><th class="num hide-narrow">Total</th>
-                <th class="hide-narrow">Verdict</th>
-              </tr></thead>
-              <tbody id="runrows"></tbody>
-            </table></div>
-          </div>
+          <div class="ud-twrap"><table class="run-table">
+            <thead><tr>
+              <th>S</th><th>Agent</th><th>Task</th>
+              <th class="num">New</th><th class="num hide-narrow">Total</th>
+              <th class="hide-narrow">Verdict</th>
+            </tr></thead>
+            <tbody id="runrows"></tbody>
+          </table></div>
         </section>
       </div>
     </dialog>
   </div>
-  <section class="ud-sec" id="todo" data-page hidden>
+  <section class="ud-sec ud-list" id="todo" data-page hidden>
     <h2>TODO</h2>
     <div class="tag-filters" role="group" aria-label="Filter TODO items">
       <button type="button" id="todo-open" aria-pressed="true">Open</button>
@@ -138,7 +134,7 @@
     </div>
     <div class="ud-sec" id="todo-sections"></div>
   </section>
-  <section class="ud-sec" id="tickets" data-page hidden>
+  <section class="ud-sec ud-list" id="tickets" data-page hidden>
     <h2>Tickets</h2>
     <div class="tag-filters" id="ticket-tags" role="group" aria-label="Filter tickets">
       <button type="button" id="ticket-open" aria-pressed="true">Open</button>
@@ -147,7 +143,7 @@
     </div>
     <div id="ticket-list" class="ud-sec"></div>
   </section>
-  <section class="ud-sec" id="questions" data-page hidden>
+  <section class="ud-sec ud-list" id="questions" data-page hidden>
     <h2>Questions</h2>
     <div id="question-list" class="ud-sec"></div>
   </section>
