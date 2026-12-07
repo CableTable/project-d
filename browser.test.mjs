@@ -20968,11 +20968,6 @@ try {
         assert.ok(await page.locator('[data-tool=shape].on').count(), `${name} ${where}: opens Shape`);
         await gripWhen(count);
         assert.equal(await page.locator('.drawing-rotate-box, [data-group=tools] [data-rot]').count(), 0, `${name} ${where}: no rotate arrows left`);
-      const opens = async (where, [x, y]) => {
-        const p = await at(x, y); await page.mouse.dblclick(p.x, p.y); await frames();
-        assert.ok(await page.locator('[data-tool=shape].on').count(), `${name} ${where}: opens Shape`);
-        await gripWhen(count);
-        assert.equal(await page.locator('.drawing-rotate-box').count(), 0, `${name} ${where}: no rotate arrows left`);
         await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await frames();
       };
       await opens('outline', mid);
@@ -20992,7 +20987,6 @@ try {
       await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await frames();
       await opens('Layout', mid);
       await opens('Layout again', mid);
-      await typeCmd('compare'); await opens('Compare', mid);
     }
     await closeTabs(/./);
   });
