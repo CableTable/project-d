@@ -20944,6 +20944,40 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 418: his node-reduced DXF outlines open their nodes on double-click', async () => {
+    for (const [side, count] of [['LH', 15], ['RH', 26]]) {
+      const name = `${side}_NODE_REDUCED_3MM.dxf`;
+      await openGrips(readFileSync(join('fixtures', name), 'latin1'), name);
+      const { P, n, closed } = bezierOf((await savedDoc()).entities[0]);
+      assert.deepEqual([n, closed], [count, true], name);
+      const mid = [0, 1].map((k) => (P[3][k] + 3 * P[4][k] + 3 * P[5][k] + P[6][k]) / 8);       // half way along the second segment: on the outline, off every node
+      const opens = async (where, [x, y]) => {
+        const p = await at(x, y); await page.mouse.dblclick(p.x, p.y); await frames();
+        assert.ok(await page.locator('[data-tool=shape].on').count(), `${name} ${where}: opens Shape`);
+        await gripWhen(count);
+        assert.equal(await page.locator('.drawing-rotate-box, [data-group=tools] [data-rot]').count(), 0, `${name} ${where}: no rotate arrows left`);
+        await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await frames();
+      };
+      await opens('outline', mid);
+      await opens('node', P[3]);
+      const p = await at(...mid); await page.mouse.click(p.x, p.y); await frames();
+      await page.mouse.click(p.x, p.y); await frames();       // too slow for a double-click: selected, then rotate arrows
+      assert.equal(await page.locator('.drawing-rotate-box').count(), 1, name);
+      await opens('over the rotate arrows', mid);
+      await typeCmd('compare'); await opens('Compare', mid);
+      // Layout: nodes edit exists for loose objects only, so his outline is pasted in place as a part and exploded
+      await page.locator('.dtab', { hasText: name }).click(); await frames();
+      await typeCmd('all'); await page.keyboard.press('Control+c');
+      await freshLayoutWithPlate();
+      await page.keyboard.press('Control+Shift+V'); await frames();
+      await typeCmd('explode'); await frames();
+      await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await frames();
+      await opens('Layout', mid);
+      await opens('Layout again', mid);
+    }
+    await closeTabs(/./);
+  });
+
   await step('TODO 416b: Reduce nodes previews tolerance, cancels with Esc and commits one Undo on each tab', async () => {
     const bar = t('shape-bar'), action = (name) => bar.getByRole('button', { name, exact: true });
     const slider = t('reduce-nodes-slider'), value = t('reduce-nodes-value'), preview = t('reduce-nodes-preview');
