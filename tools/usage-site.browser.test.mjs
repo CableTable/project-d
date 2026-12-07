@@ -117,7 +117,7 @@ async function openPage(browser, docs, { width = 390, colorScheme = 'light', sav
   return { context, page, errors };
 }
 const fits = async (page) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-const outlook = (page) => page.locator('#outlook-list li > span:last-child').allTextContents();
+const outlook = (page) => page.locator('#outlook-list .ud-outlook-name > span:last-child').allTextContents();
 const openDetail = (page, id) => page.locator(`[data-dialog="${id}"]`).click();
 const closeDetail = (page, id) => page.locator(`#${id}`).getByRole('button', { name: 'Close' }).click();
 
@@ -897,7 +897,8 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
 
       await page.setViewportSize({ width: 1280, height: 900 });
       assert.equal(await page.locator('.page-tabs').evaluate((node) => getComputedStyle(node).position), 'static');
-      assert.ok((await page.locator('#work').boundingBox()).y < (await page.locator('#outlook').boundingBox()).y, 'Desktop: work above Limit outlook');
+      const workBox = await page.locator('#work').boundingBox();
+      assert.ok(workBox.x + workBox.width < (await page.locator('#outlook').boundingBox()).x, 'Desktop: work left of Limit outlook');
       const brand = await page.locator('#top').boundingBox(), tabs = await page.locator('.page-tabs').boundingBox();
       assert.ok(tabs.x > brand.x + brand.width && tabs.y < brand.y + brand.height && brand.y < tabs.y + tabs.height, 'Desktop brand and tabs share a row');
       await openDetail(page, 'usage-history');
@@ -980,6 +981,126 @@ test('TODO 287a: Latest exe card shows the version, IST date and added list as p
   }
 });
 
+test('TODO 412d: Usage title, meters, columns and Breaks labels', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-412d';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const title = 'Keep the full running title visible while checking drawing exports on a narrow screen';
+  const docs = {
+    queue: { next: ['412'], rows: [{ kind: 'build', id: 'king/412d', state: 'running' }] },
+    todo: { sections: [{ title: 'Whole TODO', items: [{ num: 412, title }] }] },
+    limits: { rows: [{ agent: 'Rook', window: '5h', used_pct: '24' }] },
+    breaks: { rows: [{ account: 'Rook', from: '2026-12-07T21:00+05:30', to: '2026-12-08T02:00+05:30' }] },
+  };
+  const { context, page, errors } = await openPage(browser, docs, { width: 412 });
+  t.after(() => context.close());
+  await page.clock.setFixedTime(new Date('2026-12-07T11:30+05:30'));
+  await page.reload();
+  await page.locator('#running-title').waitFor();
+
+  await t.test('running title and detail wrap, kickers read in sentence case', async () => {
+    const heading = page.locator('#running-title');
+    assert.equal(await heading.evaluate((node) => getComputedStyle(node).fontSize), '24px');
+    assert.equal(await heading.textContent(), title);
+    for (const selector of ['#running-title', '#running-detail']) {
+      const [wrap, overflow] = await page.locator(selector).evaluate((node) => {
+        const css = getComputedStyle(node);
+        return [css.whiteSpace, css.textOverflow];
+      });
+      assert.notEqual(wrap, 'nowrap');
+      assert.notEqual(overflow, 'ellipsis');
+    }
+    assert.equal(await heading.evaluate((node) => getComputedStyle(node).textWrap), 'balance');
+    assert.ok(await heading.evaluate((node) => node.offsetHeight > parseFloat(getComputedStyle(node).lineHeight)));
+    assert.equal(await page.locator('#work-title').evaluate((node) => getComputedStyle(node).fontSize), '16px');
+    assert.deepEqual(await page.locator('#usage .ud-kicker').evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).textTransform)), ['none', 'none', 'none']);
+    assert.equal(await page.locator('.ud-next').evaluate((node) => getComputedStyle(node).padding), '12px');
+    assert.equal(await page.locator('#next-summary strong').textContent(), 'Keep the full running title visible while checking…');
+  });
+
+  await t.test('labelled meters describe readings in Outlook and All limits', async () => {
+    assert.equal(await page.locator('#usage .ud-ring').count(), 0, 'no account rings');
+    await page.locator('#limits > summary').click();
+    for (const row of [page.locator('#outlook-list li[data-account=Rook]'), page.locator('#agents .ud-limit-detail').first()]) {
+      assert.equal(await row.locator('.ud-meter').count(), 2);
+      const meter = row.getByRole('meter', { name: '5 h' });
+      assert.equal(await meter.getAttribute('aria-valuenow'), '24');
+      assert.equal(await meter.getAttribute('aria-valuemin'), '0');
+      assert.equal(await meter.getAttribute('aria-valuemax'), '100');
+      assert.match(await row.locator('.ud-meter').last().textContent(), /Week\s*—/);
+    }
+    await page.locator('#limits > summary').click();
+  });
+
+  await t.test('desktop columns and phone order', async () => {
+    const work = page.locator('#work'), outlook = page.locator('#outlook');
+    const sections = ['#work', '#outlook', '#breaks', '.ud-usage-links', '#limits'];
+    for (const [width, height] of [[1280, 900], [412, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('#dashboard').evaluate((node) => { node.scrollTop = 0; });
+      const workBox = await work.boundingBox(), outlookBox = await outlook.boundingBox();
+      if (width === 1280) {
+        assert.equal(outlookBox.x - (workBox.x + workBox.width), 48, 'outlook begins 48px to the right of the work card');
+        for (const selector of ['.ud-usage-links', '#limits']) assert.equal((await page.locator(selector).boundingBox()).x, workBox.x);
+        assert.equal((await page.locator('#breaks').boundingBox()).x, outlookBox.x);
+      } else {
+        const boxes = await Promise.all(sections.map((selector) => page.locator(selector).boundingBox()));
+        assert.ok(boxes.every((box, i) => box.x === workBox.x && (!i || box.y >= boxes[i - 1].y + boxes[i - 1].height)), 'one column in the phone order');
+      }
+      const [name, short, week] = await page.locator('#outlook-list li[data-account=Rook]').evaluate((row) =>
+        [...row.children].map((child) => child.getBoundingClientRect().toJSON()));
+      assert.equal(short.y, week.y);
+      if (width === 1280) {
+        assert.deepEqual([short.width, week.width], [112, 112]);
+        assert.ok(short.x >= name.right);
+      } else {
+        assert.equal(short.x, name.x);
+        assert.ok(short.y >= name.bottom);
+      }
+      await fits(page);
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        const path = `${shotDir}/412d-usage-${width}-${colorScheme}.png`;
+        await page.screenshot({ path, fullPage: true });
+        const png = readFileSync(path);
+        assert.equal(png.readUInt32BE(16), width);
+        assert.ok(png.readUInt32BE(20) >= height);
+        t.diagnostic(path);
+      }
+    }
+  });
+
+  await t.test('now label clears the hour labels at 412px in week and day views', async (step) => {
+    await page.setViewportSize({ width: 412, height: 800 });
+    const chart = page.locator('#breaks-chart');
+    const boxes = () => chart.locator('svg').evaluate((svg) => {
+      const now = svg.querySelector('text.break-now');
+      const a = now.getBBox();
+      const hours = [...svg.querySelectorAll(':scope > text[text-anchor=middle]')];
+      return {
+        anchor: now.getAttribute('text-anchor'),
+        hours: hours.length,
+        overlap: hours.filter((label) => {
+          const b = label.getBBox();
+          return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        }).map((label) => label.textContent),
+      };
+    });
+    const week = await boxes();
+    await chart.getByRole('button', { name: 'Mon 7 December' }).click();
+    const day = await boxes();
+    await page.clock.setFixedTime(new Date('2026-12-07T23:55+05:30'));
+    await page.evaluate((breaks) => window.__emit('breaks', breaks), docs.breaks);
+    const late = await boxes();
+    step.diagnostic(`week ${JSON.stringify(week)}, day ${JSON.stringify(day)}, late day ${JSON.stringify(late)}`);
+    assert.deepEqual([week.anchor, day.anchor, late.anchor], ['start', 'start', 'end']);
+    assert.ok([week, day, late].every(({ hours }) => hours > 0), 'non-overlapping hour labels remain');
+    assert.deepEqual([week.overlap, day.overlap, late.overlap], [[], [], []], 'no overlaps in week, day or near the day end');
+  });
+  assert.deepEqual(errors, []);
+});
+
 test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async (t) => {
   const shotDir = process.env.SHOTS_DIR || mkdtempSync(join(tmpdir(), 'shots-353a-'));
   mkdirSync(shotDir, { recursive: true });
@@ -1050,17 +1171,24 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(2).locator('[data-field=resets]').first().textContent(), ' · window not started');
       assert.deepEqual(await page.locator('#agents [data-field=cap_pct]').allTextContents(), ['No cap today', 'Today’s cap 50%', 'No cap today', 'No cap today']);
       assert.ok((await page.locator('#agents [data-field=at_reset_pct]').allTextContents()).includes(' · ~96% at reset'));
-      // TODO 397a: one ring per account (outer week, inner 5 h) coloured by the outlook's rule; one window = that ring only; none = a grey empty ring and "no data".
-      const ringTones = (i) => page.locator('#agents .ud-limit-detail').nth(i).locator('circle.v').evaluateAll((all) => all.map((c) => c.getAttribute('stroke')));
-      assert.equal(await page.locator('#agents .ud-ring').count(), 4);
-      assert.equal(await page.locator('#outlook-list li > .ud-ring:visible').count(), 4, 'the rings show in the Limit outlook rows, All limits closed');
-      assert.equal(await page.locator('#outlook-list li').nth(0).locator('circle.v').count(), 2);
-      assert.deepEqual([await ringTones(0), await ringTones(1), await ringTones(2)], [['var(--color-warn)', 'var(--color-bad)'], ['var(--color-ok)', 'var(--color-ok)'], ['var(--color-warn)', 'var(--color-ok)']]);
-      assert.equal(await page.locator('#agents .ud-limit-detail').nth(0).locator('circle.v').first().getAttribute('stroke-dasharray'), `${2 * Math.PI * 28 * .94} ${2 * Math.PI * 28}`);
+      // TODO 412d: two meters per account in both places, with the original outlook colours.
+      const meterBars = (row) => row.locator('.ud-meter-bar').evaluateAll((bars) => bars.map((bar) => [bar.style.getPropertyValue('--meter-fill'), bar.style.getPropertyValue('--meter-color')]));
+      for (const row of await page.locator('#agents .ud-limit-detail').all()) assert.equal(await row.locator('.ud-meter').count(), 2);
+      for (const row of await page.locator('#outlook-list li').all()) assert.equal(await row.locator('.ud-meter:visible').count(), 2);
+      for (const [account, expected] of [
+        ['Rook', [['85%', 'var(--color-bad)'], ['94%', 'var(--color-warn)']]],
+        ['Bishop', [['30%', 'var(--color-ok)'], ['48%', 'var(--color-ok)']]],
+        ['King', [['90%', 'var(--color-ok)'], ['96%', 'var(--color-warn)']]],
+      ]) {
+        assert.deepEqual(await meterBars(page.locator(`#outlook-list li[data-account=${account}]`)), expected);
+        assert.deepEqual(await meterBars(page.locator('#agents .ud-limit-detail').filter({ has: page.getByRole('heading', { name: account, exact: true, includeHidden: true }) })), expected);
+      }
       await page.evaluate(() => window.__emit('limits', { rows: window.__docs.limits.rows.filter((r) => r.agent === 'Rook' && r.window === 'week') }));
-      assert.deepEqual([await page.locator('#agents .ud-ring').count(), await page.locator('#agents .ud-ring circle.t').count(), await page.locator('#agents .ud-ring circle.v').count()], [4, 4, 1]);
+      assert.equal(await page.locator('#agents .ud-meter').count(), 2);
+      assert.equal(await page.locator('#agents .ud-meter[role=meter]').count(), 1);
+      assert.deepEqual(await meterBars(page.locator('#agents .ud-limit-detail').first()), [['', ''], ['94%', 'var(--color-warn)']]);
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).textContent(), 'Bishopno data');
-      assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).locator('svg').getAttribute('aria-label'), 'Bishop: no data');
+      assert.equal(await page.locator('#outlook-list li[data-account=Bishop] .ud-meter').count(), 0);
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
       // "Updated" is the newest data time (the limits rows are fresh, the status 3 h old), not the hourly refresh alone.
       await page.evaluate(() => window.__emit('status', { ...window.__docs.status, lastUpdate: Date.now() - 3 * 3600e3 }));
@@ -1111,7 +1239,8 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       await noOverflow();
       await page.screenshot({ path: `${shotDir}/usage-390-${colorScheme}.png`, fullPage: true });
       await page.setViewportSize({ width: 1280, height: 900 });
-      assert.ok((await page.locator('#work').boundingBox()).y < (await page.locator('#outlook').boundingBox()).y);
+      const workBox = await page.locator('#work').boundingBox();
+      assert.ok(workBox.x + workBox.width < (await page.locator('#outlook').boundingBox()).x);
       await noOverflow();
       await page.screenshot({ path: `${shotDir}/usage-1280-${colorScheme}.png`, fullPage: true });
       await page.setViewportSize({ width: 1024, height: 800 });

@@ -133,29 +133,47 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
 #message:empty { display: none; }
 [data-tab=questions][data-open]::after { content: attr(data-count); margin-left: 3px; font-size: 12px; }
 #usage { gap: 16px; font-variant-numeric: tabular-nums; }
+@media (min-width: 60rem) {
+  #usage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'answer answer' 'work outlook' 'work breaks' 'links breaks' 'fold breaks';
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 48px;
+    align-items: start;
+  }
+  #usage:has(> #answer-bar[hidden]) {
+    grid-template-areas: 'work outlook' 'work breaks' 'links breaks' 'fold breaks';
+    grid-template-rows: auto auto auto 1fr;
+  }
+  #answer-bar { grid-area: answer; }
+  #usage > [aria-labelledby=work-title] { grid-area: work; }
+  #outlook { grid-area: outlook; }
+  #breaks { grid-area: breaks; }
+  .ud-usage-links { grid-area: links; }
+  #limits { grid-area: fold; }
+}
 #answer-bar, .ud-split { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 #answer-bar { min-height: 58px; padding: 10px 14px; text-align: left; border: 0; border-radius: 12px; background: var(--accent); color: #123529; }
 #answer-detail { display: block; margin-top: 2px; font-size: 12px; }
-#work-title { font-size: 24px; line-height: 1.08; letter-spacing: -.05em; }
-.ud-kicker { color: var(--color-fg-muted); font-size: 12px; letter-spacing: .105em; font-weight: 750; text-transform: uppercase; }
+#work-title { font-size: 16px; letter-spacing: -.02em; }
+.ud-kicker { color: var(--color-fg-muted); font-size: 12px; font-weight: 750; }
 #work-date { margin-top: 4px; }
 #work { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 10px; padding: 0; background: var(--work-bg); }
 .ud-running { padding: 13px 14px; }
 .ud-running .ud-kicker { color: var(--accent-text); }
-#running-title { margin: 4px 0; font-size: 20px; line-height: 1.2; letter-spacing: -.035em; }
-#running-title, #running-detail, #next-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#running-title { margin: 4px 0; font-size: 24px; line-height: 1.25; letter-spacing: -.035em; text-wrap: balance; overflow-wrap: anywhere; }
 #running-detail:empty { display: none; }
-.ud-next { border-top: 1px solid var(--color-border-line); padding: 0 14px 10px; }
-#next-summary { font-size: 14px; }
+.ud-next { border-top: 1px solid var(--color-border-line); padding: 12px; }
+#next-summary { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #next-summary .ud-muted { margin-right: 5px; }
 .ud-text-link { min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font-size: 14px; font-weight: 700; }
 #queue-link span { margin-left: 3px; }
 #outlook h2, #breaks h2, #todo > h2, #tickets > h2, #questions > h2 { font-size: 16px; letter-spacing: -.02em; }
 #breaks > .ud-muted { margin-bottom: 3px; font-size: 12px; }
-#outlook-list .ud-ring { width: 34px; height: 34px; }
 #outlook > .ud-muted { margin-bottom: 3px; font-size: 12px; }
 #outlook-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border-line); }
-#outlook-list li { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 5px 1px; border-bottom: 1px solid var(--color-border-line); font-size: 14px; }
+#outlook-list li { display: grid; grid-template-columns: minmax(0, 1fr) 112px 112px; align-items: center; gap: 4px 16px; padding: 10px 1px; border-bottom: 1px solid var(--color-border-line); font-size: 14px; }
+.ud-outlook-name { display: flex; align-items: baseline; gap: 8px; }
 #outlook-list .bad { --status: var(--color-bad); color: var(--status); }
 #outlook-list .warn { --status: var(--color-warn); }
 #outlook-list .ok { --status: var(--color-ok); }
@@ -170,9 +188,10 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
 #agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 12px; }
 .ud-limit-detail { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--color-border-line); font-size: 14px; }
 .ud-limit-lines { min-width: 0; flex: 1; }
-.ud-ring { flex: none; width: 56px; height: 56px; transform: rotate(-90deg); }
-.ud-ring circle { fill: none; stroke-width: 6; }
-.ud-ring .t { stroke: var(--cds-chart-grid); } .ud-ring .v { stroke-linecap: round; }
+.ud-limit-meters { display: grid; gap: 8px; flex: 0 0 min(112px, 40%); }
+.ud-meter { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 12px; color: var(--color-fg-muted); }
+.ud-meter b { color: var(--color-fg); }
+.ud-meter-bar { grid-column: 1 / -1; height: 8px; border-radius: 8px; background: linear-gradient(90deg, var(--meter-color, transparent) var(--meter-fill, 0%), var(--tab-bg) 0); box-shadow: inset 0 0 0 1px var(--color-border-line); }
 #done-list { margin-top: 12px; }
 #usage dialog { width: min(100% - 36px, 46rem); max-height: calc(100% - 36px); padding: 16px; color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 12px; }
 #usage #pc-ci, #usage #full-queue { max-width: 28rem; }
@@ -188,6 +207,10 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
   .page-tabs { gap: 4px; padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .page-tabs button { min-height: 44px; padding: 0 2px; font-size: 12px; }
   .page-tabs button[aria-pressed=true] { background: var(--tab-bg); box-shadow: none; }
+}
+@media (width < 40rem) {
+  #outlook-list li { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 6px; }
+  .ud-outlook-name { grid-column: 1 / -1; }
 }
 @media (max-width: 40rem) {
   .hide-narrow { display: none !important; }

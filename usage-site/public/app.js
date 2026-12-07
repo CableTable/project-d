@@ -69,6 +69,25 @@ const hitLabel = (window, hit, reset, now) => {
   return outcome + ' ' + (window === '5h' ? '~' + HM.format(hit) : noComma(WEEKDAY_HM.format(hit)));
 };
 
+const windowLabel = (window) => window === '5h' ? '5 h' : 'Week';
+
+function limitMeter(window, used, color) {
+  const name = windowLabel(window), meter = el('div', 'ud-meter'), bar = el('div', 'ud-meter-bar');
+  meter.append(el('span', null, name), el('b', null, used == null ? '—' : used + '%'), bar);
+  if (used != null) {
+    const fill = Math.max(0, Math.min(100, used));
+    meter.setAttribute('role', 'meter');
+    meter.setAttribute('aria-label', name);
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', '100');
+    meter.setAttribute('aria-valuenow', fill);
+    meter.setAttribute('aria-valuetext', used + '%');
+    bar.style.setProperty('--meter-fill', fill + '%');
+    bar.style.setProperty('--meter-color', color);
+  }
+  return meter;
+}
+
 function drawLimits(limits) {
   const now = Date.now(), breaks = activeBreaks(docs.breaks, now);
   const box = document.getElementById('agents'), outlook = document.getElementById('outlook-list');
@@ -92,29 +111,21 @@ function drawLimits(limits) {
     const detail = el('div', 'ud-limit-detail'), lines = el('div', 'ud-limit-lines');
     // Colour = the outlook's own rule (`forecasts` above): 5 h hit or a hit time already past red, a future weekly hit amber, otherwise green.
     const tone = (window) => ['var(--color-bad)', 'var(--color-warn)'][forecasts.find((f) => f.window === window)?.rank] ?? 'var(--color-ok)';
-    const ring = svg('svg', { class: 'ud-ring', viewBox: '0 0 64 64', role: 'img' });
-    const rings = [['week', week, 28], ['5h', h5, 19]].flatMap(([window, row, r]) => {
-      const [used] = row ? windowReading(a, row) : [];
-      return row && Number.isFinite(used) && row.used_pct !== '' && row.used_pct != null ? [{ window, used, r }] : [];
-    });
-    for (const { window, used, r } of rings.length ? rings : [{ r: 28 }]) {
-      const C = 2 * Math.PI * r;
-      svg('circle', { class: 't', cx: 32, cy: 32, r }, ring);
-      if (window) svg('circle', { class: 'v', cx: 32, cy: 32, r, stroke: tone(window), 'stroke-dasharray': C * Math.max(0, Math.min(100, used)) / 100 + ' ' + C }, ring);
-    }
-    ring.setAttribute('aria-label', a + ': ' + (rings.map(({ window, used }) => (window === '5h' ? '5 h ' : 'Week ') + used + '%').join(', ') || 'no data'));
-    summaries.push({ a, ring, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] }); // the outlook row shows a copy of the ring
-    detail.append(ring, lines);
+    const meters = [];
+    summaries.push({ a, meters, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
+    detail.append(lines);
     lines.append(el('h3', null, a));
     if (!h5 && !week) { lines.append(el('p', 'ud-muted', 'no data')); box.append(detail); continue; }
     for (const [window, row, fc] of windows) {
+      const [readingPct, resets] = row ? windowReading(a, row) : [];
+      const used = Number.isFinite(readingPct) && row.used_pct !== '' && row.used_pct != null ? readingPct : null;
+      meters.push(limitMeter(window, used, tone(window)));
       if (!row) continue;
-      const [used, resets] = windowReading(a, row), where = wh(a, window);
-      const reading = el('p'), value = Number.isFinite(used) && row.used_pct !== '' && row.used_pct != null ? used + '%' : '—';
+      const where = wh(a, window), reading = el('p'), value = used == null ? '—' : used + '%';
       const reset = window === '5h'
         ? resets == null ? 'window not started' : 'resets in ' + until(resets) + ' (' + HM.format(resets * 1000) + ')'
         : resetLabel(resets, (s) => noComma(IST.format(s * 1000)));
-      reading.append(window === '5h' ? '5 h ' : 'Week ', mark(el('b', null, value), 'limits', 'used_pct', where),
+      reading.append(windowLabel(window) + ' ', mark(el('b', null, value), 'limits', 'used_pct', where),
         mark(el('span', 'ud-muted', ' · ' + reset), 'limits', 'resets', where));
       if (fc?.at_reset_pct != null) {
         const hit = Date.parse(fc.hit_at);
@@ -127,17 +138,21 @@ function drawLimits(limits) {
     const cap = num(week?.cap_pct), off = breaks.find((b) => accountName(b.account) === name);
     if (week) lines.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
     if (off) lines.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
+    const meterGroup = el('div', 'ud-limit-meters');
+    meterGroup.append(...meters);
+    detail.append(meterGroup);
     box.append(detail);
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-  outlook.replaceChildren(...summaries.map(({ a, ring, rank, hit, reset, estimate, window }) => {
+  outlook.replaceChildren(...summaries.map(({ a, meters, rank, hit, reset, estimate, window }) => {
     const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot', rank === 0 ? '▲' : '●');
     row.dataset.account = a;
     dot.setAttribute('aria-hidden', 'true');
-    const line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
+    const name = el('span', 'ud-outlook-name'), line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
     if (estimate != null) outcome.title = noComma(IST.format(estimate));
     line.append(el('strong', null, a), ' · ', outcome);
-    row.append(ring.cloneNode(true), dot, line);
+    name.append(dot, line);
+    row.append(name, ...meters.map((meter) => meter.cloneNode(true)));
     return row;
   }));
   drawBreaks(now);
@@ -236,13 +251,18 @@ function drawBreaks(now) {
     if (dayView && (t - start) % (3 * BREAK_HOUR) === 0) {
       svg('text', { class: 'break-hour-label', x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, dayTime(t));
     } else if (!dayView && hour) {
-      svg('text', { x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, String(hour).padStart(2, '0'));
+      svg('text', { class: 'break-hour-label', x: tx, y: top - 7, 'text-anchor': 'middle' }, chart, String(hour).padStart(2, '0'));
     }
   }
   if (!dayView || breakDay === today) {
     const nx = x(now), nearEnd = nx > right - 28;
     svg('line', { class: 'break-now', x1: nx, x2: nx, y1: 0, y2: H - 4 }, chart);
-    svg('text', { class: 'break-now', x: nx + (nearEnd ? -3 : 3), y: 9, 'text-anchor': nearEnd ? 'end' : 'start' }, chart, 'now');
+    const nowLabel = svg('text', { class: 'break-now', x: nx + (nearEnd ? -3 : 3), y: 9, 'text-anchor': nearEnd ? 'end' : 'start' }, chart, 'now');
+    const a = nowLabel.getBBox();
+    for (const label of chart.querySelectorAll('.break-hour-label')) {
+      const b = label.getBBox();
+      if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) label.remove();
+    }
   }
 
   let detailVisible = false;
@@ -525,7 +545,7 @@ function renderWork() {
   const now = rows.filter(running), next = queueNext.map(String), done = rows.filter((row) => !running(row) && isTodayIst(row.ended));
   const nextTitle = (id, i) => todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim());
   const first = now.length ? queueParts(now[0]) : null, nextSummary = document.getElementById('next-summary');
-  const title = first ? todoTitle(first.base).slice(3) : '';
+  const title = first ? todoTitle(first.base, false).slice(3) : '';
   document.getElementById('running-title').textContent = first ? sentence(label(cutSha(title || first.text))) : 'Nothing running';
   const jobDetail = first && title ? first.text.replace(/^(\S+) (\w)/, (match, account, letter) =>
     account === first.who ? account + ' · ' + letter.toUpperCase() : match) : '';
@@ -545,11 +565,13 @@ function renderWork() {
   }
 }
 
-// " · short title" from the TODO row of an item id (number, sub-id like 273a, or letter id like U1d): "U1c: " prefix dropped, 8 words at most; '' when there is no row.
-function todoTitle(base) {
+// " · title" from the TODO row of an item id, with any "U1c: " prefix dropped. Queue rows use at most 8 words.
+function todoTitle(base, shorten = true) {
   const num = base.match(/^(\d+)[a-z]?$/)?.[1]; // 273a (a sub-step) reads the title of TODO 273; one letter at most, so a sha like 280abcd stays a sha
   const todo = todoSections.flatMap((s) => s.items).find((t) => (num ? t.num === Number(num) : /^[A-Za-z]/.test(base) && t.title.startsWith(base + ':')));
-  return todo ? ' · ' + cutWords(todo.title.replace(/^[A-Za-z]+\d+[A-Za-z]*: /, '')) : '';
+  if (!todo) return '';
+  const title = todo.title.replace(/^[A-Za-z]+\d+[A-Za-z]*: /, '');
+  return ' · ' + (shorten ? cutWords(title) : title);
 }
 function cutWords(text) {
   const all = text.split(/\s+/);
