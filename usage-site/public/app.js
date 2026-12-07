@@ -513,7 +513,7 @@ function renderWork() {
   const job = (chip, lead, bold, title) => { const item = el('div', 'job'), main = el('span'); if (lead) main.append(lead); main.append(el('strong', null, bold)); if (title) main.append(el('span', null, ' ' + title)); item.append(chip, main); return item; };
   const rowJob = (row) => {
     const { who, text, base, item } = queueParts(row), chip = el('span', 'ud-chip', who || row.kind);
-    if (who) chip.style.color = AGENT_COLOR[who] || ''; else chip.classList.add('muted');
+    if (who) chip.style.borderColor = AGENT_COLOR[who] || ''; else chip.classList.add('muted'); // hue on the border only: as 12px text some fail 4.5:1
     const rest = who && text.startsWith(who + ' ') ? text.slice(who.length + 1) : text, cut = rest.endsWith(item) ? rest.length - item.length : rest.length; // only the id is bold, the verb before it plain
     return job(chip, cutSha(rest.slice(0, cut)), cutSha(rest.slice(cut)), cutSha(todoTitle(base).slice(3)));
   };

@@ -133,6 +133,7 @@ test('TODO 412b: one header, type scale, radii and agent hues on every tab', asy
     tickets: { rows: [{ id: 'T14', title: 'Refresh the Usage page', status: 'open', tags: ['usage-page'] }] },
     forhim: { open: [{ n: 84, text: 'Which PDF should open first?', replies: ['First', 'Second'] }] },
     tokens: { rows: [{ t: now - 3600_000, Rook: 4000, Bishop: 2000, King: 3000, Knight: 1000 }] },
+    queue: { rows: [{ kind: 'build', id: 'king/275', out: 'b-275.jsonl', state: 'running', extra: '' }] },
   };
   const checkFonts = async (page, label) => {
     const offScale = await page.locator('body, body *').evaluateAll((nodes, sizes) => nodes.flatMap((node) => {
@@ -182,6 +183,12 @@ test('TODO 412b: one header, type scale, radii and agent hues on every tab', asy
         await header.locator('[data-tab=usage]').click();
         assert.equal(await radius('#work'), '12px');
         assert.equal(await radius('#breaks .ud-card'), '12px');
+        // The agent hue is the chip's border; its 12px text takes the page's text colour.
+        const [chipText, chipBorder, fg] = await page.locator('#work-list .job .ud-chip').first().evaluate((node) => [
+          getComputedStyle(node).color, getComputedStyle(node).borderTopColor, getComputedStyle(document.body).color,
+        ]);
+        assert.equal(chipText, fg, 'queue chip text');
+        assert.equal(chipBorder, colorScheme === 'light' ? 'rgb(31, 147, 184)' : 'rgb(39, 176, 176)', 'queue chip border');
         await openDetail(page, 'usage-history');
         assert.equal(await radius('#usage-history'), '12px');
         const chartRadii = await page.locator('#usage-history').evaluate((dialog) => [
