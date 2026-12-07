@@ -155,7 +155,16 @@ test('TODO upage-a: Questions tab answers by button or text box, marks sent, fol
     mkdirSync(process.env.SHOTS_DIR || 'shots', { recursive: true });
     await page.screenshot({ path: `${process.env.SHOTS_DIR || 'shots'}/upage-questions-phone.png`, fullPage: true });
 
+    const quickAnswer = page.getByLabel('Answer to question 15');
+    await quickAnswer.fill('replace this draft');
     await card(15).getByRole('button', { name: 'go' }).click();
+    assert.deepEqual(await added(), [], 'quick reply leaves the answer unsent');
+    assert.equal(await quickAnswer.inputValue(), 'go');
+    assert.equal(await quickAnswer.evaluate((node) => node === document.activeElement), true, 'quick reply focuses the input');
+    await emit(forhim);
+    assert.equal(await quickAnswer.inputValue(), 'go', 'quick reply draft survives a redraw');
+    assert.equal(await quickAnswer.evaluate((node) => node === document.activeElement), true, 'answer input keeps focus on redraw');
+    await card(15).getByRole('button', { name: 'Send' }).click();
     await card(15).getByText(/· sending$/).waitFor();
     assert.deepEqual(await added(), [{ collection: 'answers', n: 15, text: 'go', at: 0 }]);
     assert.equal(await card(15).locator('button, input').count(), 0);
@@ -273,7 +282,10 @@ test('TODO upage-d3: the newest closed line shows open with his words and Rook\'
     assert.deepEqual(await parts(), ['Closed: 15.', 'merged <img src=x onerror=alert(1)>'], 'no words from this browser: the reply alone; 11:20 is not the split');
     // He answers 15 and 3 here, then Rook closes both.
     await emit({ open: [{ n: 3, text: 'Q3', replies: ['skip'] }, { n: 15, text: 'Q15', replies: ['go'] }], closed: [] });
-    for (const name of ['skip', 'go']) await page.getByRole('button', { name, exact: true }).click();
+    for (const name of ['skip', 'go']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      await page.keyboard.press('Enter');
+    }
     await page.locator('.ud-question .ud-words').nth(1).waitFor();
     await emit({ open: [], closed: [older, newest] });
     assert.deepEqual(await parts(), ['Closed: 15.', 'go', 'merged <img src=x onerror=alert(1)>']);
@@ -1142,9 +1154,13 @@ test('TODO 397c: Breaks day zoom, navigation, bar details and redraw', async (t)
     await page.setViewportSize({ width: 450, height: 844 });
     await page.waitForFunction((old) => document.querySelector('#breaks-chart svg').getAttribute('viewBox') !== old, viewBox);
     assert.equal(await day(), 'Fri 4 December');
+    const focusedBar = chart.locator('.break-bar[data-account=Rook]');
+    await focusedBar.focus();
+    assert.equal(await focusedBar.evaluate((node) => node === document.activeElement), true, 'the break bar has focus before redraw');
     await svg.evaluate((node) => { node.dataset.beforeMinute = 'true'; });
     await page.clock.fastForward(60_000);
     assert.equal(await svg.getAttribute('data-before-minute'), null);
+    assert.equal(await focusedBar.evaluate((node) => node === document.activeElement), true, 'the break bar keeps focus after the 60 s redraw');
     assert.deepEqual(await times(), ['00:00-02:00', '09:00-18:00', '22:45-24:00']);
     assert.equal(await day(), 'Fri 4 December');
 

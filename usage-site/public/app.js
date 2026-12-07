@@ -188,6 +188,7 @@ function drawBreaks(now) {
   document.getElementById('breaks-caption').textContent = dayView ? 'In IST' : 'Active and upcoming, in IST';
 
   const focusedDay = document.activeElement.dataset.breakDay;
+  const focusedBar = document.activeElement.dataset.breakKey;
   breaksBox.replaceChildren();
   if (!dayView && !list.length) {
     breaksBox.append(el('p', 'ud-muted', 'No breaks planned'));
@@ -253,7 +254,8 @@ function drawBreaks(now) {
     const color = AGENT_COLOR[ACCOUNTS.find((a) => accountName(a) === accountName(b.account))] || 'var(--color-fg-muted)';
     const text = noComma(WEEKDAY_HM.format(b.from)) + ' - ' + noComma(WEEKDAY_HM.format(b.to));
     const title = text + ' IST' + (b.why ? ' · ' + b.why : ''), detail = b.account + ' · ' + title;
-    const bar = svg('g', { class: 'break-bar', 'data-account': b.account, role: 'button', tabindex: 0, 'aria-label': detail }, chart);
+    const key = JSON.stringify([b.account, b.from]);
+    const bar = svg('g', { class: 'break-bar', 'data-account': b.account, 'data-break-key': key, role: 'button', tabindex: 0, 'aria-label': detail }, chart);
     svg('rect', { x: x0, y, width, height: 20, rx: 4, fill: color }, bar);
     svg('title', {}, bar, title);
     const toggle = () => showBreakDetail(breaksDetail.textContent === detail ? '' : detail);
@@ -271,6 +273,7 @@ function drawBreaks(now) {
     } else if (width > 110) {
       svg('text', { class: 'break-text', x: x0 + 6, y: y + 14 }, bar, text);
     }
+    if (key === focusedBar) bar.focus({ preventScroll: true });
   });
   if (!detailVisible) showBreakDetail('');
   if (dayView && !list.length) breaksBox.append(el('p', 'ud-muted', 'No breaks this day'));
@@ -443,7 +446,12 @@ function drawQuestions() {
       const busy = answers.has(n), choices = el('div', 'tag-filters'), form = el('form', 'ud-answer'), input = el('input'), send = el('button', null, 'Send');
       for (const reply of replies || []) {
         const button = el('button', null, reply); button.type = 'button'; button.disabled = busy;
-        button.addEventListener('click', () => sendAnswer(n, reply)); choices.append(button);
+        button.addEventListener('click', () => {
+          input.value = reply;
+          drafts.set(n, input.value);
+          input.focus();
+        });
+        choices.append(button);
       }
       input.type = 'text'; input.value = drafts.get(n) || ''; input.dataset.n = n; input.disabled = send.disabled = busy;
       input.placeholder = 'Your answer'; input.setAttribute('aria-label', 'Answer to question ' + n);
