@@ -13603,6 +13603,57 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 419: New layout\'s Auto plan can be minimised while No time limit runs (button or Esc); the by-hand hint shows once and the reopened window reads Close', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const hint = /New layout: set the sheet/;
+      const hinted = async () => hint.test(await q('cmd-prompt').textContent());
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      const made = newLayout('Seed 419');
+      for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40]]) {
+        const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+        made.parts[id] = makePart(id, name, doc, 1);
+      }
+      made.s.gridPart = 'a';
+      made.placed = [{ partId: 'b', x: 0, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+      await q('picker').setInputFiles({ name: 'seed-419.dxf',mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(p, 'seed-419.dxf');
+      for (const leave of [() => q('ap-minimise').click(), () => p.keyboard.press('Escape')]) {
+        await q('new-layout').click();
+        await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-ok').click(); await q('ap-dialog').waitFor();
+        for (const name of ['Plan A', 'Plan B']) await q('ap-list').locator('.nrow', { hasText: name }).locator('input').check();
+        for (const key of ['printL', 'printW']) { await q(`ap-${key}-min`).fill('20'); await q(`ap-${key}-max`).fill('30'); }
+        await q('ap-nolimit').check();
+        await q('ap-run').click();
+        await p.waitForFunction(() => /^Running \d+:\d\d$/.test(document.querySelector('[data-testid=ap-elapsed]').textContent));
+        assert.deepEqual([await q('ap-minimise').isVisible(), await q('ap-close').textContent(), await hinted()], [true, 'Skip', false]);
+        for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+          await p.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+          await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+          await p.waitForTimeout(200);
+          await p.screenshot({ path: `${shotDir}/todo419-${name}.png` });
+        }
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await p.evaluate(() => { delete document.documentElement.dataset.theme; });
+        await leave(); await q('ap-dialog').waitFor({ state: 'detached' }); await q('plan-chip').waitFor();
+        assert.ok(await hinted(), 'minimise shows the by-hand hint');
+        // a command takes the hint off the command line, so a second one would show
+        await p.keyboard.type('line'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+        assert.equal(await hinted(), false);
+        await q('plan-chip').click(); await q('ap-dialog').waitFor();
+        assert.deepEqual([await q('ap-close').textContent(), await q('ap-dialog').getAttribute('data-state'), await hinted()], ['Close', 'running', false]);
+        await q('ap-minimise').click(); await q('plan-chip').waitFor();
+        assert.equal(await hinted(), false, 'no second hint on minimising again');
+        await q('plan-chip').click(); await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' });
+        assert.deepEqual([await q('plan-chip').isHidden(), await hinted()], [true, false], 'Close stops the run, no second hint');
+      }
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+  });
+
   await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan apply');

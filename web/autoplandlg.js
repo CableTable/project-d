@@ -437,8 +437,8 @@ export const minimisedPlan = () => held;
 export const planClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** The running chip's text; top = the best row so far ({ w, h } cm) or none. */
 export const planChipText = (ms, top) => `Auto plan ${planClock(ms)}${top ? ` · best ${size(top.w)} x ${size(top.h)}` : ''}`;
-/** Minimise: only a run with No time limit, and not in New layout's dialog (its Skip has to run). */
-export const canMinimise = (running, noLimit, skip) => !!running && !!noLimit && !skip;
+/** Minimise: only a run with No time limit. */
+export const canMinimise = (running, noLimit) => !!running && !!noLimit;
 
 /**
  * cfg: { layName, owner (the drawing; app.js switches to it), onChip(text | null) (the running chip), stamp() (what the parts are now; Apply refuses once it differs from the run's start), parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
@@ -462,6 +462,7 @@ export function openAutoPlan(cfg) {
   const prevFocus = document.activeElement;
   let pool = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
   let startedAt = 0, runStamp = null, minimisable = false;     // the run's start, what the parts were then, and whether it may be minimised
+  let skipDone = false;                                         // New layout's Skip step was taken by Minimise
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
   let chosen = [], locked = false;                              // the ticked parts; the many-part rows are for something else and not clickable
   let sheetNow;                                                 // read once: the dialog is modal, the sheet does not change under it
@@ -1025,7 +1026,7 @@ export function openAutoPlan(cfg) {
     };
     startedAt = Date.now();
     runStamp = cfg.stamp?.() ?? null;
-    minimisable = canMinimise(true, ready.input.noLimit, cfg.onSkip);
+    minimisable = canMinimise(true, ready.input.noLimit);
     minBtn.hidden = !minimisable;
     elapsed.hidden = !minimisable;
     const tick = () => {
@@ -1053,7 +1054,7 @@ export function openAutoPlan(cfg) {
     } catch (err) { failed(err.message); }
   }
 
-  /** Hide the window and take its backdrop and Esc out of the page; the workers go on, nothing is stopped or skipped. */
+  /** Hide the window and take its backdrop and Esc out of the page; the workers go on. New layout: its Skip step is taken, once. */
   function minimise() {
     if (!pool || !minimisable || held) return;
     cancelAnimationFrame(frame);
@@ -1063,6 +1064,11 @@ export function openAutoPlan(cfg) {
     held = { owner: cfg.owner, show, stop: () => close() };
     cfg.onChip?.(planChipText(Date.now() - startedAt, last?.rows?.[0]));
     prevFocus?.focus?.();
+    if (cfg.onSkip && !skipDone) {
+      skipDone = true;
+      dlg.querySelector('[data-testid=ap-close]').textContent = 'Close';
+      cfg.onSkip();
+    }
   }
   /** Back as it was (the chip, or Auto plan opened again). */
   function show() {
@@ -1085,7 +1091,7 @@ export function openAutoPlan(cfg) {
     prevFocus?.focus?.();
   }
   /** Closed with no row applied: Close / Skip, ×, Escape. */
-  function dismiss() { close(); cfg.onSkip?.(); }
+  function dismiss() { close(); if (!skipDone) cfg.onSkip?.(); }
   const onKey = (e) => {
     if (e.key !== 'Escape' || dlg.querySelector('.numstep-menu:popover-open')) return;
     e.preventDefault(); e.stopPropagation();
