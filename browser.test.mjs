@@ -10915,6 +10915,7 @@ try {
   });
 
   await step('Add to sheet and a drag from the library: placed parts of different parts on one layout; the drop shows its position', async () => {
+    if (only) await ensureLibraryParts();
     await t('new-layout').click();
     assert.equal(await t('library').isVisible(), false, 'a new layout shows its own panel');
     assert.equal(await page.locator('[data-ribbon-tab=Part]').count(), 0);
@@ -13600,6 +13601,106 @@ try {
     } finally {
       await page.evaluate(() => window.restoreAutoPlanWorkers());
     }
+    await closeTabs(/./);
+  });
+
+  await step('TODO 419: New layout\'s Auto plan can be minimised while No time limit runs (button or Esc); the by-hand hint shows once and the reopened window reads Close', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const hint = /New layout: set the sheet/;
+      const hinted = async () => hint.test(await q('cmd-prompt').textContent());
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      const made = newLayout('Seed 419');
+      for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40]]) {
+        const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+        made.parts[id] = makePart(id, name, doc, 1);
+      }
+      made.s.gridPart = 'a';
+      made.placed = [{ partId: 'b', x: 0, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+      await q('picker').setInputFiles({ name: 'seed-419.dxf',mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(p, 'seed-419.dxf');
+      for (const leave of [() => q('ap-minimise').click(), () => p.keyboard.press('Escape')]) {
+        await q('new-layout').click();
+        await q('jumbo-l').fill('123'); await q('jumbo-w').fill('42'); await q('jumbo-ok').click(); await q('ap-dialog').waitFor();
+        for (const name of ['Plan A', 'Plan B']) await q('ap-list').locator('.nrow', { hasText: name }).locator('input').check();
+        for (const key of ['printL', 'printW']) { await q(`ap-${key}-min`).fill('20'); await q(`ap-${key}-max`).fill('30'); }
+        await q('ap-nolimit').check();
+        await q('ap-run').click();
+        await p.waitForFunction(() => /^Running \d+:\d\d$/.test(document.querySelector('[data-testid=ap-elapsed]').textContent));
+        assert.deepEqual([await q('ap-minimise').isVisible(), await q('ap-close').textContent(), await hinted()], [true, 'Skip', false]);
+        for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+          await p.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+          await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+          await p.waitForTimeout(200);
+          await p.screenshot({ path: `${shotDir}/todo419-${name}.png` });
+        }
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await p.evaluate(() => { delete document.documentElement.dataset.theme; });
+        await leave(); await q('ap-dialog').waitFor({ state: 'detached' }); await q('plan-chip').waitFor();
+        assert.ok(await hinted(), 'minimise shows the by-hand hint');
+        // a command takes the hint off the command line, so a second one would show
+        await p.keyboard.type('line'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+        assert.equal(await hinted(), false);
+        await q('plan-chip').click(); await q('ap-dialog').waitFor();
+        assert.deepEqual([await q('ap-close').textContent(), await q('ap-dialog').getAttribute('data-state'), await hinted()], ['Close', 'running', false]);
+        await q('ap-minimise').click(); await q('plan-chip').waitFor();
+        assert.equal(await hinted(), false, 'no second hint on minimising again');
+        await q('plan-chip').click(); await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' });
+        assert.deepEqual([await q('plan-chip').isHidden(), await hinted()], [true, false], 'Close stops the run, no second hint');
+      }
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 420: a part added to the layout while Auto plan is minimised makes Apply refuse, with no undo step; one added to another layout does not', async () => {
+    await closeTabs(/./);
+    await ensureLibraryParts();    for (const name of ['plan-away.dxf', 'plan-own.dxf']) {
+      const made = newLayout('Plan add');
+      Object.assign(made.s, { jumboL: 123, jumboW: 42, rollW: 100 });
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, name);
+    }
+    const dlg = t('ap-dialog'), chip = t('plan-chip'), rows = t('ap-table').locator('tbody tr[data-kind]');
+    const copies = () => t('part-count').textContent();     // grid copies and placed parts
+    const startMinimised = async () => {
+      await typeCmd('autoplan'); await dlg.waitFor();
+      if (!(await t('ap-nolimit').isChecked())) {
+        for (const name of ['Plate A', 'Dial']) await t('ap-list').locator('.nrow', { hasText: name }).first().locator('input').check();
+        for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+        await t('ap-nolimit').check();
+      }
+      await t('ap-run').click();
+      await page.waitForFunction(() => /^Round 1 · best Utilisation \d/.test(document.querySelector('[data-testid=ap-status]').textContent), null, { timeout: 90000 });
+      await t('ap-minimise').click(); await chip.waitFor();
+    };
+    const addPlate = async () => { await t('panel-library').click(); await libCard('Plate A').locator('[data-testid=lib-add]').click(); };
+    const applyFirst = async () => {
+      await chip.click(); await dlg.waitFor();
+      await t('ap-stop').click(); await becomes(() => t('ap-status').textContent(), 'Stopped');
+      await rows.first().locator('td').nth(3).click();
+    };
+    await startMinimised();
+    const empty = await copies();
+    await addPlate();
+    const had = await copies();
+    assert.notEqual(had, empty, 'the part was added');
+    await applyFirst();
+    assert.equal(await dlg.count(), 1, 'Apply refused: the dialog stays open');
+    assert.equal(await t('ap-warn').textContent(), 'Parts changed since the run started; run again');
+    assert.equal(await copies(), had, 'the added part is kept');
+    await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    await becomes(copies, empty, 'one Ctrl+Z takes the Add back: the refused Apply made no undo step');
+    await startMinimised();
+    await page.locator('.tabs .dtab:not([aria-label])', { hasText: 'plan-away' }).first().click(); await waitTab(page, 'plan-away.dxf');
+    await addPlate();
+    await applyFirst(); await dlg.waitFor({ state: 'detached' });
+    await waitTab(page, 'plan-own.dxf');
+    assert.notEqual(await copies(), empty, 'the plan was applied');
     await closeTabs(/./);
   });
 
@@ -20840,6 +20941,53 @@ try {
     await menu(100, 80); await close().click();
     await menu(100, 80); assert.equal(await close().isDisabled(), true); await esc();
     await key('Control+z'); await menu(100, 80); assert.equal(await close().isEnabled(), true); await esc(); await leave(); await gripWhen(5);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 418: his node-reduced DXF outlines open their nodes on double-click', async () => {
+    for (const [side, count] of [['LH', 15], ['RH', 26]]) {
+      const name = `${side}_NODE_REDUCED_3MM.dxf`;
+      await openGrips(readFileSync(join('fixtures', name), 'latin1'), name);
+      const { P, n, closed } = bezierOf((await savedDoc()).entities[0]);
+      assert.deepEqual([n, closed], [count, true], name);
+      const mid = [0, 1].map((k) => (P[3][k] + 3 * P[4][k] + 3 * P[5][k] + P[6][k]) / 8);       // half way along the second segment: on the outline, off every node
+      const tan = [0, 1].map((k) => P[6][k] + P[5][k] - P[4][k] - P[3][k]);
+      // a hand's double-click: held, apart, and the second release slips from 5 px beside the outline to 8 px (past the 7 px pick)
+      const slipped = async ([x, y]) => {
+        const p = await at(x, y), q = await at(x + tan[0] / 100, y + tan[1] / 100), len = Math.hypot(q.x - p.x, q.y - p.y);
+        const off = (d) => [p.x - (q.y - p.y) / len * d, p.y + (q.x - p.x) / len * d];
+        for (const clickCount of [1, 2]) {
+          await page.mouse.move(...off(5)); await page.mouse.down({ clickCount }); await page.waitForTimeout(90);
+          if (clickCount === 2) await page.mouse.move(...off(8));
+          await page.mouse.up({ clickCount }); await page.waitForTimeout(150);
+        }
+      };
+      const opens = async (where, [x, y], dbl) => {
+        if (dbl) await dbl([x, y]); else { const p = await at(x, y); await page.mouse.dblclick(p.x, p.y); }
+        await frames();
+        assert.ok(await page.locator('[data-tool=shape].on').count(), `${name} ${where}: opens Shape`);
+        await gripWhen(count);
+        assert.equal(await page.locator('.drawing-rotate-box, [data-group=tools] [data-rot]').count(), 0, `${name} ${where}: no rotate arrows left`);
+        await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await frames();
+      };
+      await opens('outline', mid);
+      await opens('node', P[3]);
+      await opens('slipped release', mid, slipped);
+      const p = await at(...mid); await page.mouse.click(p.x, p.y); await frames();
+      await page.mouse.click(p.x, p.y); await frames();       // too slow for a double-click: selected, then rotate arrows
+      assert.equal(await page.locator('.drawing-rotate-box').count(), 1, name);
+      await opens('over the rotate arrows', mid);
+      await typeCmd('compare'); await opens('Compare', mid); await opens('Compare, slipped release', mid, slipped);
+      // Layout: nodes edit exists for loose objects only, so his outline is pasted in place as a part and exploded
+      await page.locator('.dtab', { hasText: name }).click(); await frames();
+      await typeCmd('all'); await page.keyboard.press('Control+c');
+      await freshLayoutWithPlate();
+      await page.keyboard.press('Control+Shift+V'); await frames();
+      await typeCmd('explode'); await frames();
+      await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await frames();
+      await opens('Layout', mid);
+      await opens('Layout again', mid);
+    }
     await closeTabs(/./);
   });
 

@@ -337,9 +337,10 @@ test('TODO 379: the Parts search is trimmed, any case, contains; the heading cou
   assert.equal(partsHeading(parts, new Set(), 'zzz'), 'Parts');
 });
 
-test('TODO 408: Minimise only for a running No time limit search outside New layout; the clock and the chip text', () => {
-  assert.equal(canMinimise(true, true, undefined), true);
-  assert.deepEqual([canMinimise(false, true, undefined), canMinimise(true, false, undefined), canMinimise(true, undefined, undefined), canMinimise(true, true, () => {})], [false, false, false, false]);
+test('TODO 408 / 419: Minimise only for a running No time limit search, New layout too; the clock and the chip text', () => {
+  assert.equal(canMinimise(true, true), true);
+  assert.equal(canMinimise(true, true, () => {}), true);          // 419: New layout's Skip no longer hides it
+  assert.deepEqual([canMinimise(false, true), canMinimise(true, false), canMinimise(true, undefined)], [false, false, false]);
   assert.deepEqual([0, 999, 1000, 59999, 60000, 192500, 3600000, -5].map(planClock), ['0:00', '0:00', '0:01', '0:59', '1:00', '3:12', '60:00', '0:00']);
   assert.equal(planChipText(192500, { w: 54.5, h: 36 }), 'Auto plan 3:12 · best 54.5 x 36.0');
   assert.equal(planChipText(5000, undefined), 'Auto plan 0:05');

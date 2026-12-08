@@ -508,6 +508,13 @@ export function placedAll(lay, L = gridOf(lay)) {
   return out;
 }
 
+/** What an Auto plan run is about: the parts on offer, what is on the sheet (live grid copies too), the grid part, sheet size, grippers and jumbo. Apply refuses once it differs. */
+export function planStamp(lay, parts) {
+  const s = lay.s;
+  return JSON.stringify([parts.map((p) => [p.id, p.w, p.h]), placedAll(lay).map((p) => [p.partId, p.x, p.y, p.rot, p.mirrorX, p.mirrorY, p.sc]),
+    s.gridPart, s.sheetW, s.sheetH, s.gripTop, s.gripRight, s.gripBottom, s.gripLeft, s.jumboL, s.jumboW, s.rollW]);
+}
+
 /** Placed parts per part id: { id: count }. */
 export function usesOf(list) {
   const n = {};

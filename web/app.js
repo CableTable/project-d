@@ -2473,7 +2473,7 @@ function openAutoPlanDialog(onSkip) {
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
   // what the search is about; Apply refuses once it differs from the run's start (edited while the dialog was minimised)
-  const stamp = () => JSON.stringify([pickableParts(d.lay).map(({ part }) => [part.id, part.w, part.h]), d.lay.placed.map((p) => [p.partId, p.x, p.y, p.rot])]);
+  const stamp = () => LD.planStamp(d.lay, pickableParts(d.lay).map(({ part }) => part));
   openAutoPlan({ onSkip, owner: d, stamp, onChip: (text) => planChipSet(d, text), title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     gridFixed: () => gridFixed(lay),
@@ -6955,6 +6955,7 @@ function attachCanvasEvents() {
   }, true);
   let pan = null, drag = null, lrub = null, lmod = null, wheelAt = 0;                        // lrub: a rubber band started on an empty bit of a layout's sheet
   let areaPointer = null, areaUp = false;
+  let press;       // TODO 418: where the last press was: the clicks pick there, so a double-click's nodes do too (its release may have slipped off the outline)
   const startArea = (e) => { selectionArea.down(e); areaPointer = e.pointerId; capture(c, e); };
   c.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -6971,6 +6972,7 @@ function attachCanvasEvents() {
   }, true);
   c.addEventListener('pointerdown', (e) => {
     areaUp = false;
+    press = e;
     if (e.target.closest('.zoombox, .contourpanel, .preflightpanel, .balsheets, .balpic, .meas-tag')) return;
     if (e.button === 2 && !e.shiftKey && quickRightClick()) {
       const run = toolAsks(), tab = curDoc();
@@ -7194,7 +7196,9 @@ function attachCanvasEvents() {
   c.addEventListener('pointerup', (e) => { if (e.button === 0 && snapOneTaken) { snapOneTaken = false; snapOneEnd(); } });       // after the tool took its point (390)
   c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (!areaUp && gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
   c.addEventListener('mousedown', (e) => { if (areaPointer === null && curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
-  c.addEventListener('dblclick', (e) => { if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e) && !textDblClick(e)) openOutlineNodes(e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
+  let dblSeen;
+  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen) openOutlineNodes(press); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick
+  c.addEventListener('dblclick', (e) => { dblSeen = true; if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e) && !textDblClick(e)) openOutlineNodes(press || e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
   c.addEventListener('mousedown', (e) => { if (e.button === 0 && state.tool === 'text' && !e.target.closest('.texted, .zoombox, .contourpanel')) e.preventDefault(); });      // the click places a text: it must not take the focus from the box it opens
   c.addEventListener('pointercancel', () => { cancelSelectionArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
   c.addEventListener('auxclick', (e) => e.preventDefault());

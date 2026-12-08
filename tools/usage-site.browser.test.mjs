@@ -117,9 +117,153 @@ async function openPage(browser, docs, { width = 390, colorScheme = 'light', sav
   return { context, page, errors };
 }
 const fits = async (page) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-const outlook = (page) => page.locator('#outlook-list li > span:last-child').allTextContents();
+const outlook = (page) => page.locator('#outlook-list .ud-outlook-name > span:last-child').allTextContents();
 const openDetail = (page, id) => page.locator(`[data-dialog="${id}"]`).click();
 const closeDetail = (page, id) => page.locator(`#${id}`).getByRole('button', { name: 'Close' }).click();
+
+test('TODO 412b: one header, type scale, radii and agent hues on every tab', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-412b';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const now = Date.now();
+  const docs = {
+    status: { lastUpdate: now - 60_000 },
+    todo: todoFixture,
+    tickets: { rows: [{ id: 'T14', title: 'Refresh the Usage page', status: 'open', tags: ['usage-page'] }] },
+    forhim: { open: [{ n: 84, text: 'Which PDF should open first?', replies: ['First', 'Second'] }] },
+    tokens: { rows: [{ t: now - 3600_000, Rook: 4000, Bishop: 2000, King: 3000, Knight: 1000 }] },
+    queue: { rows: [{ kind: 'build', id: 'king/275', out: 'b-275.jsonl', state: 'running', extra: '' }] },
+  };
+  const checkFonts = async (page, label) => {
+    const offScale = await page.locator('body, body *').evaluateAll((nodes, sizes) => nodes.flatMap((node) => {
+      const style = getComputedStyle(node);
+      if (style.visibility !== 'visible' || !node.getClientRects().length) return [];
+      return ['', '::before', '::after'].flatMap((pseudo) => {
+        const rendered = pseudo ? getComputedStyle(node, pseudo) : style;
+        if (pseudo && ['normal', 'none'].includes(rendered.content)) return [];
+        return sizes.includes(rendered.fontSize) ? [] : [`${node.localName}${node.id ? '#' + node.id : ''}${pseudo}: ${rendered.fontSize}`];
+      });
+    }), ['12px', '14px', '16px', '20px', '24px']);
+    assert.deepEqual(offScale, [], `${label}: rendered font sizes`);
+  };
+  for (const [colorScheme, rook] of [['light', '#455ef8'], ['dark', '#7894f8']]) {
+    for (const [width, height] of [[1280, 900], [412, 800]]) await t.test(`${width}x${height} ${colorScheme}`, async () => {
+      const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
+      try {
+        await page.setViewportSize({ width, height });
+        const header = page.locator('.ud-head'), refresh = header.locator('#refresh'), lastUpdate = header.locator('#last-update');
+        const radius = (selector) => page.locator(selector).first().evaluate((node) => getComputedStyle(node).borderRadius);
+        for (const tab of ['usage', 'todo', 'tickets', 'questions']) {
+          await header.locator(`[data-tab=${tab}]`).click();
+          assert.equal(await page.locator(`#${tab}`).isVisible(), true, tab);
+          assert.equal(await header.isVisible(), true, `${tab}: header`);
+          assert.equal(await header.locator('#top').textContent(), 'Project D');
+          assert.equal(await refresh.isVisible(), true, `${tab}: Refresh`);
+          assert.equal(await lastUpdate.isVisible(), true, `${tab}: last update`);
+          assert.match(await lastUpdate.textContent(), /^Updated \d\d:\d\d IST$/);
+          assert.equal(await refresh.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(164, 237, 198)');
+          assert.equal(await radius('#refresh'), '8px');
+          assert.equal(await radius(`[data-tab=${tab}]`), '0px');
+          assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--ud-rook').trim()), rook);
+          await checkFonts(page, tab);
+          await fits(page);
+          const path = `${shotDir}/412b-${tab}-${width}-${colorScheme}.png`;
+          await page.screenshot({ path });
+          const png = readFileSync(path);
+          assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height]);
+          t.diagnostic(path);
+        }
+        const [count, countColor, tabFill] = await header.locator('[data-tab=questions]').evaluate((node) => {
+          const badge = getComputedStyle(node, '::after');
+          return [badge.content, badge.color, getComputedStyle(node).backgroundColor];
+        });
+        assert.equal(count, '"1"');
+        assert.notEqual(countColor, tabFill, 'the Questions count remains visible on the active tab');
+        await header.locator('[data-tab=usage]').click();
+        assert.equal(await radius('#work'), '12px');
+        assert.equal(await radius('#breaks .ud-card'), '12px');
+        // The agent hue is the chip's border; its 12px text takes the page's text colour.
+        const [chipText, chipBorder, fg] = await page.locator('#work-list .job .ud-chip').first().evaluate((node) => [
+          getComputedStyle(node).color, getComputedStyle(node).borderTopColor, getComputedStyle(document.body).color,
+        ]);
+        assert.equal(chipText, fg, 'queue chip text');
+        assert.equal(chipBorder, colorScheme === 'light' ? 'rgb(31, 147, 184)' : 'rgb(39, 176, 176)', 'queue chip border');
+        await openDetail(page, 'usage-history');
+        assert.equal(await radius('#usage-history'), '12px');
+        const chartRadii = await page.locator('#usage-history').evaluate((dialog) => [
+          getComputedStyle(dialog.querySelector('#token-legend i')).borderRadius,
+          getComputedStyle(dialog.querySelector('.token-bar')).rx,
+        ]);
+        assert.deepEqual(chartRadii, ['50%', '4px']);
+        await checkFonts(page, 'History');
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+  }
+});
+
+test('TODO 412c: ruled lists wrap full titles with plain status text', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-412c';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const title = 'Show the complete drawing title at every width and wrap the sheet identifier '.padEnd(120, 'X');
+  const docs = {
+    todo: { sections: [{ title: 'Whole TODO', items: [{ num: 412, title, status: 'planned' }, { num: 413, title: 'Print preview margins', status: 'held' }] }] },
+    tickets: { rows: [{ id: 'T14', title, status: 'built' }, { id: 'T21', title: 'Open bug', status: 'open' }] },
+    forhim: {
+      open: [{ n: 84, text: 'Which PDF should open first?', replies: ['Sheet set', 'Single drawing'] }, { n: 85, text: 'Keep the toolbar?' }],
+      closed: [{ n: 83, text: 'Both layouts shipped.' }],
+    },
+    release: { tagName: 'v0.9.14', publishedAt: '2026-12-04T03:28:00Z', body: 'Build note\n361 Layer list actions' },
+    runs: { rows: [{ id: 'run1', agent: 'King', session: '68', task: 'Layer list actions', kind: 'build', model: 'Fixture', new_tokens: '10', total_tokens: '20', verdict: 'OK' }] },
+  };
+  for (const colorScheme of ['light', 'dark']) for (const [width, height] of [[1280, 900], [412, 800]]) {
+    await t.test(`${width}x${height} ${colorScheme}`, async () => {
+      const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
+      try {
+        await page.setViewportSize({ width, height });
+        const shot = (name) => page.screenshot({ path: `${shotDir}/412c-${name}-${width}-${colorScheme}.png`, fullPage: true });
+        for (const [tab, list] of [['todo', '#todo-sections'], ['tickets', '#ticket-list'], ['questions', '#question-list']]) {
+          await page.locator(`[data-tab=${tab}]`).click();
+          if (tab !== 'questions') {
+            const row = page.locator(`${list} .ud-row`).first();
+            const titleCell = row.locator('span:nth-child(2)');
+            assert.equal(await titleCell.textContent(), title, `${tab} shows the whole 120-character title`);
+            if (width === 412) assert.equal(await titleCell.evaluate((node) => node.offsetHeight > parseFloat(getComputedStyle(node).lineHeight)), true, `${tab} title wraps`);
+            const status = row.locator('.ud-st');
+            assert.equal(await status.evaluate((node) => getComputedStyle(node).borderWidth), '0px');
+            assert.equal(await status.evaluate((node) => getComputedStyle(node).color === getComputedStyle(document.body).color), true, 'info status uses normal text colour');
+            assert.equal(await page.locator(`${list} .ud-row`).nth(1).evaluate((node) => getComputedStyle(node).borderTopWidth), '1px');
+          }
+          const region = page.locator(`#${tab}`);
+          assert.equal(await region.locator('.ud-card').count(), 0);
+          assert.equal(await region.evaluate((node) => getComputedStyle(node).maxWidth), '760px');
+          const [outer, inner] = await Promise.all([page.locator('#dashboard').boundingBox(), page.locator(list).boundingBox()]);
+          assert.equal(inner.width, Math.min(outer.width, 760));
+          assert.equal(inner.x - outer.x, (outer.width - inner.width) / 2);
+          await fits(page);
+          await shot(tab);
+        }
+        const answer = page.getByRole('textbox', { name: 'Answer to question 84' });
+        assert.deepEqual(await answer.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [style.borderWidth, style.borderRadius, style.backgroundColor === getComputedStyle(document.body).backgroundColor];
+        }), ['1px', '8px', true]);
+        await page.locator('[data-tab=usage]').click();
+        await shot('usage');
+        await openDetail(page, 'usage-history');
+        const history = page.locator('#usage-history');
+        assert.equal(await history.locator('.ud-card').count(), 0);
+        assert.equal(await history.locator('table').count(), 2);
+        assert.deepEqual(await history.locator('.ud-history-section').evaluateAll((sections) => sections.map((section) => getComputedStyle(section).borderTopWidth)), ['1px', '1px', '1px', '1px']);
+        await shot('history');
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+  }
+});
 
 test('TODO upage-a: Questions tab answers by button or text box, marks sent, folds closed lines, opens first on a phone', async (t) => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
@@ -155,7 +299,16 @@ test('TODO upage-a: Questions tab answers by button or text box, marks sent, fol
     mkdirSync(process.env.SHOTS_DIR || 'shots', { recursive: true });
     await page.screenshot({ path: `${process.env.SHOTS_DIR || 'shots'}/upage-questions-phone.png`, fullPage: true });
 
+    const quickAnswer = page.getByLabel('Answer to question 15');
+    await quickAnswer.fill('replace this draft');
     await card(15).getByRole('button', { name: 'go' }).click();
+    assert.deepEqual(await added(), [], 'quick reply leaves the answer unsent');
+    assert.equal(await quickAnswer.inputValue(), 'go');
+    assert.equal(await quickAnswer.evaluate((node) => node === document.activeElement), true, 'quick reply focuses the input');
+    await emit(forhim);
+    assert.equal(await quickAnswer.inputValue(), 'go', 'quick reply draft survives a redraw');
+    assert.equal(await quickAnswer.evaluate((node) => node === document.activeElement), true, 'answer input keeps focus on redraw');
+    await card(15).getByRole('button', { name: 'Send' }).click();
     await card(15).getByText(/· sending$/).waitFor();
     assert.deepEqual(await added(), [{ collection: 'answers', n: 15, text: 'go', at: 0 }]);
     assert.equal(await card(15).locator('button, input').count(), 0);
@@ -273,7 +426,10 @@ test('TODO upage-d3: the newest closed line shows open with his words and Rook\'
     assert.deepEqual(await parts(), ['Closed: 15.', 'merged <img src=x onerror=alert(1)>'], 'no words from this browser: the reply alone; 11:20 is not the split');
     // He answers 15 and 3 here, then Rook closes both.
     await emit({ open: [{ n: 3, text: 'Q3', replies: ['skip'] }, { n: 15, text: 'Q15', replies: ['go'] }], closed: [] });
-    for (const name of ['skip', 'go']) await page.getByRole('button', { name, exact: true }).click();
+    for (const name of ['skip', 'go']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      await page.keyboard.press('Enter');
+    }
     await page.locator('.ud-question .ud-words').nth(1).waitFor();
     await emit({ open: [], closed: [older, newest] });
     assert.deepEqual(await parts(), ['Closed: 15.', 'go', 'merged <img src=x onerror=alert(1)>']);
@@ -380,7 +536,7 @@ test('TODO upage-d4: Message Rook box always shown, many sends as answer 0, 2,00
   }
 });
 
-test('TODO upage-a: Todo and Tickets rows are number, short title, status chip; screenshots', async (t) => {
+test('TODO upage-a: Todo and Tickets rows are number, full title, status text; screenshots', async (t) => {
   const shotDir = process.env.SHOTS_DIR || 'shots';
   mkdirSync(shotDir, { recursive: true });
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
@@ -403,7 +559,6 @@ test('TODO upage-a: Todo and Tickets rows are number, short title, status chip; 
     status: { lastUpdate: now - 60_000, lastError: '', lastErrorAt: 0 },
   };
   const rows = (page, box) => page.locator(box + ' .ud-row').evaluateAll((all) => all.map((row) => [...row.children].map((c) => c.textContent).join('|')));
-  const cut = long.slice(0, 60).trimEnd() + '…';
   for (const colorScheme of ['light', 'dark']) for (const width of [390, 1024, 1280]) {
     const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
     try {
@@ -413,14 +568,14 @@ test('TODO upage-a: Todo and Tickets rows are number, short title, status chip; 
       assert.deepEqual(await page.locator('#work-list h2').allTextContents(), ['Now', 'Next · from TODO order']);
       await fits(page); await shot('usage');
       await page.locator('[data-tab=todo]').click();
-      assert.deepEqual(await rows(page, '#todo'), [`355.|${cut}|running`, '356.|Trim a polyline|planned', '357.|Hatch pick points|held', '358.|Block editor|open']);
-      assert.deepEqual(await page.locator('#todo .ud-chip').evaluateAll((all) => all.map((c) => c.className)), ['ud-chip warn', 'ud-chip info', 'ud-chip bad', 'ud-chip muted']);
+      assert.deepEqual(await rows(page, '#todo'), [`355.|${long}|running`, '356.|Trim a polyline|planned', '357.|Hatch pick points|held', '358.|Block editor|open']);
+      assert.deepEqual(await page.locator('#todo .ud-st').evaluateAll((all) => all.map((c) => c.className)), ['ud-st warn', 'ud-st info', 'ud-st bad', 'ud-st muted']);
       assert.equal(await page.locator('#todo .ud-row > *').count(), 12, 'three cells a row, nothing else');
       await fits(page); await shot('todo');
       await page.locator('#todo-closed').click();
       assert.deepEqual(await rows(page, '#todo'), ['354.|Usage page build|done']);
       await page.locator('[data-tab=tickets]').click();
-      assert.deepEqual(await rows(page, '#tickets'), [`T14|${cut}|building`, 'T21|Open bug|open']);
+      assert.deepEqual(await rows(page, '#tickets'), [`T14|${long}|building`, 'T21|Open bug|open']);
       assert.equal(await page.locator('#tickets .ud-row > *').count(), 6);
       await fits(page); await shot('tickets');
       await page.locator('[data-tab=questions]').click();
@@ -645,7 +800,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       await page.screenshot({ path: `${shotDir}/s15-usage-fix-phone-${colorScheme}.png`, fullPage: true });
       await closeDetail(page, 'usage-history');
 
-      // TODO rows are number, title and status chip; the tab is remembered across a reload.
+      // TODO rows are number, title and status text; the tab is remembered across a reload.
       await page.locator('[data-tab=todo]').click();
       assert.equal(await page.locator('#usage').isVisible(), false);
       const checkTodo = async (device) => {
@@ -656,8 +811,8 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
         await noOverflow();
         await page.screenshot({ path: `${shotDir}/todo107-${device}-${colorScheme}.png`, fullPage: true });
         // TODO Open / Closed: Open is the default and shows not-done items; Closed shows done items only.
-        const titles = (n) => page.locator('#todo-sections > .ud-card').nth(n).locator('.ud-row > span:nth-child(2)').allTextContents();
-        const empty = (n) => page.locator('#todo-sections > .ud-card').nth(n).locator(':scope > p').textContent();
+        const titles = (n) => page.locator('#todo-sections > .ud-todo').nth(n).locator('.ud-row > span:nth-child(2)').allTextContents();
+        const empty = (n) => page.locator('#todo-sections > .ud-todo').nth(n).locator(':scope > p').textContent();
         const todoPressed = (id) => page.locator(id).getAttribute('aria-pressed');
         assert.equal(await todoPressed('#todo-open'), 'true');
         assert.equal(await todoPressed('#todo-closed'), 'false');
@@ -671,7 +826,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
         assert.deepEqual(await titles(1), ['Old win']);
         assert.equal(await empty(2), 'No closed items.');
         // A done row from an agent that sends no status yet reads "open" (missing status = open).
-        assert.deepEqual(await page.locator('#todo .ud-chip').allTextContents(), ['open', 'open']);
+        assert.deepEqual(await page.locator('#todo .ud-st').allTextContents(), ['open', 'open']);
         await noOverflow();
         await page.screenshot({ path: `${shotDir}/todo-closed-${device}-${colorScheme}.png`, fullPage: true });
         await page.locator('#todo-open').click();
@@ -698,8 +853,8 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       assert.equal(await page.locator('#ticket-list').textContent(), 'No tickets');
       await tagSelect.selectOption('');
       assert.deepEqual(await ticketIds(), ['T17', 'T20']);
-      assert.equal(await page.locator('.ticket[data-id=T17] .ud-chip').getAttribute('class'), 'ud-chip ok');
-      assert.equal(await page.locator('.ticket[data-id=T20] .ud-chip').getAttribute('class'), 'ud-chip ok'); // "Done 2026-11-01" is green too.
+      assert.equal(await page.locator('.ticket[data-id=T17] .ud-st').getAttribute('class'), 'ud-st ok');
+      assert.equal(await page.locator('.ticket[data-id=T20] .ud-st').getAttribute('class'), 'ud-st ok'); // "Done 2026-11-01" is green too.
       await page.getByRole('button', { name: 'Open', exact: true }).click();
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
       // A ticket with no tags stays listed under All tags and does not throw when a tag is picked.
@@ -713,7 +868,7 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
       await page.getByRole('button', { name: 'Closed', exact: true }).click();
       assert.deepEqual(await ticketIds(), ['T17', 'T20', 'T71']);
-      assert.equal(await page.locator('.ticket[data-id=T71] .ud-chip').getAttribute('class'), 'ud-chip ok');
+      assert.equal(await page.locator('.ticket[data-id=T71] .ud-st').getAttribute('class'), 'ud-st ok');
       await page.getByRole('button', { name: 'Open', exact: true }).click();
       await page.evaluate(() => window.__emit('tickets', window.__docs.tickets));
       assert.deepEqual(await ticketIds(), ['T14', 'T21']);
@@ -742,7 +897,8 @@ test('Usage site: TODO rows, tabs, tickets, forecasts and safe refresh failures 
 
       await page.setViewportSize({ width: 1280, height: 900 });
       assert.equal(await page.locator('.page-tabs').evaluate((node) => getComputedStyle(node).position), 'static');
-      assert.ok((await page.locator('#work').boundingBox()).y < (await page.locator('#outlook').boundingBox()).y, 'Desktop: work above Limit outlook');
+      const workBox = await page.locator('#work').boundingBox();
+      assert.ok(workBox.x + workBox.width < (await page.locator('#outlook').boundingBox()).x, 'Desktop: work left of Limit outlook');
       const brand = await page.locator('#top').boundingBox(), tabs = await page.locator('.page-tabs').boundingBox();
       assert.ok(tabs.x > brand.x + brand.width && tabs.y < brand.y + brand.height && brand.y < tabs.y + tabs.height, 'Desktop brand and tabs share a row');
       await openDetail(page, 'usage-history');
@@ -825,6 +981,126 @@ test('TODO 287a: Latest exe card shows the version, IST date and added list as p
   }
 });
 
+test('TODO 412d: Usage title, meters, columns and Breaks labels', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-412d';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const title = 'Keep the full running title visible while checking drawing exports on a narrow screen';
+  const docs = {
+    queue: { next: ['412'], rows: [{ kind: 'build', id: 'king/412d', state: 'running' }] },
+    todo: { sections: [{ title: 'Whole TODO', items: [{ num: 412, title }] }] },
+    limits: { rows: [{ agent: 'Rook', window: '5h', used_pct: '24' }] },
+    breaks: { rows: [{ account: 'Rook', from: '2026-12-07T21:00+05:30', to: '2026-12-08T02:00+05:30' }] },
+  };
+  const { context, page, errors } = await openPage(browser, docs, { width: 412 });
+  t.after(() => context.close());
+  await page.clock.setFixedTime(new Date('2026-12-07T11:30+05:30'));
+  await page.reload();
+  await page.locator('#running-title').waitFor();
+
+  await t.test('running title and detail wrap, kickers read in sentence case', async () => {
+    const heading = page.locator('#running-title');
+    assert.equal(await heading.evaluate((node) => getComputedStyle(node).fontSize), '24px');
+    assert.equal(await heading.textContent(), title);
+    for (const selector of ['#running-title', '#running-detail']) {
+      const [wrap, overflow] = await page.locator(selector).evaluate((node) => {
+        const css = getComputedStyle(node);
+        return [css.whiteSpace, css.textOverflow];
+      });
+      assert.notEqual(wrap, 'nowrap');
+      assert.notEqual(overflow, 'ellipsis');
+    }
+    assert.equal(await heading.evaluate((node) => getComputedStyle(node).textWrap), 'balance');
+    assert.ok(await heading.evaluate((node) => node.offsetHeight > parseFloat(getComputedStyle(node).lineHeight)));
+    assert.equal(await page.locator('#work-title').evaluate((node) => getComputedStyle(node).fontSize), '16px');
+    assert.deepEqual(await page.locator('#usage .ud-kicker').evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).textTransform)), ['none', 'none', 'none']);
+    assert.equal(await page.locator('.ud-next').evaluate((node) => getComputedStyle(node).padding), '12px');
+    assert.equal(await page.locator('#next-summary strong').textContent(), 'Keep the full running title visible while checking…');
+  });
+
+  await t.test('labelled meters describe readings in Outlook and All limits', async () => {
+    assert.equal(await page.locator('#usage .ud-ring').count(), 0, 'no account rings');
+    await page.locator('#limits > summary').click();
+    for (const row of [page.locator('#outlook-list li[data-account=Rook]'), page.locator('#agents .ud-limit-detail').first()]) {
+      assert.equal(await row.locator('.ud-meter').count(), 2);
+      const meter = row.getByRole('meter', { name: '5 h' });
+      assert.equal(await meter.getAttribute('aria-valuenow'), '24');
+      assert.equal(await meter.getAttribute('aria-valuemin'), '0');
+      assert.equal(await meter.getAttribute('aria-valuemax'), '100');
+      assert.match(await row.locator('.ud-meter').last().textContent(), /Week\s*—/);
+    }
+    await page.locator('#limits > summary').click();
+  });
+
+  await t.test('desktop columns and phone order', async () => {
+    const work = page.locator('#work'), outlook = page.locator('#outlook');
+    const sections = ['#work', '#outlook', '#breaks', '.ud-usage-links', '#limits'];
+    for (const [width, height] of [[1280, 900], [412, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('#dashboard').evaluate((node) => { node.scrollTop = 0; });
+      const workBox = await work.boundingBox(), outlookBox = await outlook.boundingBox();
+      if (width === 1280) {
+        assert.equal(outlookBox.x - (workBox.x + workBox.width), 48, 'outlook begins 48px to the right of the work card');
+        for (const selector of ['.ud-usage-links', '#limits']) assert.equal((await page.locator(selector).boundingBox()).x, workBox.x);
+        assert.equal((await page.locator('#breaks').boundingBox()).x, outlookBox.x);
+      } else {
+        const boxes = await Promise.all(sections.map((selector) => page.locator(selector).boundingBox()));
+        assert.ok(boxes.every((box, i) => box.x === workBox.x && (!i || box.y >= boxes[i - 1].y + boxes[i - 1].height)), 'one column in the phone order');
+      }
+      const [name, short, week] = await page.locator('#outlook-list li[data-account=Rook]').evaluate((row) =>
+        [...row.children].map((child) => child.getBoundingClientRect().toJSON()));
+      assert.equal(short.y, week.y);
+      if (width === 1280) {
+        assert.deepEqual([short.width, week.width], [112, 112]);
+        assert.ok(short.x >= name.right);
+      } else {
+        assert.equal(short.x, name.x);
+        assert.ok(short.y >= name.bottom);
+      }
+      await fits(page);
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        const path = `${shotDir}/412d-usage-${width}-${colorScheme}.png`;
+        await page.screenshot({ path, fullPage: true });
+        const png = readFileSync(path);
+        assert.equal(png.readUInt32BE(16), width);
+        assert.ok(png.readUInt32BE(20) >= height);
+        t.diagnostic(path);
+      }
+    }
+  });
+
+  await t.test('now label clears the hour labels at 412px in week and day views', async (step) => {
+    await page.setViewportSize({ width: 412, height: 800 });
+    const chart = page.locator('#breaks-chart');
+    const boxes = () => chart.locator('svg').evaluate((svg) => {
+      const now = svg.querySelector('text.break-now');
+      const a = now.getBBox();
+      const hours = [...svg.querySelectorAll(':scope > text[text-anchor=middle]')];
+      return {
+        anchor: now.getAttribute('text-anchor'),
+        hours: hours.length,
+        overlap: hours.filter((label) => {
+          const b = label.getBBox();
+          return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        }).map((label) => label.textContent),
+      };
+    });
+    const week = await boxes();
+    await chart.getByRole('button', { name: 'Mon 7 December' }).click();
+    const day = await boxes();
+    await page.clock.setFixedTime(new Date('2026-12-07T23:55+05:30'));
+    await page.evaluate((breaks) => window.__emit('breaks', breaks), docs.breaks);
+    const late = await boxes();
+    step.diagnostic(`week ${JSON.stringify(week)}, day ${JSON.stringify(day)}, late day ${JSON.stringify(late)}`);
+    assert.deepEqual([week.anchor, day.anchor, late.anchor], ['start', 'start', 'end']);
+    assert.ok([week, day, late].every(({ hours }) => hours > 0), 'non-overlapping hour labels remain');
+    assert.deepEqual([week.overlap, day.overlap, late.overlap], [[], [], []], 'no overlaps in week, day or near the day end');
+  });
+  assert.deepEqual(errors, []);
+});
+
 test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async (t) => {
   const shotDir = process.env.SHOTS_DIR || mkdtempSync(join(tmpdir(), 'shots-353a-'));
   mkdirSync(shotDir, { recursive: true });
@@ -895,17 +1171,24 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(2).locator('[data-field=resets]').first().textContent(), ' · window not started');
       assert.deepEqual(await page.locator('#agents [data-field=cap_pct]').allTextContents(), ['No cap today', 'Today’s cap 50%', 'No cap today', 'No cap today']);
       assert.ok((await page.locator('#agents [data-field=at_reset_pct]').allTextContents()).includes(' · ~96% at reset'));
-      // TODO 397a: one ring per account (outer week, inner 5 h) coloured by the outlook's rule; one window = that ring only; none = a grey empty ring and "no data".
-      const ringTones = (i) => page.locator('#agents .ud-limit-detail').nth(i).locator('circle.v').evaluateAll((all) => all.map((c) => c.getAttribute('stroke')));
-      assert.equal(await page.locator('#agents .ud-ring').count(), 4);
-      assert.equal(await page.locator('#outlook-list li > .ud-ring:visible').count(), 4, 'the rings show in the Limit outlook rows, All limits closed');
-      assert.equal(await page.locator('#outlook-list li').nth(0).locator('circle.v').count(), 2);
-      assert.deepEqual([await ringTones(0), await ringTones(1), await ringTones(2)], [['var(--color-warn)', 'var(--color-bad)'], ['var(--color-ok)', 'var(--color-ok)'], ['var(--color-warn)', 'var(--color-ok)']]);
-      assert.equal(await page.locator('#agents .ud-limit-detail').nth(0).locator('circle.v').first().getAttribute('stroke-dasharray'), `${2 * Math.PI * 28 * .94} ${2 * Math.PI * 28}`);
+      // TODO 412d: two meters per account in both places, with the original outlook colours.
+      const meterBars = (row) => row.locator('.ud-meter-bar').evaluateAll((bars) => bars.map((bar) => [bar.style.getPropertyValue('--meter-fill'), bar.style.getPropertyValue('--meter-color')]));
+      for (const row of await page.locator('#agents .ud-limit-detail').all()) assert.equal(await row.locator('.ud-meter').count(), 2);
+      for (const row of await page.locator('#outlook-list li').all()) assert.equal(await row.locator('.ud-meter:visible').count(), 2);
+      for (const [account, expected] of [
+        ['Rook', [['85%', 'var(--color-bad)'], ['94%', 'var(--color-warn)']]],
+        ['Bishop', [['30%', 'var(--color-ok)'], ['48%', 'var(--color-ok)']]],
+        ['King', [['90%', 'var(--color-ok)'], ['96%', 'var(--color-warn)']]],
+      ]) {
+        assert.deepEqual(await meterBars(page.locator(`#outlook-list li[data-account=${account}]`)), expected);
+        assert.deepEqual(await meterBars(page.locator('#agents .ud-limit-detail').filter({ has: page.getByRole('heading', { name: account, exact: true, includeHidden: true }) })), expected);
+      }
       await page.evaluate(() => window.__emit('limits', { rows: window.__docs.limits.rows.filter((r) => r.agent === 'Rook' && r.window === 'week') }));
-      assert.deepEqual([await page.locator('#agents .ud-ring').count(), await page.locator('#agents .ud-ring circle.t').count(), await page.locator('#agents .ud-ring circle.v').count()], [4, 4, 1]);
+      assert.equal(await page.locator('#agents .ud-meter').count(), 2);
+      assert.equal(await page.locator('#agents .ud-meter[role=meter]').count(), 1);
+      assert.deepEqual(await meterBars(page.locator('#agents .ud-limit-detail').first()), [['', ''], ['94%', 'var(--color-warn)']]);
       assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).textContent(), 'Bishopno data');
-      assert.equal(await page.locator('#agents .ud-limit-detail').nth(1).locator('svg').getAttribute('aria-label'), 'Bishop: no data');
+      assert.equal(await page.locator('#outlook-list li[data-account=Bishop] .ud-meter').count(), 0);
       await page.evaluate(() => window.__emit('limits', window.__docs.limits));
       // "Updated" is the newest data time (the limits rows are fresh, the status 3 h old), not the hourly refresh alone.
       await page.evaluate(() => window.__emit('status', { ...window.__docs.status, lastUpdate: Date.now() - 3 * 3600e3 }));
@@ -956,7 +1239,8 @@ test('TODO 353a: Limit outlook, All limits, Running / Next / Done today', async 
       await noOverflow();
       await page.screenshot({ path: `${shotDir}/usage-390-${colorScheme}.png`, fullPage: true });
       await page.setViewportSize({ width: 1280, height: 900 });
-      assert.ok((await page.locator('#work').boundingBox()).y < (await page.locator('#outlook').boundingBox()).y);
+      const workBox = await page.locator('#work').boundingBox();
+      assert.ok(workBox.x + workBox.width < (await page.locator('#outlook').boundingBox()).x);
       await noOverflow();
       await page.screenshot({ path: `${shotDir}/usage-1280-${colorScheme}.png`, fullPage: true });
       await page.setViewportSize({ width: 1024, height: 800 });
@@ -1142,9 +1426,13 @@ test('TODO 397c: Breaks day zoom, navigation, bar details and redraw', async (t)
     await page.setViewportSize({ width: 450, height: 844 });
     await page.waitForFunction((old) => document.querySelector('#breaks-chart svg').getAttribute('viewBox') !== old, viewBox);
     assert.equal(await day(), 'Fri 4 December');
+    const focusedBar = chart.locator('.break-bar[data-account=Rook]');
+    await focusedBar.focus();
+    assert.equal(await focusedBar.evaluate((node) => node === document.activeElement), true, 'the break bar has focus before redraw');
     await svg.evaluate((node) => { node.dataset.beforeMinute = 'true'; });
     await page.clock.fastForward(60_000);
     assert.equal(await svg.getAttribute('data-before-minute'), null);
+    assert.equal(await focusedBar.evaluate((node) => node === document.activeElement), true, 'the break bar keeps focus after the 60 s redraw');
     assert.deepEqual(await times(), ['00:00-02:00', '09:00-18:00', '22:45-24:00']);
     assert.equal(await day(), 'Fri 4 December');
 
@@ -1161,7 +1449,7 @@ test('TODO 397c: Breaks day zoom, navigation, bar details and redraw', async (t)
 });
 
 test('TODO u3d: Usage fits at 412×800 with an open question and four limits in both themes', async (t) => {
-  const shotDir = 'mockups/shots-U3e';
+  const shotDir = process.env.SHOTS_DIR || 'mockups/shots-U3e';
   mkdirSync(shotDir, { recursive: true });
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   t.after(() => browser.close());
