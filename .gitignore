@@ -1,6 +1,7 @@
 node_modules/
 src-tauri/target/
 src-tauri/dwg2dxf/
+tools/sparrow-wasm/target/
 shots/
 shots-*/
 *.log

@@ -1,0 +1,27 @@
+[package]
+name = "sparrow-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# own workspace: nothing above this folder is a Rust workspace of ours
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Sparrow 0.3.0 (MIT) at the commit the TODO 424 bench measured; jagua-rs (MPL-2.0) pinned as Sparrow pins it
+sparrow = { git = "https://github.com/JeroenGar/sparrow", rev = "6186a79ecc33ba74a4b559b74eb68910c830e073" }
+jagua-rs = { version = "=2.0.0", features = ["spp"] }
+rand = "0.10"
+serde_json = "1.0"
+anyhow = "1.0"
+js-sys = "0.3"
+# the same version as wasm-bindgen-cli (build.mjs)
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
