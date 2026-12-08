@@ -5,45 +5,30 @@
 // anticlockwise about (0,0), then moved by (x_mm, y_mm).
 //
 // Sparrow shortens x and keeps y fixed, so its strip is D's turned by 90°: D = turn90(Sparrow) + (width_mm + t + SLACK / 2, −t).
-// It has no gap between parts: every outline goes in grown by t, a little over gap/2. Holes are not sent (jagua-rs refuses them in parts).
-import { offsetLoop, loopArea, loopPoints, reverseLoop, seg } from './contour.js';
-import { hull } from './nestshape.js';
+// The gap is jagua-rs's own min_item_separation t: it grows every part and shrinks the strip by t/2, so a part stays t from each edge
+// of the strip (the strip is 2t wider than the roll). Holes are not sent (jagua-rs refuses them in parts).
 import { polyAt, polyBox, clear } from './nest.js';
 
-const STEP = 4; // degrees per chord of a rounded corner
-const TOL = 0.02; // mm a part may read outside the roll (the chords above, f32 coordinates)
-// The chords of a rounded corner still lie gap/2 out. At least 0.05 mm, so parts never touch.
-const grownBy = (gap) => (Math.max(gap / 2, 0.05) + 0.001) / Math.cos(STEP / 2 * Math.PI / 180);
+const TOL = 0.02; // mm a part may read outside the roll (f32 coordinates)
+const sepOf = (gap) => Math.max(gap, 0.1); // parts never touch
 const used = (job) => job.parts.filter((p) => p.count > 0);
 // The strip's spare height, half to each side: a part exactly as wide as the roll must not touch both edges of the strip (jagua-rs refuses it).
 // shortcut: parts that fill the width exactly, gaps included, go side by side only for gaps of 0.1 to about 13 mm; scale this with the gap if it matters
 const SLACK = 0.01;
 const norm = (a) => ((a % 360) + 360) % 360;
 
-function grown(outer, t) {
-  const pts = outer.filter((p, i) => { const q = outer[(i + 1) % outer.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-9; });
-  const offset = (ring) => {
-    const loop = ring.map((p, i) => seg(p, ring[(i + 1) % ring.length]));
-    return offsetLoop(loopArea(loop) < 0 ? reverseLoop(loop) : loop, t, { corners: 'rounded' });
-  };
-  let r = offset(pts);
-  // shortcut: an outline with a slot narrower than the gap packs as its convex hull (its other hollows are lost), until offsetLoop can close slots
-  if (!r.ok) r = offset(hull(pts));
-  if (!r.ok) throw new Error(`a part's outline could not be grown by the gap: ${r.why}`);
-  return loopPoints(r.loop, STEP);
-}
-
 /** The job as jagua-rs's strip packing instance. Item ids are places in the list of parts with a count. */
 export function toSparrow(job) {
-  const t = grownBy(job.gap_mm);
+  const t = sepOf(job.gap_mm);
   return {
     name: 'roll',
     strip_height: job.width_mm + 2 * t + SLACK,
+    min_item_separation: t,
     items: used(job).map((p, id) => ({
       id,
       demand: p.count,
       orientation: { rotation: p.angles ? { mode: 'discrete', angles: p.angles.map((a) => norm(a - 90)) } : { mode: 'continuous' } },
-      shape: { type: 'simple_polygon', data: grown(p.outer, t) },
+      shape: { type: 'simple_polygon', data: p.outer },
     })),
   };
 }
@@ -61,13 +46,13 @@ export function nestRoll(solve, job, onShorter) {
   // a throw inside the callback is dropped by the wasm side; the final solution is read outside it, so a bad layout still shows
   const out = JSON.parse(solve(JSON.stringify(toSparrow(job)), job.time_ms, 42, (json) => take(JSON.parse(json))));
   if (out.error) throw new Error(out.error);
-  take(out);
+  try { take(out); } catch (e) { if (!best) throw e; } // a bad final layout keeps the last good one
   return best;
 }
 
 /** Sparrow's solution as D's result. Throws on a layout that leaves the roll or has two parts closer than the gap. */
 export function fromSparrow(solution, job) {
-  const t = grownBy(job.gap_mm), parts = used(job), placed = [];
+  const t = sepOf(job.gap_mm), parts = used(job), placed = [];
   let length_mm = 0;
   const placements = solution.layout.placed_items.map(({ item_id, transformation: { rotation, translation: [tx, ty] } }) => {
     const p = parts[item_id], turned = rotation + 90;
