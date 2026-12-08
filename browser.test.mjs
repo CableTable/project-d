@@ -20945,9 +20945,9 @@ try {
   });
 
   await step('TODO 418: his node-reduced DXF outlines open their nodes on double-click', async () => {
-    for (const [side, count] of [['LH', 15], ['RH', 26]]) {
-      const name = `${side}_NODE_REDUCED_3MM.dxf`;
-      await openGrips(readFileSync(join('fixtures', `${side}_NODE_REDUCED_3MM-original.dxf`)), name);
+    for (const [side, count, suffix] of [['LH', 15, ''], ['LH', 15, '-original'], ['RH', 26, ''], ['RH', 26, '-original']]) {
+      const name = `${side}_NODE_REDUCED_3MM${suffix}.dxf`;
+      await openGrips(readFileSync(join('fixtures', name)), name);
       const { P, n, closed } = bezierOf((await savedDoc()).entities[0]);
       assert.deepEqual([n, closed], [count, true], name);
       const mid = [0, 1].map((k) => (P[3][k] + 3 * P[4][k] + 3 * P[5][k] + P[6][k]) / 8);       // half way along the second segment: on the outline, off every node
@@ -21001,8 +21001,8 @@ try {
       await opens('Layout', mid);
       await opens('Layout again', mid);
       await opens('Layout, second press just off outline', mid, drift);
+      await closeTabs(/./);
     }
-    await closeTabs(/./);
   });
 
   await step('TODO 416b: Reduce nodes previews tolerance, cancels with Esc and commits one Undo on each tab', async () => {
