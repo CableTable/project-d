@@ -418,7 +418,7 @@ export function selfCrosses(loop, eps) {
 // ---------------------------------------------------------------- several loops, several steps
 
 /** Is the point inside the loop? (the loop sampled into a polygon) */
-function inside(pt, loop) {
+export function inside(pt, loop) {
   const poly = loopPoints(loop, 5);
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

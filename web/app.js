@@ -2469,7 +2469,8 @@ function openAutoPlanDialog(onSkip) {
   const d = curDoc(), lay = d?.lay;
   if (!lay) { note('Auto plan is on a layout tab. Use Add to layout or New layout'); return; }
   const st = lay.s, list = pickableParts(lay);
-  const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly }));
+  const parts = list.map(({ part, thumb }) => ({ id: part.id, name: part.name, w: part.w, h: part.h, thumb, part, area: () => partAreaCm2(part), outline: () => outlineOf(part).poly,
+    sparrowOutline: () => { const { poly, holePolys = [] } = outlineOf(part, true); return { id: part.id, outer: poly, holes: holePolys }; } }));
   // the title block stays where it is whatever print size a row sets: the search packs round it
   const tb = TB.titlePartOf(lay), box = tb && placedBox(tb, lay.placed.find((q) => q.partId === tb.id));
   // what the search is about; Apply refuses once it differs from the run's start (edited while the dialog was minimised)

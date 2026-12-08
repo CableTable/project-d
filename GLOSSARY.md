@@ -132,6 +132,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Lane**: A strip slit along a Jumbo roll, with its own print sheet repeat. Auto plan prefers cuts with lanes of equal width. Where: `rook-hq/runs63/grill-386.md` (TODO 386).
 
+**Sparrow**: The Auto plan Worker that looks for a shorter print length for the parts in D's roll row. It can run when Print size L Max is empty or greater than that row's length. Where: `DECISIONS.md`, Auto plan Sparrow (TODO 424b).
+
 **Strip step**: The distance in cm (5 unless changed) between the places Auto plan's split may cut a jumbo side or the roll width; the equal cut is tried too. Where: `web/autoplan.js` (`stripStep`); `rook-hq/runs61/grill-364e.md` Part A.
 
 **Jumbo view**: The read-only picture of the current print sheet cut from the Jumbo sheet or Jumbo roll, on screen (Print layout switch) or as a PDF page. Where: `rook-hq/runs61/grill-364c.md` (TODO 364c1). Avoid: sheet view.
