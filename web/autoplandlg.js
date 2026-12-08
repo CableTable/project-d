@@ -697,7 +697,7 @@ export function openAutoPlan(cfg) {
         const area = set?.gripTop === undefined ? cfg.grippers : usableArea({ ...set, sheetW: wMm, sheetH: hMm });
         previewScene = { w: wMm, h: hMm, area, placed, outlines, jumbo };
         text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
-          : `${size(w)} × ${size(ht)} cm · ${ups} ups`;
+          : `${sparrow ? sparrowSize(row) : `${size(w)} × ${size(ht)}`} cm · ${ups} ups`;
         const metrics = row || plan;
         text += ` · Utilisation ${percent(metrics.utilPct)}`;
         if (kind !== 'this') text += ` · ${unusedLabel(kind)} ${unusedText(kind, metrics)}`;
