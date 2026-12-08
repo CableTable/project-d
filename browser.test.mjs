@@ -13736,7 +13736,7 @@ try {
     };
     await page.evaluate(() => {
       const WorkerClass = window.Worker;
-      const fake = window.sparrowFake = { job: null, starts: 0, stops: 0, unavailable: false, emit: null, restore: () => { window.Worker = WorkerClass; } };
+      const fake = window.sparrowFake = { job: null, starts: 0, stops: 0, unavailable: false, emit: null, d: [], restore: () => { window.Worker = WorkerClass; } };
       window.Worker = class {
         constructor(url) {
           this.sparrow = url === 'sparrow-worker.js';
@@ -13757,6 +13757,7 @@ try {
                 placements: [{ partId: 'a', x: 5, y: 5, rot: 0 }, { partId: 'b', x: 75, y: 5, rot: 0 }] },
             ] } : { sheet: [], roll: [one] }) } });
             if (!input.noLimit) this.onmessage({ data: { type: 'done' } });
+            else fake.d.push(this);
           });
         }
         terminate() { if (this.sparrow) fake.stops++; }
@@ -13803,6 +13804,13 @@ try {
       await run(); await send(115); await sparrow.waitFor(); await shut();
       assert.equal((await worker()).stops, 3, 'Close terminates Sparrow');
       await open(); await sparrow.getByText('20.0 × 12.500').waitFor();
+      await run(); await send(115); await sparrow.waitFor();
+      await page.evaluate(() => window.sparrowFake.d.forEach((w) => w.onmessage({ data: { type: 'done', allTried: true } })));
+      await page.keyboard.press('Escape');
+      await becomes(() => t('ap-status').textContent(), 'Done: all tried');
+      assert.equal((await worker()).stops, 4, 'Esc after D is done terminates Sparrow');
+      assert.deepEqual([await t('ap-stop').isEnabled(), await chip.isVisible()], [false, false], 'and the run ends, with no Running chip');
+      await sparrow.getByText('20.0 × 12.500').waitFor();
 
       await t('ap-nolimit').uncheck(); await run(); await send(115); await sparrow.waitFor();
       await page.evaluate(() => window.sparrowFake.emit({ type: 'nest_roll_error', message: 'test failure' }));

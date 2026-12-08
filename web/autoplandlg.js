@@ -473,7 +473,7 @@ export function openAutoPlan(cfg) {
   if (oneAgain) perSetText.set(kept.partId, String(kept.perSet));
   const prevFocus = document.activeElement;
   let pool = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
-  let sparrowWorker = null, sparrowTimer = 0;
+  let sparrowWorker = null, sparrowTimer = 0, finishRun;
   let startedAt = 0, runStamp = null, minimisable = false;     // the run's start, what the parts were then, and whether it may be minimised
   let skipDone = false;                                         // New layout's Skip step was taken by Minimise
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
@@ -1052,7 +1052,7 @@ export function openAutoPlan(cfg) {
     const failed = (message) => { if (pool === active) end('Auto plan failed: ' + message); };
     const paintSoon = () => { if (!frame) frame = requestAnimationFrame(paint); };
     const showSparrow = () => { last.sparrow = candidate && candidate.h < dRoll?.h ? candidate : undefined; };
-    const finish = () => {
+    const finish = finishRun = () => {
       if (finished === workers && !sparrowWorker) end(capped ? `Stopped at ${CAP / 60000} min` : allTried ? 'Done: all tried' : 'Done');
     };
     const startSparrow = () => {
@@ -1201,7 +1201,7 @@ export function openAutoPlan(cfg) {
     if (e.key !== 'Escape' || dlg.querySelector('.numstep-menu:popover-open')) return;
     e.preventDefault(); e.stopPropagation();
     if (document.activeElement === search && search.value) { search.value = ''; filterParts(); }   // Esc in a filled search box only clears it
-    else if (pool && minimisable && ready.many) { stopSparrow(); minimise(); } // Esc stops Sparrow and minimises D's No time limit run
+    else if (pool && minimisable && ready.many) { stopSparrow(); finishRun(); minimise(); } // Esc stops Sparrow and minimises D's No time limit run; D already done: the run ends here
     else dismiss();
   };
 

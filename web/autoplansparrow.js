@@ -44,7 +44,7 @@ export function sparrowRow(job, roll, result, input) {
   const shapes = new Map(job.parts.map(({ id, outer }) => [id, outer]));
   const outlines = placements.map((p) => polyAt(shapes.get(p.partId), p.rot, p.x, p.y));
   if (outlines.some((poly) => {
-    const [x0, y0, x1, y1] = polyBox(poly), tol = 1e-4;
+    const [x0, y0, x1, y1] = polyBox(poly), tol = 0.02;         // sparrowroll.js's TOL: its strip is a hair wider than the roll
     return x0 < grip - tol || y0 < grip - tol || x1 > w * 10 - grip + tol || y1 > h * 10 - grip + tol;
   })) return null;
   if (input.fixed?.some((fixed) => {

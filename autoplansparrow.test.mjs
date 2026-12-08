@@ -55,3 +55,12 @@ test('TODO 424b: Sparrow placement rotates CCW about the origin and translates i
   assert.equal(sparrowRow(job, roll, result, { rollW: 20, printL: { min: 5 }, printW: { min: 5 } }), null);
   assert.equal(sparrowPlacements(job, { placements: result.placements.slice(1) }, roll.grip), null);
 });
+
+test('TODO 424b: a part the worker leaves a hair over the roll edge keeps its row, one further out does not', () => {
+  const job = sparrowJob(roll, parts, { rotations: [0, 90] });
+  const at = (x_mm) => sparrowRow(job, roll, { length_mm: 21, placements: [
+    { id: 'a', x_mm, y_mm: 0, angle_deg: 0 }, { id: 'a', x_mm: 20, y_mm: 0, angle_deg: 0 }, { id: 'b', x_mm: 42, y_mm: 0, angle_deg: 0 },
+  ] }, { rollW: 20 });
+  assert.ok(at(-0.005));                                        // the real worker's edge slack (sparrowroll.js)
+  assert.equal(at(-0.03), null);
+});
