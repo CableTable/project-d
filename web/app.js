@@ -6956,6 +6956,14 @@ function attachCanvasEvents() {
   let pan = null, drag = null, lrub = null, lmod = null, wheelAt = 0;                        // lrub: a rubber band started on an empty bit of a layout's sheet
   let areaPointer = null, areaUp = false;
   let press;       // TODO 418: where the last press was: the clicks pick there, so a double-click's nodes do too (its release may have slipped off the outline)
+  let outlineFirst;
+  const openPressedOutline = (e) => {
+    const p = press || e, first = outlineFirst;
+    outlineFirst = null;
+    const prior = first && first.press !== p && first.tab === curDoc() && Math.hypot(p.clientX - first.press.clientX, p.clientY - first.press.clientY) <= 4 ? first.press : null;
+    // A near miss can start a selection box. Only a box still waiting for its second corner can yield to Shape.
+    if (!areaUp || (selectionArea.open && prior)) openOutlineNodes(p, prior);
+  };
   const startArea = (e) => { selectionArea.down(e); areaPointer = e.pointerId; capture(c, e); };
   c.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -7123,6 +7131,7 @@ function attachCanvasEvents() {
     pan = null; c.classList.remove('panning');
   };
   c.addEventListener('pointerup', (e) => {
+    if (outlineFirst && outlineFirst.press === press && (drag?.moved || pdrag?.moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 4)) outlineFirst = null;
     if (e.button === 0 && areaPointer === e.pointerId) {
       areaPointer = null; areaUp = true;
       const d = selectionAreaDoc(), area = d && selectionArea.up(e);
@@ -7195,10 +7204,23 @@ function attachCanvasEvents() {
   });
   c.addEventListener('pointerup', (e) => { if (e.button === 0 && snapOneTaken) { snapOneTaken = false; snapOneEnd(); } });       // after the tool took its point (390)
   c.addEventListener('click', (e) => { const gh = e.target.closest && e.target.closest('[data-gap]'); if (!areaUp && gh && !state.setlen && state.tool !== 'measure') { if (gh.dataset.ask) note('Select a copy of the grid first'); else pickGap(gh.dataset.gap); } });
-  c.addEventListener('mousedown', (e) => { if (areaPointer === null && curLay() && e.button === 0 && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); } });       // layout selection rebuilds its SVG before dblclick can fire
+  c.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    // Layouts can replace the pressed SVG path before the browser delivers a click.
+    if (e.detail === 1) outlineFirst = areaPointer === null && state.tool === 'select' && press?.button === 0 ? { tab: curDoc(), press } : null;
+    if (areaPointer === null && curLay() && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); }
+  });
   let dblSeen;
-  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen) openOutlineNodes(press); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick
-  c.addEventListener('dblclick', (e) => { dblSeen = true; if (areaUp) return; if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; } if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); } if (!balDbl(e) && !shapeDblClick(e) && !textDblClick(e)) openOutlineNodes(press || e); });       // the double-click on a dimension's text edits it: its first click did not leave a hot grip (345b2)
+  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen) openPressedOutline(e); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick
+  c.addEventListener('dblclick', (e) => {
+    dblSeen = true;
+    if (!areaUp) {
+      if (drawLive() && state.draw.kind === 'pen' && DR.toolBusy(state.draw)) { state.msg = null; if (state.draw.pts.length < 2) drawCancel(); else drawFinish(); return; }
+      if (state.dimHot) { state.dimHot.g.cancelled = true; state.dimHot = state.dimDrag = null; paintOverlay(); }       // a double-click on dimension text edits the text (345b2)
+      if (balDbl(e) || shapeDblClick(e) || textDblClick(e)) return;
+    }
+    openPressedOutline(e);
+  });
   c.addEventListener('mousedown', (e) => { if (e.button === 0 && state.tool === 'text' && !e.target.closest('.texted, .zoombox, .contourpanel')) e.preventDefault(); });      // the click places a text: it must not take the focus from the box it opens
   c.addEventListener('pointercancel', () => { cancelSelectionArea(); areaPointer = null; if (state.penDrag) { state.penDrag = null; if (state.draw) { state.draw.cin = null; DR.toolPenDragEnd(state.draw); } } if (state.drawingRotate) state.drawingRotate.drag = null; if (state.grip && !state.grip.hot) gripCancel(); state.entityDrag = null; state.balDrag = null; if (state.text.drag) textDragEnd(true); if (gdrag) cancelGuideDrag(); if (pdrag) cancelPlacedDrag(); drag = null; lrub = null; lmod = null; state.dimDrag = null; hideRubber(); paintOverlay(); end(); });
   c.addEventListener('auxclick', (e) => e.preventDefault());
@@ -13131,13 +13153,16 @@ function shapeDelete() {
   note(`${label}: ${gone} removed${gone < m.size ? `, ${m.size - gone} kept (a polyline keeps at least 2 nodes, 3 when closed)` : ''}. Ctrl+Z takes it back`);
   return true;
 }
-/** Select double-click on an editable outline opens its nodes (TODO 416a). */
-function openOutlineNodes(e) {
+/** Select double-click on an editable outline opens its nodes. A nearby first press can hit the outline when the second misses (TODO 418). */
+function openOutlineNodes(e, prior) {
   if (state.tool !== 'select' || state.setlen || state.match || state.colourTool || textEditing()) return;
   const lay = curLay() && curDoc(), d = lay ? layObjDoc(lay) : editable();
   if (!d) return;
-  const i = hitAt(d, toDrawing(d, e.clientX, e.clientY), true), ent = d.raw.entities[i];
-  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || !SHP.nodesOf(ent).length) return;
+  const outlineAt = (p) => Ed.hitEntity(edIndex(d), ...toDrawing(d, p.clientX, p.clientY), pickTol(d), true);
+  let i = outlineAt(e);
+  if (i < 0 && prior) { e = prior; i = outlineAt(e); }
+  const ent = d.raw.entities[i];
+  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || lockedEnt(d, i) || !SHP.nodesOf(ent).length) return;
   if (lay) {
     const slot = d.at.get(ent), k = placedNow.findIndex((q) => q.src === 'loose' && q.i === slot);
     const hit = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-i]')).find(Boolean);

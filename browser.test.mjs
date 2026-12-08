@@ -20947,15 +20947,18 @@ try {
   await step('TODO 418: his node-reduced DXF outlines open their nodes on double-click', async () => {
     for (const [side, count] of [['LH', 15], ['RH', 26]]) {
       const name = `${side}_NODE_REDUCED_3MM.dxf`;
-      await openGrips(readFileSync(join('fixtures', name), 'latin1'), name);
+      await openGrips(readFileSync(join('fixtures', `${side}_NODE_REDUCED_3MM-original.dxf`)), name);
       const { P, n, closed } = bezierOf((await savedDoc()).entities[0]);
       assert.deepEqual([n, closed], [count, true], name);
       const mid = [0, 1].map((k) => (P[3][k] + 3 * P[4][k] + 3 * P[5][k] + P[6][k]) / 8);       // half way along the second segment: on the outline, off every node
       const tan = [0, 1].map((k) => P[6][k] + P[5][k] - P[4][k] - P[3][k]);
-      // a hand's double-click: held, apart, and the second release slips from 5 px beside the outline to 8 px (past the 7 px pick)
-      const slipped = async ([x, y]) => {
+      const offsetFromOutline = async ([x, y]) => {
         const p = await at(x, y), q = await at(x + tan[0] / 100, y + tan[1] / 100), len = Math.hypot(q.x - p.x, q.y - p.y);
-        const off = (d) => [p.x - (q.y - p.y) / len * d, p.y + (q.x - p.x) / len * d];
+        return (d) => [p.x - (q.y - p.y) / len * d, p.y + (q.x - p.x) / len * d];
+      };
+      // a hand's double-click: held, apart, and the second release slips from 5 px beside the outline to 8 px (past the 7 px pick)
+      const slipped = async (point) => {
+        const off = await offsetFromOutline(point);
         for (const clickCount of [1, 2]) {
           await page.mouse.move(...off(5)); await page.mouse.down({ clickCount }); await page.waitForTimeout(90);
           if (clickCount === 2) await page.mouse.move(...off(8));
@@ -20973,11 +20976,21 @@ try {
       await opens('outline', mid);
       await opens('node', P[3]);
       await opens('slipped release', mid, slipped);
+      // On an already selected outline, the first press turns on Rotate. The second press slips past the pick.
+      const drift = async (point) => {
+        const off = await offsetFromOutline(point);
+        await page.mouse.click(...off(0)); await frames();
+        await page.mouse.click(...off(5)); await frames();
+        await page.mouse.move(...off(8));
+        await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await frames();
+      };
+      await opens('second press just off outline', mid, drift);
       const p = await at(...mid); await page.mouse.click(p.x, p.y); await frames();
       await page.mouse.click(p.x, p.y); await frames();       // too slow for a double-click: selected, then rotate arrows
       assert.equal(await page.locator('.drawing-rotate-box').count(), 1, name);
       await opens('over the rotate arrows', mid);
       await typeCmd('compare'); await opens('Compare', mid); await opens('Compare, slipped release', mid, slipped);
+      await opens('Compare, second press just off outline', mid, drift);
       // Layout: nodes edit exists for loose objects only, so his outline is pasted in place as a part and exploded
       await page.locator('.dtab', { hasText: name }).click(); await frames();
       await typeCmd('all'); await page.keyboard.press('Control+c');
@@ -20987,6 +21000,7 @@ try {
       await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await frames();
       await opens('Layout', mid);
       await opens('Layout again', mid);
+      await opens('Layout, second press just off outline', mid, drift);
     }
     await closeTabs(/./);
   });
