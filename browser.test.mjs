@@ -45218,6 +45218,23 @@ try {
     } finally { await context.close(); }
   });
 
+  // TODO 424a: the real module Worker and .wasm, under the exe's CSP (serve.mjs sends it)
+  step('TODO 424a: the real Sparrow worker nests a 2-part job under the app CSP', async () => {
+    const msgs = await page.evaluate(() => new Promise((done) => {
+      const w = new Worker('./sparrow-worker.js', { type: 'module' }), got = [];
+      const end = (extra) => { clearTimeout(timer); w.terminate(); done(extra ? [...got, extra] : got); };
+      const timer = setTimeout(end, 20000, { type: 'timeout' });
+      w.onerror = (e) => end({ type: 'worker error', message: e.message });
+      w.onmessage = ({ data }) => { got.push(data); if (data.type !== 'nest_roll_progress') end(); };
+      const part = (id, x, y) => ({ id, outer: [[0, 0], [x, 0], [x, y], [0, y]], holes: [], count: 1, angles: [0, 90] });
+      w.postMessage({ type: 'nest_roll', job: { width_mm: 100, gap_mm: 3, time_ms: 1000, parts: [part('a', 40, 30), part('b', 50, 20)] } });
+    }));
+    const last = msgs.at(-1);
+    assert.equal(last.type, 'nest_roll_done', JSON.stringify(last));
+    assert.ok(msgs.length > 1 && msgs.slice(0, -1).every((m) => m.type === 'nest_roll_progress'), 'progress came before done');
+    assert.deepEqual(last.result.placements.map((p) => p.id).sort(), ['a', 'b']);
+  });
+
   const picked =pickSteps(steps, only, selectStep, until);
   const repeat = Number(process.env.BROWSER_REPEAT ?? 1);
   assert.ok(Number.isSafeInteger(repeat) && repeat > 0 && (repeat === 1 || (only && picked.length === 1)), 'BROWSER_REPEAT requires a positive count and a filter selecting one step');
