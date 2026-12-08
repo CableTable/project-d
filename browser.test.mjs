@@ -34460,7 +34460,9 @@ try {
     await page.screenshot({ path: `${shotDir}/todo156e2-layout-1024.png` });
     await page.setViewportSize({ width: 1440, height: 900 });
     // only the placed part selected: Rotate keeps its turn arrows (Angle prompt); nothing selected: it cycles the nest rotation
+    await frames();       // CI: the app re-lays out a frame after the resize back from 1024
     await page.locator('[data-group=parts] .part-hit:not(.ob)').first().click({ force: true });
+    await page.waitForFunction(() => document.querySelectorAll('[data-group=tools] .sel-box').length === 1, null, { timeout: 8000 });       // the part is selected before Rotate is typed
     await typeCmd('rotate'); await said(/^Angle <0\.00>/);
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     const nest0 = await t('rotate').inputValue(); await typeCmd('rotate');
