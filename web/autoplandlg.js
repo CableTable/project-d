@@ -452,6 +452,11 @@ export const planChipText = (ms, top) => `Auto plan ${planClock(ms)}${top ? ` ·
 /** Minimise: only a run with No time limit. */
 export const canMinimise = (running, noLimit) => !!running && !!noLimit;
 
+// The dialog fills the app window unless Restore was last pressed (TODO apfull).
+const SIZE_SAVED = 'pd-autoplan-size';
+export const autoPlanFull = (store) => { try { return (store || localStorage).getItem(SIZE_SAVED) !== 'restored'; } catch { return true; } };
+export const saveAutoPlanFull = (full, store) => { try { (store || localStorage).setItem(SIZE_SAVED, full ? 'full' : 'restored'); } catch { /* applies for this window */ } };
+
 /**
  * cfg: { layName, owner (the drawing; app.js switches to it), onChip(text | null) (the running chip), stamp() (what the parts are now; Apply refuses once it differs from the run's start), parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
  * align: the grid alignment, grippers: the usable area of the current sheet (mm, y down),
@@ -567,7 +572,7 @@ export function openAutoPlan(cfg) {
       pick();
     });
     const label = h('label', { class: 'nrow', 'data-testid': `ap-row-${i}` }, box, h('span', { class: 'nth' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
-      h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`));
+      h('span', { class: 'ntx' }, h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`)));
     return { row: h('div', { class: 'ap-part-row' }, label), countBox, box };
   });
   function showPerSet() {
@@ -578,6 +583,7 @@ export function openAutoPlan(cfg) {
     }
   }
   const partsHead = h('span', { class: 'lbl', 'data-testid': 'ap-parts-head' }, 'Parts');
+  const tickedText = h('span', { class: 'ap-ticked', 'data-testid': 'ap-ticked' });
   const search = h('input', { class: 'fld', type: 'text', placeholder: 'Search by name', 'aria-label': 'Search parts by name', 'data-testid': 'ap-search', autocomplete: 'off' });
   const noMatch = h('span', { class: 'lbl', 'data-testid': 'ap-nomatch', hidden: true });
   // rows that do not match hide, their ticks stay; the heading says how many ticked ones are hidden
@@ -588,6 +594,7 @@ export function openAutoPlan(cfg) {
     noMatch.hidden = !none;
     noMatch.textContent = none ? `No part matches "${text.trim()}"` : '';
     partsHead.textContent = partsHeading(cfg.parts, ticked, text);
+    tickedText.textContent = `${chosen.length} of ${cfg.parts.length} ticked`;
   };
   search.addEventListener('input', filterParts);
   let view = 'sheet', pointer = null, previewed, previewScene;
@@ -601,14 +608,10 @@ export function openAutoPlan(cfg) {
   const legend = h('div', { class: 'lbl ap-preview-legend', hidden: true });
   const redraw = () => drawPlanPreview(canvas, previewScene);
   const previewResize = new ResizeObserver(redraw);
-  const left = h('div', { class: 'pd-left' },
-    partsHead,
+  const partsCol = h('div', { class: 'pd-left ap-parts' },
+    h('div', { class: 'ap-parts-top' }, partsHead, tickedText),
     list.length ? search : null, list.length ? noMatch : null,
-    list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
-    h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
-    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep,
-    h('label', { class: 'row nolimit' }, noLimit, h('span', null, 'No time limit (runs till you press Stop)')),
-    h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend));
+    list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'));
 
   const partText = h('span', { 'data-testid': 'ap-part' });
   const jumbo = [cfg.jumboL > 0 && cfg.jumboW > 0 && `sheet ${n(cfg.jumboL)} × ${n(cfg.jumboW)} cm`, cfg.rollW > 0 && `roll ${n(cfg.rollW)} cm`].filter(Boolean).join(' · ');
@@ -629,12 +632,18 @@ export function openAutoPlan(cfg) {
   const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true }, h('thead', null, headRow), body);
   const none = h('span', { class: 'lbl', 'data-testid': 'ap-none' }, 'Press Run to search.');
   const stale = h('span', { class: 'apstale', 'data-testid': 'ap-stale', hidden: true });
-  const right = h('div', { class: 'pd-right' }, partText,
-    h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
+  const settings = h('div', { class: 'pd-left ap-settings' },
+    h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
+    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep,
+    h('label', { class: 'row nolimit' }, noLimit, h('span', null, 'No time limit (runs till you press Stop)')),
     h('span', { class: 'lbl' }, 'Spacing'), spacing, offsetField,
     ranges,
     h('label', { class: 'row swrow' }, h('span', null, 'Multiple print sizes'), multi),
-    more, countText, warn, stale, none, table);
+    more);
+  const right = h('div', { class: 'pd-right' }, partText,
+    h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
+    h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend),
+    countText, warn, stale, none, table);
 
   const bar = h('div', { class: 'pbar', role: 'progressbar', 'aria-label': 'Auto plan progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', style: 'flex:1;max-width:320px' }, h('i', { style: 'width:0%' }));
   const status = h('span', { class: 'mono', 'data-testid': 'ap-status' });
@@ -645,12 +654,19 @@ export function openAutoPlan(cfg) {
 
   const cancelBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-cancel', hidden: true, onclick: () => { count(); runBtn.focus(); } }, 'Cancel');
 
+  let full = autoPlanFull();
+  const sizeBtn = h('button', { class: 'btn sm', type: 'button', 'data-testid': 'ap-size', onclick: () => { full = !full; saveAutoPlanFull(full); showSize(); } });
+  const showSize = () => {
+    dlg.classList.toggle('full', full);
+    sizeBtn.replaceChildren(h('span', { 'aria-hidden': 'true' }, full ? '❐ ' : '⛶ '), full ? 'Restore' : 'Full screen');
+  };
   const dlg = h('div', { class: 'pdlg autoplandlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Auto plan', 'data-testid': 'ap-dialog', 'data-state': 'idle' },
-    h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }),
+    h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }), sizeBtn,
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, icon('close', 14))),
-    h('div', { class: 'pd-body' }, left, right),
+    h('div', { class: 'pd-body' }, h('div', { class: 'ap-side' }, partsCol, settings), right),
     h('div', { class: 'pd-footer' }, bar, status, elapsed, h('span', { style: 'flex:1' }),
       h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, minBtn, stopBtn, runBtn));
+  showSize();
   const back = h('div', { class: 'pdlg-back' }, dlg);
 
   function updatePreview(focus = document.activeElement) {

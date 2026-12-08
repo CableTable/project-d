@@ -14377,6 +14377,89 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO apfull: Auto plan fills the window in three columns, Restore is remembered, 25 parts have thumbnails and scroll', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan full');
+    for (let i = 1; i <= 25; i++) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 40 + i * 4, 30 + (i % 5) * 8, i % 4 * 3));
+      made.parts[`f${i}`] = makePart(`f${i}`, `Full part ${i}`, doc, 1);
+      made.placed.push({ partId: `f${i}`, x: (i % 5) * 150, y: Math.floor(i / 5) * 70, rot: 0, mirrorX: false, mirrorY: false });
+    }
+    Object.assign(made.s, { gridPart: 'f1', jumboL: 123, jumboW: 42, rollW: 0 });       // a roll would add the slow Sparrow row
+    await t('picker').setInputFiles({ name: 'plan-full.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-full.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), size = t('ap-size');
+    const open = async () => { await page.locator('[data-tool=autoplan]').click(); await dlg.waitFor(); };
+    const box = async () => { const b = await dlg.boundingBox(); return [b.x, b.y, b.width, b.height].map(Math.round); };
+    const columns = () => dlg.evaluate((el) => ['.ap-parts', '.ap-settings', '.pd-right'].map((s) => {
+      const c = el.querySelector(s), r = c.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), wide: c.scrollWidth - c.clientWidth };
+    }));
+    await page.evaluate(() => localStorage.removeItem('pd-autoplan-size'));
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await open();
+    await becomes(box, [0, 0, 1366, 768], 'opens filling the window');
+    await becomes(() => size.textContent(), '❐ Restore');
+    const [parts, settings, right] = await columns();
+    assert.ok(parts.x < settings.x && settings.x < right.x && parts.y === settings.y && settings.y === right.y, 'Parts | Settings | Preview + results');
+    assert.ok(parts.width >= 300 && parts.width <= 360 && settings.width >= 320 && settings.width <= 380 && right.width >= 420, `widths ${parts.width} ${settings.width} ${right.width}`);
+    assert.deepEqual([parts.wide, settings.wide, right.wide], [0, 0, 0], 'no column scrolls sideways');
+    const rows = t('ap-list').locator('.nrow'), count = await rows.count();
+    assert.ok(count >= 25, 'at least the 25 parts of this layout');
+    assert.equal(await t('ap-list').locator('.nth img').count(), count, 'every row has its thumbnail');
+    await becomes(() => t('ap-ticked').textContent(), `1 of ${count} ticked`);
+    assert.ok(await t('ap-list').evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto'), 'the list scrolls');
+    await t('ap-list').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await becomes(() => rows.last().isVisible(), true);
+    assert.equal(await dlg.locator('.ap-parts').evaluate((el) => el.scrollTop), 0, 'only the list scrolled');
+    await t('ap-list').evaluate((el) => { el.scrollTop = 0; });
+    mkdirSync('shots-apfull', { recursive: true });
+    const shots = async (name) => {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `shots-apfull/${name}-${theme}.png` });
+      }
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'run complete');
+    await shots('1366-run');
+    await t('ap-mode-sets').click();
+    for (const name of ['Full part 2', 'Full part 3']) await t('ap-list').getByRole('checkbox', { name, exact: true }).check();
+    await becomes(() => t('ap-ticked').textContent(), `3 of ${count} ticked`);
+    assert.equal((await columns())[0].wide, 0, 'the count boxes fit in the Parts column');
+    await shots('1366-sets');
+    await t('ap-mode-fill').click();
+
+    await size.click();
+    await becomes(box, [133, 16, 1100, 736], 'Restore: the earlier size');
+    await becomes(() => size.textContent(), '⛶ Full screen');
+    assert.deepEqual((await columns()).map((c) => c.wide), [0, 0, 0], 'restored: no column scrolls sideways');
+    await shots('1366-restored');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await open();
+    await becomes(box, [133, 16, 1100, 736], 'Restore is remembered');
+    await size.click();
+    await becomes(box, [0, 0, 1366, 768]);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await open();
+    await becomes(box, [0, 0, 1366, 768], 'full screen is remembered');
+
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await becomes(box, [0, 0, 1920, 1080]);
+    await shots('1920');
+    await page.setViewportSize({ width: 1024, height: 700 });
+    const [p, s, r] = await columns();
+    assert.ok(p.x === s.x && s.y > p.y && r.x > p.x, 'under 1180 px Parts and Settings stack in one column');
+    assert.deepEqual([p.wide, s.wide, r.wide], [0, 0, 0]);
+    await shots('1024');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
   await step('TODO 395: Auto plan previews the hovered or focused row, applies on click, and shows the Jumbo cut', async () => {
     await closeTabs(/./);
     const doc = newDoc(4);
