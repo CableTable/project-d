@@ -14,7 +14,7 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL, usableArea } from './layout.js';
-import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
+import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver, sizeReading, sideReading, splitReading } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -2269,13 +2269,33 @@ function renderJumbo() {
     ...(columns[0] || []).map(({ n }, i) => h('tr', null, h('th', { scope: 'row' }, '/' + n), columns.map((c) => h('td', null, c[i].cm.toFixed(2))))));
   ui.divMore.textContent = ui.moreDivs ? 'Show /2 to /5 only' : 'Show /6 to /16';
   ui.divMore.setAttribute('aria-pressed', String(!!ui.moreDivs));
+  paintMaterial();
+}
+
+/** TODO 428: the Material box in the panel lists the saved materials (as New layout does) and shows the one whose sizes the layout has, else Custom. */
+function paintMaterial() {
+  const mats = loadMaterials();       // null: storage blocked, only Custom
+  const hit = mats && MT.findSizes(mats.list, { l: state.jumboL, w: state.jumboW, roll: state.rollW });
+  ui.matSel.replaceChildren(...materialOptions(mats ? mats.list : [], 'Custom'));
+  ui.matSel.value = hit ? hit.name : '';
+  ui.matSel.disabled = !mats;
+}
+/** A pick sets Sheet L, Sheet W and Roll width together as one undo step (rollLen stays); Custom changes nothing. */
+function pickPanelMaterial() {
+  const m = loadMaterials()?.list.find((o) => o.name === ui.matSel.value);
+  if (!m || !curLay()) { renderJumbo(); return; }
+  pushLay(curDoc(), null, '', 'Jumbo size');       // no key: a pick never merges with a field edit
+  [state.jumboL, state.jumboW, state.rollW] = [m.l, m.w, m.roll];
+  settingChanged('jumboL'); syncFields();
 }
 
 function buildJumboSection() {
+  ui.matSel = h('select', { class: 'fld', 'data-testid': 'panel-material', 'aria-label': 'Material', onchange: pickPanelMaterial });
   ui.divTable = h('table', { class: 'divtable mono', 'data-testid': 'divisions', 'aria-label': 'Divisions of the jumbo, cm' });
   ui.divMore = h('button', { class: 'btn sm', type: 'button', 'data-testid': 'divisions-more', onclick: () => { ui.moreDivs = !ui.moreDivs; renderJumbo(); } });
   return ui.jumboSec = h('section', { 'data-testid': 'jumbo-panel' },
     h('h2', { class: 'sec' }, 'Jumbo'),
+    h('label', { class: 'field' }, 'Material', ui.matSel),
     h('span', { class: 'lbl' }, 'Jumbo sheet, cm (0 = none)'),
     h('div', { class: 'grid2' }, jumboField('Sheet L', 'jumboL'), jumboField('Sheet W', 'jumboW')),
     ui.jumboPair = h('span', { class: 'lbl warn', role: 'alert', hidden: true, 'data-testid': 'jumbo-pair' }, JUMBO_PAIR),
@@ -2324,6 +2344,7 @@ function buildSizeSection() {
     ui.autoPlanBtn = h('button', { class: 'btn', type: 'button', title: 'Search ups, gaps and grippers for the best print sizes', 'data-testid': 'autoplan', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
     ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
     ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
+    ui.sizeSplit = h('div', { class: 'lbl', 'data-testid': 'size-split' }),
     ui.roundedSize = h('div', { class: 'sizeplans', role: 'group', 'aria-label': 'Rounded up print size', 'data-testid': 'rounded-size' },
       h('span', null, 'Rounded up:'),
       h('div', { class: 'grid2' }, ui.roundedL = roundedSizeField('L', 'w', 'minW'), ui.roundedW = roundedSizeField('W', 'h', 'minH')),
@@ -2419,16 +2440,22 @@ function renderSizes() {
   ui.sizeMsg.hidden = on;
   ui.autoPlanBtn.disabled = !on;
   ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
-  ui.sizeNeed.hidden = ui.roundedSize.hidden = !on;
+  ui.sizeNeed.hidden = ui.sizeSplit.hidden = ui.roundedSize.hidden = !on;
   ui.sizeSheet.hidden = !on || !c.sheet;
   ui.sizeRoll.hidden = !on || !c.roll;
   if (!c) { if (lay) lay.s.roundedPrintSize = null; return; }
-  const { s, part, n, sheet, roll } = c, L = layout, grid = !!(L.cols && L.rows);
+  const { s, part, n, sheet, roll } = c, L = layout, grid = L.count > 0;       // the grid formula only while the live grid placed copies
   if (!on && !s.roundedPrintSize) return;
-  const boxes = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p)); // no live grid: the box round the copies on the sheet
-  const side = (i) => Math.max(...boxes.map((b) => b[i + 2])) - Math.min(...boxes.map((b) => b[i]));
-  const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gridOffset ? L.gapX : s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
-  const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gridOffset ? L.gapY : s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  // else the real outlines of the copies on the sheet (what offSheet and the canvas use), not their turned boxes
+  const pts = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).flatMap((p) => PL.outlinePoints(lay.parts[p.partId], p, s.sheetH));
+  if (!grid && !pts.length) {       // no copies to size: the saved rounded size stays for the next time there are
+    ui.sizeNeed.textContent = 'Print size needed: -';
+    ui.roundedSize.hidden = ui.sizeSplit.hidden = ui.sizeSheet.hidden = ui.sizeRoll.hidden = ui.gripOverlap.hidden = true;
+    return;
+  }
+  const side = (i) => Math.max(...pts.map((q) => q[i])) - Math.min(...pts.map((q) => q[i]));
+  const needW = pts.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols, L.partW, s.gridOffset ? L.gapX : s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
+  const needH = pts.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows, L.partH, s.gridOffset ? L.gapY : s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
   const edited = s.roundedPrintSize;
   if (edited && (Math.abs(edited.needW - needW) > TOL || Math.abs(edited.needH - needH) > TOL)) s.roundedPrintSize = null;
   if (!on) return;
@@ -2441,7 +2468,11 @@ function renderSizes() {
   ui.gripOverlap.textContent = overlap > 0 ? `Parts overlap the gripper by ${overlap} mm` : '';
   const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW: size.w, needH: size.h, perSheet: n, partArea: partAreaCm2(part) };
   const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
-  ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
+  ui.sizeNeed.textContent = `Print size needed: ${sizeReading(needW, needH, ' cm')}`;
+  // read only: the Print layout tab's Gripper and Gap boxes change it; free-placed copies have no gap column (gaps "-")
+  const split = (label, need, partsMm, grips) => h('div', null, splitReading(label, need, partsMm / 10, grips, pts.length ? null : undefined));
+  ui.sizeSplit.replaceChildren(split('Width', needW, pts.length ? side(0) : L.cols * L.partW, [s.gripLeft, s.gripRight]),
+    split('Height', needH, pts.length ? side(1) : L.rows * L.partH, [s.gripTop, s.gripBottom]));
   const card = (kind, p, i, summary, ...details) => h('div', { class: 'sizeplan', title: [`Cut use ${pct(p.cutPct)}`, ...details.filter(Boolean)].join('\n'), 'data-testid': 'size-plan' },
     h('button', { class: p.best ? 'btn sm primary' : 'btn sm', type: 'button', title: 'Set the print sheet to this size', 'data-testid': `use-${kind}-${i}`, onclick: () => useSheetSize(kind, i, p) }, `${cm(p.w)} × ${cm(p.h)} cm` + (p.best ? ' · best' : '')),
     h('span', { class: 'lbl' }, `${summary} · Part use ${pct(p.partPct)}`));
@@ -2863,6 +2894,8 @@ function freshLayout(base) {
   for (let n = 2; names.has(name); n++) name = base + ' ' + n;
   return { name, path: null, dirty: false, lay: LD.newLayout(name) };
 }
+/** The <option>s of a Material box: `first` (value '') then one per saved material (New layout and the panel share it). */
+const materialOptions = (list, first) => [h('option', { value: '' }, first), ...list.map((m) => h('option', { value: m.name }, m.name))];
 /** TODO 377: the saved materials on this PC ({ list, last } with the last one used), or null when the storage is blocked. */
 function loadMaterials() {
   let raw, last;
@@ -2917,7 +2950,7 @@ function askJumbo() {
     const sel = h('select', { class: 'fld', 'data-testid': 'jumbo-material', 'aria-label': 'Material' });
     const del = button('delete', 'Delete');
     const paintMaterials = (pick) => {
-      sel.replaceChildren(h('option', { value: '' }, 'None'), ...mats.list.map((m) => h('option', { value: m.name }, m.name)));
+      sel.replaceChildren(...materialOptions(mats.list, 'None'));
       sel.value = mats.list.some((m) => m.name === pick) ? pick : '';       // a gone or bad last one = None
       del.disabled = !sel.value;
     };
@@ -6203,8 +6236,8 @@ function dimensions() {
   const out = [
     s('path', { class: 'dim', d: `M0 -6v-38M${W} -6v-38M0 -34h${W}` }),
     s('path', { class: 'dim', d: `M-6 0h-38M-6 ${H}h-38M-34 0v${H}` }),
-    s('text', { class: 'dim-text', x: W / 2, y: -42, 'text-anchor': 'middle' }, W),
-    s('text', { class: 'dim-text', x: -42, y: H / 2, 'text-anchor': 'middle', transform: `rotate(-90 -42 ${H / 2})` }, H),
+    s('text', { class: 'dim-text', x: W / 2, y: -42, 'text-anchor': 'middle' }, sideReading(W)),
+    s('text', { class: 'dim-text', x: -42, y: H / 2, 'text-anchor': 'middle', transform: `rotate(-90 -42 ${H / 2})` }, sideReading(H)),
   ];
   const b = selBoxDown();
   if (b) {

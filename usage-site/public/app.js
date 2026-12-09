@@ -525,6 +525,82 @@ function drawQuestions() {
   document.getElementById('questions').append(box);
 }
 
+// "Run": Rook's asks (`runasks` docs, written by the PC only). A tap sends the id alone (control/run); the PC runs the line it stored itself. File text goes in by textContent.
+let runAsks = [], writeControl;
+const sentRuns = new Map(), runErrors = new Map(), openOut = new Set(); // sentRuns: id -> the state it had when tapped ("sent" until that changes)
+const plain = (tag, cls, text) => { const e = el(tag, cls); e.textContent = text; return e; }; // no el() renaming of Pip / Rowan
+const runBox = el('section', 'ud-message'), runList = el('div', 'ud-asks');
+runBox.append(el('h3', null, 'Run'), runList);
+function drawRunAsks() {
+  for (const [id, state] of sentRuns) if (runAsks.find((a) => a.id === id)?.state !== state) sentRuns.delete(id);
+  runList.replaceChildren();
+  if (!runAsks.length) runList.append(el('p', 'ud-muted', 'No asks from Rook'));
+  for (const { id, why, cmd, state, code, out } of runAsks) {
+    const row = el('div', 'ud-ask'), head = el('p'), tone = { open: 'warn', running: 'info', done: 'ok', failed: 'bad' }[state] || 'muted';
+    head.append(plain('strong', null, id), ' ', plain('span', 'ud-chip ' + tone, state === 'open' && sentRuns.has(id) ? 'sent' : state));
+    if (code != null && (state === 'done' || state === 'failed')) head.append(' ', plain('span', 'ud-muted', 'exit ' + code));
+    row.append(head, plain('p', 'ud-muted', why ?? ''), plain('code', null, cmd ?? ''));
+    if (state === 'open') {
+      const run = el('button', null, sentRuns.has(id) ? 'sent' : 'Run');
+      run.type = 'button'; run.disabled = sentRuns.size > 0; // one control/run doc: a second tap would overwrite the first
+      run.addEventListener('click', async () => {
+        sentRuns.set(id, state); runErrors.delete(id); drawRunAsks();
+        try { await writeControl('run', { id, at: serverTimestamp() }); }
+        catch (e) { sentRuns.delete(id); runErrors.set(id, 'Not sent: ' + e.message); }
+        drawRunAsks();
+      });
+      row.append(run);
+      if (runErrors.has(id)) row.append(el('p', 'ud-hit', runErrors.get(id)));
+    } else if ((state === 'done' || state === 'failed') && out) {
+      const fold = el('details', 'ud-fold');
+      fold.open = openOut.has(id);
+      fold.addEventListener('toggle', () => { if (fold.open) openOut.add(id); else openOut.delete(id); });
+      fold.append(el('summary', null, 'Output'), plain('pre', 'ud-out', out)); row.append(fold);
+    }
+    runList.append(row);
+  }
+}
+
+// "Pace block": the label comes from `status/pace` (written back by the PC), never from what was just sent.
+let pace = null, paceSending = false;
+const paceBox = el('section', 'ud-message'), paceState = el('strong'), paceNote = el('span', 'ud-muted'), paceError = el('p', 'ud-hit');
+const paceForm = el('form', 'ud-answer'), paceSelect = el('select'), paceOff = el('button', null, 'Turn off'), paceOn = el('button', null, 'Turn on');
+const weekOption = new Option('', 'week');
+paceSelect.setAttribute('aria-label', 'Turn off for'); paceSelect.append(new Option('1 hour', '1h'), new Option('3 hours', '3h'));
+paceOn.type = 'button'; paceForm.append(paceSelect, paceOff);
+const paceLine = el('p');
+paceLine.append(paceState, ' ', paceNote);
+paceBox.append(el('h3', null, 'Pace block'), paceLine, paceForm, paceOn, paceError);
+function rookWeekReset(now = Date.now()) {
+  const row = data.limits.find((r) => accountName(r.agent) === 'rook' && r.window === 'week');
+  const reset = row ? windowReading('Rook', row)[1] * 1000 : NaN;
+  return reset > now ? reset : null;
+}
+function drawPace() {
+  const now = Date.now(), until = pace?.until?.toMillis?.(), off = until > now, reset = rookWeekReset(now);
+  paceState.textContent = !pace ? 'Not reported yet' : off ? 'Off till ' + noComma((isTodayIst(new Date(until).toISOString()) ? HM : WEEKDAY_HM).format(until)) + ' IST' : 'On';
+  paceNote.textContent = paceSending ? 'sending' : '';
+  paceForm.hidden = off; paceOn.hidden = !off;
+  paceOff.disabled = paceOn.disabled = paceSelect.disabled = paceSending;
+  if (reset) {
+    const text = 'Till Rook’s week reset (' + noComma(WEEKDAY_HM.format(reset)) + ' IST)';
+    if (weekOption.textContent !== text) weekOption.textContent = text;
+    if (!weekOption.isConnected) paceSelect.append(weekOption);
+  } else weekOption.remove();
+}
+async function sendPace(until) {
+  paceError.textContent = '';
+  try { await writeControl('paceok', { until }); } catch (e) { paceError.textContent = 'Not sent: ' + e.message; }
+}
+paceForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const until = paceSelect.value === 'week' ? rookWeekReset() : Date.now() + (paceSelect.value === '1h' ? 1 : 3) * 3600e3;
+  if (until) sendPace(new Date(until));
+});
+paceOn.addEventListener('click', () => sendPace(null));
+document.getElementById('questions').append(runBox, paceBox);
+drawRunAsks(); drawPace();
+
 function renderWork() {
   const queue = document.getElementById('work-list'), today = document.getElementById('done-list');
   const old = today.querySelector('details.ud-fold'); if (old) workFoldOpen = old.open;
@@ -606,7 +682,7 @@ function drawRelease(value) {
 }
 
 function draw() {
-  drawLimits(data.limits); drawDispatch(); drawTokenChart();
+  drawLimits(data.limits); drawDispatch(); drawTokenChart(); drawPace();
   drawRuns(data.runs);
   const groups = new Map();
   for (const r of data.runs) {
@@ -660,7 +736,7 @@ function showStatus() {
   else if (pending?.requestedAt != null && errorAt > pending.requestedAt) finishUpdate('');
 }
 setInterval(showStatus, 10_000);
-setInterval(() => { drawDispatch(); drawLimits(data.limits); }, 60_000); // a break ends on its own
+setInterval(() => { drawDispatch(); drawLimits(data.limits); drawPace(); }, 60_000); // a break ends on its own
 
 if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   message.textContent = 'Setup needed: fill the placeholders in firebase-config.js.';
@@ -668,6 +744,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
 } else {
   const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
   addAnswer = (n, text) => addDoc(collection(db, 'answers'), { n, text, at: serverTimestamp() });
+  writeControl = (name, value) => setDoc(doc(db, 'control', name), value);
   const provider = new GoogleAuthProvider();
   let subscriptions = [];
   function stopListening() { subscriptions.forEach((stop) => stop()); subscriptions = []; }
@@ -696,7 +773,8 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
     document.querySelector('#usage dialog[open]')?.close();
     document.getElementById('limits').open = false;
     data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] }; queueNext = []; queueNextWords = []; queueNextFrom = ''; queueUpdated = ''; docs = {};
-    drawTodo([]); drawTickets(); renderWork(); drawQuestions(); drawRookStuck(); drawRelease();
+    runAsks = []; pace = null; paceSending = false; sentRuns.clear();
+    drawTodo([]); drawTickets(); renderWork(); drawQuestions(); drawRookStuck(); drawRelease(); drawRunAsks(); drawPace();
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
     if (!user) return;
@@ -725,6 +803,10 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         showStatus(); draw();
       }, report));
     }
+    const listen = (ref, fn) => subscriptions.push(onSnapshot(ref, { includeMetadataChanges: true }, (snapshot) => { if (!snapshot.metadata.fromCache) fn(snapshot); }, report));
+    listen(collection(db, 'runasks'), (s) => { runAsks = s.docs.map((d) => ({ id: d.id, ...d.data() })); drawRunAsks(); });
+    listen(doc(db, 'status', 'pace'), (s) => { pace = s.data() || null; drawPace(); });
+    listen(doc(db, 'control', 'paceok'), (s) => { paceSending = s.exists(); drawPace(); });
   });
   refreshButton.addEventListener('click', async () => {
     if (pending || !allowed) return;

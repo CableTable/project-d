@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlan, countCombos, printSizeFits } from './web/autoplan.js';
 import { planCells } from './web/autoplandlg.js';
-import { needCm, sheetPlans, rollPlans } from './web/printsize.js';
+import { needCm, sheetPlans, rollPlans, roundUpHalf } from './web/printsize.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
 const r = (min, max = min, step = 1) => ({ min, max, step });
@@ -20,6 +20,35 @@ test('TODO 405: one-part Auto plan can find a grid by reducing the larger gap mi
   const [near] = autoPlan({ ...input, tolerance: 0.07 }).sheet;
   assert.ok(near?.near);
   assert.deepEqual([near.parts, near.strips[0].gapX, near.strips[0].gapY], [2, 4.93, 4.93]);
+});
+
+test('TODO 427a: a near row on a lower 0.5 step is kept without a better utilisation; Tolerance 0 gives none', () => {
+  // 3 x 3 ups on the 67 cm roll: best legal row 3 lanes turned, 23 along. The 2-lane turned-back row at 22.5 along (util 52 < 76.3) has other lanes: not kept
+  const input = { partL: 67, partW: 65, upsAcross: r(1, 3), upsAlong: r(1, 4), gapX: r(4), gapY: r(3), grip: r(10), rollW: 67, tolerance: 0.5 };
+  const { roll } = autoPlan(input), [first] = roll, s0 = first.strips[0];
+  assert.deepEqual([s0.n, s0.turned, s0.along, first.near], [3, true, 23, undefined]);
+  assert.ok(!roll.some((p) => p.near && p.strips[0].along < s0.along && p.utilPct < first.utilPct), 'no worse near row on a lower step');
+  assert.ok(autoPlan({ ...input, tolerance: 0 }).roll.every((p) => !p.near), 'Tolerance 0: no near pass');
+});
+
+test('TODO 427a: no near row when a legal row of the same ups already reaches that 0.5 step', () => {
+  const input = { partL: 20, partW: 29, upsAcross: r(1, 6), upsAlong: r(1, 6), gapX: r(4), gapY: r(3), grip: r(10), rollW: 50, tolerance: 0.5 };
+  const { roll } = autoPlan(input);
+  const key = (p) => `${p.partsPerSheet} ${roundUpHalf(p.strips[0].along)}`;
+  const legalKeys = new Set(roll.filter((p) => !p.near && p.strips.length === 1).map(key));
+  assert.ok(roll.filter((p) => p.near && p.strips.length === 1).every((p) => !legalKeys.has(key(p))), 'near rows only on steps no legal row reaches');
+});
+
+test('TODO 427a: the contour offset shrinks by the Tolerance, never below 0.5 mm', () => {
+  const outline = [[0, 0], [67, 0], [67, 65], [0, 65]];
+  const input = { partL: 67, partW: 65, outline, offset: 5, upsAcross: r(1, 4), upsAlong: r(1, 4), grip: r(10), rollW: 67, tolerance: 0.5 };
+  const near = (i) => autoPlan(i).roll.filter((p) => p.near).map((p) => [p.strips[0].offset, p.strips[0].gapX, p.strips[0].grip]);
+  const rows = near(input);
+  assert.ok(rows.length, 'a near row');
+  assert.ok(rows.every(([o, g, grip]) => o === 4.5 && g === 4.5 && grip === 9.5), JSON.stringify(rows));
+  assert.ok(near({ ...input, offset: 0.5, grip: r(0) }).length === 0, 'offset at the floor, no grip: nothing to lower');
+  assert.ok(near({ ...input, offset: 0.7 }).every(([o, g, grip]) => o === 0.5 && g === 0.5 && grip === 9.5), 'floor 0.5');
+  assert.ok(near({ ...input, tolerance: 0 }).length === 0, 'Tolerance 0: no near pass');
 });
 
 test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42, no wastage', () => {
@@ -77,7 +106,7 @@ test('TODO 386: an unequal multi cut keeps its own row when an equal cut has the
   assert.equal(keyOf(roll[0]), keyOf(roll[2]));
   assert.ok(roll[1].perMetre < roll[2].perMetre);
   const cells = planCells('roll', roll[2], roll[0]);
-  assert.deepEqual(cells[2], ['10.0 × 10.0', 'Lanes 10 + 40 cm']);
+  assert.deepEqual(cells[2], ['10.00 × 10.00 (10.0 × 10.0)', 'Lanes 10 + 40 cm']);
   assert.ok(!cells[6].some((line) => line.startsWith('+')));
 });
 

@@ -31,6 +31,33 @@ export const rollOver = ({ rollW, needW, needH }) => +((Math.min(needW, needH) -
 /** A print size or roll length, rounded up to the next 0.5 cm. */
 export const roundUpHalf = (cm) => Math.ceil((cm - 0.001) * 2) / 2; // 0.001 cm = autoplan's TOL (DECISIONS 376)
 
+/** A print size as read: the actual cm (0.1 mm), then rounded up to 0.5 cm in brackets, "54.50 × 44.61 cm (54.5 × 45.0)"; unit goes after the actual. */
+export const sizeReading = (w, h, unit = '', cut = []) => {
+  // a side cut from the jumbo (TODO 426 Q12) never reads above the cut: min(rounded up, cut), 2 decimals unless on a 0.1 step
+  const up = (v, c) => { const x = c == null ? roundUpHalf(v) : Math.min(roundUpHalf(v), c); return Math.abs(x * 10 - Math.round(x * 10)) < 1e-6 ? x.toFixed(1) : x.toFixed(2); };
+  return `${w.toFixed(2)} × ${h.toFixed(2)}${unit} (${up(w, cut[0])} × ${up(h, cut[1])})`;
+};
+
+/** The sides of a plan strip that are cut from the jumbo (a roll slit, a sheet split, a strip cut): [w, h] = the cut in cm, or null for a side that is not. */
+export function cutOf(kind, plan, s) {
+  if (plan.side) return [s.w, s.h];
+  const [a, b] = kind === 'roll' ? (s.turned ? [false, s.n > 1] : [s.n > 1, false])
+    : s.turned ? [s.nW > 1, s.nL > 1] : [s.nL > 1, s.nW > 1];
+  return [a ? s.w : null, b ? s.h : null];
+}
+
+/** One sheet side in mm as the canvas label reads it: "446.1 (450)", or "450" when it is already on a 0.5 cm step. */
+export function sideReading(mm) {
+  const up = roundUpHalf(mm / 10) * 10, one = String(+mm.toFixed(1));
+  return Math.abs(up - mm) < 0.05 ? one : `${mm.toFixed(1)} (${up})`;
+}
+
+/** The read-only split of one print size side, cm (grips mm): "Width 54.50 = parts 51.50 + gaps 0.00 + grippers 1.50 + 1.50". gaps null: not known, shown "-". */
+export function splitReading(label, need, parts, grips, gaps = need - parts - (grips[0] + grips[1]) / 10) {
+  const f = (v) => (v == null ? '-' : (+v.toFixed(2)).toFixed(2));      // never "-0.00"
+  return `${label} ${f(need)} = parts ${f(parts)} + gaps ${f(gaps)} + grippers ${f(grips[0] / 10)} + ${f(grips[1] / 10)}`;
+}
+
 /** One side of the rounded print size: a typed value may go down to the parts' extent, in cm. */
 export function roundedSide(need, gripMm, edited) {
   const min = +Math.max(0, need - gripMm / 10).toFixed(9);

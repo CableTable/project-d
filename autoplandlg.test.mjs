@@ -75,7 +75,7 @@ const oneSize = (jumbo, w = 600, h = 400) => {
 test('TODO 374: a one-size cut row says the print size once and the sheets per jumbo with the split; no strip buttons', () => {
   const { sheet } = oneSize({ jumboL: 100, jumboW: 200 });
   const c = planCells('sheet', sheet[0]);
-  assert.deepEqual([c[2], c[6]], [['60.0 × 40.0'], ['8 per jumbo', '8 = 5 + 3 sheets']]);
+  assert.deepEqual([c[2], c[6]], [['60.00 × 40.00 (60.0 × 40.0)'], ['8 per jumbo', '8 = 5 + 3 sheets']]);
   assert.equal(stripsDiffer(sheet[0]), false);
   const p = oneSize({ rollW: 100 }, 400, 600).roll.find((p) => p.side);
   assert.deepEqual(planCells('roll', p)[6], ['4.17 per m', '4.17 = 2.5 + 1.67 sheets per m']);
@@ -277,7 +277,7 @@ test('TODO 373b: the typed fields for several parts: gap and gripper ranges, the
   bad({ grip: r(-1) }, 'Grippers: give a min of 0 or more');
   for (const turnStep of ['0', '181', '1.5', '']) bad({ turnStep }, 'Angle step: a whole number of degrees from 1 to 180');
   const row = { kind: 'roll', w: 25, h: 30.5, counts: [7, 4], total: 11, sets: 4, utilPct: 82.75, scrapPct: 13.46 };
-  assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['82.8 %'], ['25.0 × 30.5', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
+  assert.deepEqual(manyCells('fill', row, ['A', 'B']), [['82.8 %'], ['25.00 × 30.50 (25.0 × 30.5)', 'Roll'], ['11 parts', '7 + 4'], ['13.5 %'], 'A 7, B 4']);
   assert.deepEqual(manyCells('sets', row, ['A', 'B'])[2], ['4 sets = 4 of each']);
   assert.deepEqual(manyCells('fill', { ...row, kind: 'this', w: 100, h: 70 }, ['A', 'B'])[1], ['This sheet', '100.0 × 70.0']);
 });
@@ -342,7 +342,8 @@ test('TODO 408 / 419: Minimise only for a running No time limit search, New layo
   assert.equal(canMinimise(true, true, () => {}), true);          // 419: New layout's Skip no longer hides it
   assert.deepEqual([canMinimise(false, true), canMinimise(true, false), canMinimise(true, undefined)], [false, false, false]);
   assert.deepEqual([0, 999, 1000, 59999, 60000, 192500, 3600000, -5].map(planClock), ['0:00', '0:00', '0:01', '0:59', '1:00', '3:12', '60:00', '0:00']);
-  assert.equal(planChipText(192500, { w: 54.5, h: 36 }), 'Auto plan 3:12 · best 54.5 x 36.0');
+  assert.equal(planChipText(192500, { w: 54.5, h: 36 }), 'Auto plan 3:12 · best 54.50 x 36.00 (54.5 x 36.0)');
+  assert.equal(planChipText(5000, { w: 54.5, h: 44.613 }), 'Auto plan 0:05 · best 54.50 x 44.61 (54.5 x 45.0)');
   assert.equal(planChipText(5000, undefined), 'Auto plan 0:05');
   assert.equal(minimisedPlan(), null);                          // nothing is minimised until a run is
 });

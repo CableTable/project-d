@@ -6,6 +6,7 @@ import { writeDxf, newDoc, addEntities, addLayer, rect, line, circle, insert, ad
 import { placedMat, placedBox, placement1, buildLayoutDoc } from './web/apply.js';
 import * as LD from './web/layoutdoc.js';
 import * as P from './web/place.js';
+import { markGeometry } from './web/layout.js';
 import * as GR from './web/grips.js';
 import * as TX from './web/text.js';
 import { planPdf, readTitleBlock, withTitleBlock } from './web/pdf-export.js';
@@ -328,6 +329,28 @@ test('usage, grid and marks follow what is placed', () => {
   lay.s.gridPart = null;
   assert.equal(LD.gridOf(lay), null); assert.equal(LD.placedAll(lay).length, 1); assert.deepEqual(LD.usedIds(lay), ['b']);
   assert.equal(LD.marksOf(lay, []).crop.length, 0);
+});
+
+test('TODO 429: crop marks box a turned copy by its outline, not its turned w x h rectangle', () => {
+  const tri = addEntities(newDoc(4), line(0, 0, 100, 0), line(100, 0, 0, 60), line(0, 60, 0, 0));      // box 100 x 60, its box corner (100, 60) is empty
+  const marks = (rot) => {
+    const lay = LD.newLayout('E'); lay.s.crop = true;
+    lay.parts.t = LD.makePart('t', 'Tri', tri, 1);
+    const pl = { ...placement1('t', 300, 600), rot };
+    lay.placed.push(pl);
+    const o = P.outlinePoints(lay.parts.t, pl, 0), xs = o.map((q) => q[0]), ys = o.map((q) => q[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), yUp0 = Math.min(...ys), yUp1 = Math.max(...ys), H = lay.s.sheetH;
+    const want = markGeometry({ count: 1, x0, y0: H - yUp1, gridW: x1 - x0, gridH: yUp1 - yUp0 }, { crop: true, reg: false });
+    return { got: LD.marksOf(lay, [pl]).crop, want: want.crop, lay, pl };
+  };
+  const t = marks(30);
+  assert.deepEqual(t.got.map((m) => m.map((v) => +v.toFixed(6))), t.want.map((m) => m.map((v) => +v.toFixed(6))), '30 deg: marks at the outline\'s box');
+  assert.ok(t.got.flat().every((v, i) => v >= 0 && v <= (i % 2 ? 700 : 1000)), '30 deg: every mark is on the sheet (the rectangle put one at y -27)');
+  for (const rot of [0, 90]) {                                         // a turn by a quarter: the outline's box is the rectangle's
+    const m = marks(rot), b = placedBox(m.lay.parts.t, m.pl);
+    near(Math.min(...m.got.map((c) => c[1])), 700 - b[3] - 25); near(Math.max(...m.got.map((c) => c[1])), 700 - b[1] + 25);
+    assert.deepEqual(m.got, m.want);
+  }
 });
 
 test('upsOf counts every copy of the grid part, or of the part with most copies once a move loosened the grid (TODO 384)', () => {

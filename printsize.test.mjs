@@ -2,7 +2,7 @@
 // part 215 x 24.76 mm, holding 15, gap 8, ups 2 / 8, extra gap 7, jumbo 123 x 42 cm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCm, fitDivision, roundUpHalf, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver, planJumbo } from './web/printsize.js';
+import { needCm, fitDivision, roundUpHalf, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver, planJumbo, sizeReading, cutOf, sideReading, splitReading } from './web/printsize.js';
 import { planPdf } from './web/pdf-export.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
@@ -29,6 +29,25 @@ test('division: the smallest of /1../16 that holds the need, never rounded up pa
 test('roll length rounds up to 0.5 cm', () => {
   assert.deepEqual([40.1, 40.5, 29.108, 46.8].map(roundUpHalf), [40.5, 40.5, 29.5, 47]);
   assert.deepEqual([65.0004, 65.001, 65.0011].map(roundUpHalf), [65, 65, 65.5]);   // TOL 0.001 cm (376)
+});
+
+test('TODO 426: readings show the actual size, then the rounded-up 0.5 cm; the split adds up', () => {
+  assert.equal(sizeReading(54.5, 44.613), '54.50 × 44.61 (54.5 × 45.0)');
+  assert.equal(sizeReading(54.5, 44.613, ' cm'), '54.50 × 44.61 cm (54.5 × 45.0)');
+  // TODO 426 Q12: a side cut from the jumbo never reads above the cut; 123 cm roll, 4 across = 30.75
+  assert.equal(sizeReading(40.5, 30.75, '', [null, 30.75]), '40.50 × 30.75 (40.5 × 30.75)');
+  assert.equal(sizeReading(40.5, 30.75, '', [null, null]), '40.50 × 30.75 (40.5 × 31.0)', 'not cut: unchanged');
+  assert.equal(sizeReading(40.5, 29.9, '', [null, 30.75]), '40.50 × 29.90 (40.5 × 30.0)', 'rounded up is already under the cut');
+  const roll = { turned: false, n: 4, w: 30.75, h: 40.5 }, sheet = { turned: false, nL: 1, nW: 3, w: 41, h: 14 };
+  assert.deepEqual(cutOf('roll', {}, roll), [30.75, null]);
+  assert.deepEqual(cutOf('roll', {}, { ...roll, turned: true, w: 40.5, h: 30.75 }), [null, 30.75]);
+  assert.deepEqual(cutOf('sheet', {}, sheet), [null, 14], 'the whole side (nL 1) is not a cut');
+  assert.deepEqual(cutOf('sheet', {}, { ...sheet, turned: true, w: 14, h: 41 }), [14, null]);
+  assert.deepEqual(cutOf('sheet', { side: 'W' }, sheet), [41, 14], 'a strip cut is cut both ways');
+  assert.deepEqual([446.13, 450, 449.96, 450.04, 300].map(sideReading), ['446.1 (450)', '450', '450', '450.0 (455)', '300']);
+  assert.equal(splitReading('Width', 54.5, 51.5, [15, 15]), 'Width 54.50 = parts 51.50 + gaps 0.00 + grippers 1.50 + 1.50');
+  assert.equal(splitReading('Height', 20, 9.5, [15, 15], null), 'Height 20.00 = parts 9.50 + gaps - + grippers 1.50 + 1.50');
+  assert.equal(splitReading('Width', 30, 28.0000001, [10, 10]), 'Width 30.00 = parts 28.00 + gaps 0.00 + grippers 1.00 + 1.00');   // no "-0.00"
 });
 
 test('rounded print size keeps exact half steps and clamps edits to the parts (TODO 385)', () => {
