@@ -20,8 +20,8 @@ export function onAuthStateChanged(auth, fn) { window.__auth = fn; queueMicrotas
 `;
 const storeModule = `
 export const getFirestore = () => ({});
-export const doc = (db, collection, name) => ({name});
-export const collection = (db, name) => ({collection: name});
+export const doc = (db, collection, name) => ({name: collection === 'usage' ? name : collection + '/' + name});
+export const collection = (db, name) => ({collection: name, name});
 export async function addDoc(ref, value) {
   if (window.__addFails) throw new Error(window.__addFails);
   (window.__added ||= []).push({collection: ref.collection, ...value});
@@ -31,14 +31,20 @@ const listeners = new Map();
 const stamp = (n) => ({toMillis: () => n});
 function snapshot(name, value) {
   if (name === 'status') value = {...value, lastUpdate: stamp(value.lastUpdate), agentHeartbeat: stamp(Date.now()), lastErrorAt: stamp(value.lastErrorAt)};
-  return {metadata: {fromCache: false}, data: () => value};
+  const metadata = {fromCache: false};
+  if (name === 'runasks') return {metadata, docs: Object.entries(value || {}).map(([id, v]) => ({id, data: () => v}))};
+  if (name === 'status/pace' && value) value = {...value, until: value.until == null ? null : stamp(value.until), at: stamp(value.at)};
+  return {metadata, exists: () => value != null, data: () => value};
 }
 window.__emit = (name, value) => listeners.get(name)?.(snapshot(name, value));
 export function onSnapshot(ref, options, fn) {
-  listeners.set(ref.name, fn); fn(snapshot(ref.name, window.__docs[ref.name] || {}));
+  const first = window.__docs[ref.name];
+  listeners.set(ref.name, fn); fn(snapshot(ref.name, first ?? (ref.name.includes('/') ? undefined : {})));
   return () => listeners.delete(ref.name);
 }
-export async function setDoc() {
+export async function setDoc(ref, value) {
+  (window.__sets ||= []).push({path: ref.name, value: JSON.parse(JSON.stringify(value ?? null))});
+  if (ref.name !== 'control/refresh') return;
   window.__requestedAt = Date.now();
   window.__emit('status', {...window.__docs.status, lastError: window.__failure, lastErrorAt: Date.now() + 1});
 }
@@ -531,6 +537,94 @@ test('TODO upage-d4: Message Rook box always shown, many sends as answer 0, 2,00
       await shot.page.reload(); await shot.page.locator('.ud-message li').first().waitFor();
       await fits(shot.page);
       await shot.page.screenshot({ path: `${shotDir}/upage-d-${width}-${colorScheme}.png`, fullPage: true });
+      assert.deepEqual(shot.errors, []);
+    } finally { await shot.context.close(); }
+  }
+});
+
+test('TODO U4a2: Run list for Rook asks (id only sent) and Pace block switch (label from status/pace); screenshots', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const now = Date.now(), reset = now + 84 * 3600e3, iso = (ms) => new Date(ms).toISOString();
+  const weekRow = { agent: 'Rook', window: 'week', used_pct: '42', cap_pct: '', starts: iso(now - 84 * 3600e3), resets: iso(reset), as_of: iso(now) };
+  const asks = {
+    A1: { cmd: 'node <b>apply</b>.mjs --for Pip', why: 'apply the "Pip" patch <i>now</i>', state: 'open', at: 0 },
+    A2: { cmd: 'node two.mjs', why: 'second', state: 'running', at: 0 },
+    A3: { cmd: 'node three.mjs', why: 'third', state: 'done', code: 0, out: 'line one\nline two', at: 0 },
+    A4: { cmd: 'node four.mjs', why: 'fourth', state: 'failed', code: 2, out: '<img src=x onerror=alert(1)> boom', at: 0 },
+  };
+  const docs = { limits: { rows: [weekRow] }, runasks: asks };
+  const { context, page, errors } = await openPage(browser, docs, { savedTab: 'questions' });
+  try {
+    const runBox = page.locator('.ud-asks'), rows = runBox.locator('.ud-ask'), sets = () => page.evaluate(() => window.__sets || []);
+    assert.equal(await rows.count(), 4);
+    assert.equal(await rows.nth(0).locator('code').textContent(), 'node <b>apply</b>.mjs --for Pip', 'cmd is text: not parsed, not renamed');
+    assert.equal(await rows.nth(0).locator('p.ud-muted').textContent(), 'apply the "Pip" patch <i>now</i>');
+    assert.equal(await runBox.locator('b, i, img').count(), 0);
+    assert.deepEqual(await rows.locator('.ud-chip').allTextContents(), ['open', 'running', 'done', 'failed']);
+    assert.deepEqual(await runBox.getByRole('button').allTextContents(), ['Run'], 'only an open row has Run');
+    assert.deepEqual(await rows.locator('.ud-muted:has-text("exit")').allTextContents(), ['exit 0', 'exit 2']);
+    for (const [i, text] of [[2, 'line one\nline two'], [3, '<img src=x onerror=alert(1)> boom']]) {
+      assert.equal(await rows.nth(i).locator('details').evaluate((d) => d.open), false, 'output starts closed');
+      assert.equal(await rows.nth(i).locator('pre').textContent(), text);
+    }
+    await runBox.getByRole('button', { name: 'Run' }).click();
+    assert.deepEqual(await sets(), [{ path: 'control/run', value: { id: 'A1', at: 0 } }], 'the id only, never the cmd');
+    assert.deepEqual(await runBox.getByRole('button').allTextContents(), ['sent']);
+    assert.equal(await runBox.getByRole('button').isDisabled(), true);
+    await page.evaluate((asks) => window.__emit('runasks', asks), asks); // the same state again keeps "sent"
+    assert.deepEqual(await runBox.getByRole('button').allTextContents(), ['sent']);
+    await page.evaluate((asks) => window.__emit('runasks', { ...asks, A1: { ...asks.A1, state: 'running' } }), asks);
+    assert.equal(await runBox.getByRole('button').count(), 0, 'state changed: "sent" is gone');
+    assert.deepEqual(await rows.locator('.ud-chip').allTextContents(), ['running', 'running', 'done', 'failed']);
+    await page.evaluate(() => window.__emit('runasks', {}));
+    assert.equal(await runBox.textContent(), 'No asks from Rook');
+
+    const pace = page.locator('.ud-message', { has: page.getByRole('heading', { name: 'Pace block' }) });
+    const label = () => pace.locator('p').first().locator('strong').textContent(), note = () => pace.locator('p').first().locator('.ud-muted').textContent();
+    const choose = page.getByRole('combobox', { name: 'Turn off for' });
+    assert.equal(await label(), 'Not reported yet');
+    const options = await choose.locator('option').allTextContents();
+    assert.equal(options.length, 3);
+    assert.match(options[2], /^Till Rook’s week reset \(\w{3} \d\d:\d\d IST\)$/);
+    await choose.selectOption('1h');
+    await pace.getByRole('button', { name: 'Turn off' }).click();
+    let last = (await sets()).at(-1);
+    assert.equal(last.path, 'control/paceok');
+    assert.ok(Math.abs(Date.parse(last.value.until) - (Date.now() + 3600e3)) < 60e3, 'Off 1 h is about now + 1 h');
+    assert.equal(await label(), 'Not reported yet', 'the label is status/pace only, not what was sent');
+    await page.evaluate(() => window.__emit('control/paceok', { until: 1 }));
+    assert.equal(await note(), 'sending');
+    assert.equal(await pace.getByRole('button', { name: 'Turn off' }).isDisabled(), true);
+    const until = now + 3600e3;
+    await page.evaluate((until) => { window.__emit('control/paceok', undefined); window.__emit('status/pace', { until, at: Date.now() }); }, until);
+    assert.match(await label(), /^Off till (?:\w{3} )?\d\d:\d\d IST$/);
+    assert.ok((await label()).includes(istHM(until)));
+    assert.equal(await note(), '');
+    assert.equal(await pace.getByRole('button', { name: 'Turn off' }).isVisible(), false);
+    await pace.getByRole('button', { name: 'Turn on' }).click();
+    assert.deepEqual((await sets()).at(-1), { path: 'control/paceok', value: { until: null } });
+    assert.match(await label(), /^Off till/, 'still Off until the PC reports');
+    await page.evaluate(() => window.__emit('status/pace', { until: null, at: Date.now() }));
+    assert.equal(await label(), 'On');
+    await choose.selectOption('week');
+    await pace.getByRole('button', { name: 'Turn off' }).click();
+    last = (await sets()).at(-1);
+    assert.equal(Date.parse(last.value.until), reset, "till Rook's week reset");
+    await page.evaluate(() => window.__emit('limits', { rows: [] }));
+    assert.equal(await choose.locator('option').count(), 2, 'no readable reset: that choice is hidden');
+    assert.equal(await page.locator('#questions img').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+  for (const colorScheme of ['light', 'dark']) for (const width of [390, 1024]) {
+    const shot = await openPage(browser, { ...docs, forhim: { open: [{ n: 62, text: 'Merge tonight?', replies: ['merge', 'wait'] }], closed: [] }, 'status/pace': { until: colorScheme === 'light' ? now + 3600e3 : null, at: now } }, { savedTab: 'questions', width, colorScheme }); // light shows Off, dark shows On
+    try {
+      await shot.page.getByRole('heading', { name: 'Pace block' }).waitFor();
+      await fits(shot.page);
+      await shot.page.locator('.ud-asks details').first().evaluate((d) => { d.open = true; });
+      await shot.page.screenshot({ path: `${shotDir}/u4a2-${width}-${colorScheme}.png`, fullPage: true });
       assert.deepEqual(shot.errors, []);
     } finally { await shot.context.close(); }
   }
