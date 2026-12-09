@@ -170,13 +170,15 @@ export function buildLoops(segs, tol = 1e-6) {
     if (used[i]) continue;
     used[i] = true;
     const path = [segs[i]];
+    let peri = dist(segs[i].p0, segs[i].p1);
     for (let guard = 0; guard < segs.length + 2; guard++) {
       const back = path.length >= 2 ? dist(path[path.length - 1].p1, path[0].p0) : Infinity;   // within tol of the start: closed, unless an end is nearer still (steps shorter than tol)
+      if (back <= tol && peri > 10 * tol) break;                           // a real loop closes here: a stray line or another shape at the corner is not walked into
       const tail = near(path[path.length - 1].p1, back <= tol ? back : Infinity);
       if (tail < 0 && back <= tol) break;
-      if (tail >= 0) { const q = segs[tail >> 1]; used[tail >> 1] = true; path.push(tail & 1 ? reverseSeg(q) : q); continue; }
+      if (tail >= 0) { const q = segs[tail >> 1]; used[tail >> 1] = true; peri += dist(q.p0, q.p1); path.push(tail & 1 ? reverseSeg(q) : q); continue; }
       const head = near(path[0].p0);                                       // stuck at the end: grow it from the other end
-      if (head >= 0) { const q = segs[head >> 1]; used[head >> 1] = true; path.unshift(head & 1 ? q : reverseSeg(q)); continue; }
+      if (head >= 0) { const q = segs[head >> 1]; used[head >> 1] = true; peri += dist(q.p0, q.p1); path.unshift(head & 1 ? q : reverseSeg(q)); continue; }
       break;
     }
     if (path.length >= 2 && dist(path[path.length - 1].p1, path[0].p0) <= tol) {
