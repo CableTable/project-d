@@ -180,6 +180,7 @@
   "TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it": 7.4,
   "TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges": 2.43,
   "TODO 379: Auto plan parts search hides rows and keeps ticks": 3,
+  "TODO apfull: Auto plan fills the window in three columns, Restore is remembered, 25 parts have thumbnails and scroll": 3,
   "TODO 372: Auto plan keeps its rows on reopen and in the saved file, the row applied last on top; a stale line once the part or the jumbo changes": 3,
   "TODO 371: number boxes have - / +: Shift x10, arrow keys, a hold is one Undo, greyed at the limits; Rows / Columns swap; the Auto plan boxes step too": 10,
   "Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts": 1.85,
@@ -869,5 +870,7 @@
   "TODO 111c: pasted picture": 6,
   "TODO 416a: double-click an outline opens the Shape tool, Esc back, Select all nodes, Close outline one Undo": 4.89,
   "TODO 416c: To curve on polylines, drag a new handle and Undo on each tab": 11,
-  "TODO 418: his node-reduced DXF outlines open their nodes on double-click": 2
+  "TODO 418: his node-reduced DXF outlines open their nodes on double-click": 4,
+  "TODO 424a: the real Sparrow worker nests a 2-part job under the app CSP": 1.5,
+  "TODO 424b: the real Sparrow worker gives Auto plan a shorter roll row that applies": 6
 }

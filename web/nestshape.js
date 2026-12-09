@@ -6,7 +6,7 @@
 // Arcs are sampled every 4°. A part with nothing usable is its box.
 import * as Ed from './edit.js';
 import * as CT from './contour.js';
-import { polyArea, polyBox } from './nest.js';
+import { edgeDistance, polyArea, polyBox } from './nest.js';
 
 /** The convex hull of points ([[x, y], …]), anticlockwise, no repeated point. */
 export function hull(pts) {
@@ -35,7 +35,7 @@ function tidy(pts) {
  * The part's outline: { poly, kind: 'outline' | 'hull' | 'box', holes } — poly in mm, its lower-left corner at 0,0 (the part's box), y up.
  * part: { raw, fl, off, factor, box, w, h } (layoutdoc.js makePart).
  */
-export function outlineOf(part) {
+export function outlineOf(part, includeHoles = false) {
   const f = part.factor || 1, [b0, b1] = part.box || [0, 0], box = () => ({ poly: [[0, 0], [part.w, 0], [part.w, part.h], [0, part.h]], kind: 'box', holes: 0 });
   const mm = (pts) => tidy(pts.map(([x, y]) => [(x - b0) * f, (y - b1) * f]));
   let segs = [];
@@ -50,7 +50,16 @@ export function outlineOf(part) {
     let big = loops[0], area = Math.abs(CT.loopArea(big));
     for (const l of loops) { const a = Math.abs(CT.loopArea(l)); if (a > area) { big = l; area = a; } }
     const poly = mm(CT.loopPoints(big, 4)), [x0, y0, x1, y1] = polyBox(poly), tol = Math.max(0.5, 0.01 * Math.max(part.w, part.h));
-    if (poly.length >= 3 && polyArea(poly) > 0 && x1 - x0 >= part.w - tol && y1 - y0 >= part.h - tol) return { poly, kind: 'outline', holes: loops.length - 1 };
+    if (poly.length >= 3 && polyArea(poly) > 0 && x1 - x0 >= part.w - tol && y1 - y0 >= part.h - tol) {
+      const out = { poly, kind: 'outline', holes: loops.length - 1 };
+      if (includeHoles) {
+        // An inner loop with an island cannot be submitted as an empty hole.
+        const inner = loops.filter((l) => l !== big && CT.inside(l[0].p0, big));
+        out.holePolys = inner.filter((l) => !inner.some((m) => m !== l && (CT.inside(m[0].p0, l) || CT.inside(l[0].p0, m))))
+          .map((l) => mm(CT.loopPoints(l, 4))).filter((hole) => hole.length >= 3 && polyArea(hole) > 0 && edgeDistance(poly, hole) > 1e-6);
+      }
+      return out;
+    }
   }
   const pts = [];
   for (const s of segs) { for (const q of CT.loopPoints([s], 4)) pts.push(q); pts.push(s.p1); }

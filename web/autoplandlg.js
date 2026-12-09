@@ -5,6 +5,7 @@ import { h, icon } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, mergeManyRows, searchClearances, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
+import { freeRollLength, gridRollForSparrow, sparrowJob, sparrowRow } from './autoplansparrow.js';
 import { polyArea, polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
 import { placements } from './apply.js';
@@ -23,6 +24,14 @@ const num = (text) => (String(text).trim() === '' ? NaN : Number(text));
 const bad = (message) => { throw new RangeError(message); };
 const validPerSet = (v) => Number.isSafeInteger(v) && v >= 1;
 const stripUps = (s, perSet = 1) => Math.floor(s.cols * s.rows / perSet) * perSet;
+
+function validSparrowRow(row, ids) {
+  return row?.kind === 'roll' && [row.w, row.h].every((v) => Number.isFinite(v) && v >= 0.1)
+    && [row.gap, row.grip, row.total, row.sets, row.rate, row.utilPct, row.unusedPct, row.scrapPct].every((v) => Number.isFinite(v) && v >= 0)
+    && Array.isArray(row.counts) && row.counts.length === ids.length && row.counts.every((v) => Number.isInteger(v) && v > 0)
+    && Array.isArray(row.placements) && row.placements.length <= MAX_COUNT && row.placements.length === row.total
+    && row.placements.every((p) => p && ids.includes(p.partId) && [p.x, p.y, p.rot].every(Number.isFinite));
+}
 
 /** The fields as typed, each time the dialog opens. at: the layout's { gapX, gapY, grip } (mm). */
 export function autoPlanDefaults({ gapX, gapY, grip }) {
@@ -68,6 +77,7 @@ export function autoPlanRun(saved) {
   if (!saved || !rows(saved.sheet, 10, ['parts', 'waste', 'utilPct', 'scrapPct']) || !rows(saved.roll, ROLL_TOP, ['perMetre', 'unusedPct', 'utilPct', 'scrapPct'])) return null;
   const { base, sheet, roll, on, partId, perSet } = saved;
   return { base, ...(typeof partId === 'string' && { partId }), ...(validPerSet(perSet) && { perSet }), sheet, roll, on,
+    ...(typeof partId === 'string' && validSparrowRow(saved.sparrow, [partId]) && { sparrow: saved.sparrow }),
     pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
 }
 
@@ -90,11 +100,12 @@ export function autoPlanManyRun(saved) {
   if (!base || typeof base !== 'object' || !['fill', 'sets'].includes(mode) || !from(gap) || !from(grip)
     || !Array.isArray(names) || names.length !== parts.length || !names.every((t) => typeof t === 'string')
     || !list(rows, 10, row)) return null;
+  const sparrow = validSparrowRow(saved.sparrow, [...ids]) ? saved.sparrow : null;
   return { base, parts, mode, names, gap, grip, rows, pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped',
     ...(from(offset, 0.5) && offset <= 50 && { offset }),
     ...(saved.sampled === true && { sampled: true }),
     ...(mode === 'sets' && perSet?.length === parts.length && list(perSet, MAX_PIECES, validPerSet) && { perSet }),
-    ...(Number.isInteger(on) && { on }), latest: saved.latest === true };
+    ...(sparrow && { sparrow }), ...((Number.isInteger(on) || (sparrow && on === 'sparrow')) && { on }), latest: saved.latest === true };
 }
 
 /** The Parts list search (TODO 379), as the Parts library's: the text trimmed, any case, contained in the name. */
@@ -301,6 +312,7 @@ export function autoPlanInput(base, typed, perSet = 1) {
 }
 
 const size = (v) => v.toFixed(1);
+const sparrowSize = (row) => `${size(row.w)} × ${row.h.toFixed(3)}`;
 const percent = (v) => `${size(v)} %`;
 const unusedLabel = (kind) => kind === 'roll' ? 'Roll unused %' : 'Jumbo unused';
 const unusedText = (kind, row) => kind === 'roll' ? percent(row.unusedPct) : `${Math.round(row.waste)} cm²`;
@@ -381,13 +393,13 @@ function drawPlanPreview(canvas, scene) {
   const sheet = colour('--sheet'), line = colour('--partline'), accent = colour('--accent');
   const parts = () => {
     for (const { partId, x, y, rot } of placed) {
-      const { path, ink } = outlines.get(partId);
+      const { path, ink, fillRule } = outlines.get(partId);
       ctx.save();
       ctx.translate(x, y);
       if (rot) ctx.rotate(rot * Math.PI / 180);
       ctx.fillStyle = ctx.strokeStyle = ink || accent;
       ctx.globalAlpha = .18;
-      ctx.fill(path);
+      ctx.fill(path, fillRule);
       ctx.globalAlpha = 1;
       ctx.stroke(path);
       ctx.restore();
@@ -440,6 +452,11 @@ export const planChipText = (ms, top) => `Auto plan ${planClock(ms)}${top ? ` ·
 /** Minimise: only a run with No time limit. */
 export const canMinimise = (running, noLimit) => !!running && !!noLimit;
 
+// The dialog fills the app window unless Restore was last pressed (TODO apfull).
+const SIZE_SAVED = 'pd-autoplan-size';
+export const autoPlanFull = (store) => { try { return (store || localStorage).getItem(SIZE_SAVED) !== 'restored'; } catch { return true; } };
+export const saveAutoPlanFull = (full, store) => { try { (store || localStorage).setItem(SIZE_SAVED, full ? 'full' : 'restored'); } catch { /* applies for this window */ } };
+
 /**
  * cfg: { layName, owner (the drawing; app.js switches to it), onChip(text | null) (the running chip), stamp() (what the parts are now; Apply refuses once it differs from the run's start), parts: [{ id, name, w, h (mm), thumb, area() → cm², outline() → [[x, y]] mm }], ticked: [ids], jumboL, jumboW, rollW (cm), gapX, gapY, grip (mm),
  * align: the grid alignment, grippers: the usable area of the current sheet (mm, y down),
@@ -461,6 +478,7 @@ export function openAutoPlan(cfg) {
   if (oneAgain) perSetText.set(kept.partId, String(kept.perSet));
   const prevFocus = document.activeElement;
   let pool = null, ready = null, asked = false, frame = 0, ticker = 0;      // ticker: keeps "found mm:ss ago" moving between posts
+  let sparrowWorker = null, sparrowTimer = 0, finishRun;
   let startedAt = 0, runStamp = null, minimisable = false;     // the run's start, what the parts were then, and whether it may be minimised
   let skipDone = false;                                         // New layout's Skip step was taken by Minimise
   let part = null, base = null;                                 // the one ticked part and what its search is about; null with none or several
@@ -554,7 +572,7 @@ export function openAutoPlan(cfg) {
       pick();
     });
     const label = h('label', { class: 'nrow', 'data-testid': `ap-row-${i}` }, box, h('span', { class: 'nth' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
-      h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`));
+      h('span', { class: 'ntx' }, h('span', { class: 'nnm', title: p.name }, p.name), h('span', { class: 'lbl mono' }, `${n(p.w)} × ${n(p.h)} mm`)));
     return { row: h('div', { class: 'ap-part-row' }, label), countBox, box };
   });
   function showPerSet() {
@@ -565,6 +583,7 @@ export function openAutoPlan(cfg) {
     }
   }
   const partsHead = h('span', { class: 'lbl', 'data-testid': 'ap-parts-head' }, 'Parts');
+  const tickedText = h('span', { class: 'ap-ticked', 'data-testid': 'ap-ticked' });
   const search = h('input', { class: 'fld', type: 'text', placeholder: 'Search by name', 'aria-label': 'Search parts by name', 'data-testid': 'ap-search', autocomplete: 'off' });
   const noMatch = h('span', { class: 'lbl', 'data-testid': 'ap-nomatch', hidden: true });
   // rows that do not match hide, their ticks stay; the heading says how many ticked ones are hidden
@@ -575,10 +594,11 @@ export function openAutoPlan(cfg) {
     noMatch.hidden = !none;
     noMatch.textContent = none ? `No part matches "${text.trim()}"` : '';
     partsHead.textContent = partsHeading(cfg.parts, ticked, text);
+    tickedText.textContent = `${chosen.length} of ${cfg.parts.length} ticked`;
   };
   search.addEventListener('input', filterParts);
   let view = 'sheet', pointer = null, previewed, previewScene;
-  const previewRows = new WeakMap(), paths = new Map();
+  const previewRows = new WeakMap(), paths = new Map(), sparrowPaths = new Map();
   const previewButtons = ['sheet', 'jumbo'].map((v) => h('button', {
     class: 'btn sm', type: 'button', 'data-testid': `ap-preview-${v}`, onclick: () => { view = v; updatePreview(); },
   }, v === 'sheet' ? 'Sheet' : 'Jumbo'));
@@ -588,14 +608,10 @@ export function openAutoPlan(cfg) {
   const legend = h('div', { class: 'lbl ap-preview-legend', hidden: true });
   const redraw = () => drawPlanPreview(canvas, previewScene);
   const previewResize = new ResizeObserver(redraw);
-  const left = h('div', { class: 'pd-left' },
-    partsHead,
+  const partsCol = h('div', { class: 'pd-left ap-parts' },
+    h('div', { class: 'ap-parts-top' }, partsHead, tickedText),
     list.length ? search : null, list.length ? noMatch : null,
-    list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'),
-    h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
-    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep,
-    h('label', { class: 'row nolimit' }, noLimit, h('span', null, 'No time limit (runs till you press Stop)')),
-    h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend));
+    list.length ? h('div', { class: 'nlist', 'data-testid': 'ap-list' }, list.map(({ row }) => row)) : h('span', { class: 'lbl' }, 'There are no parts yet. Add a drawing to the Parts library first.'));
 
   const partText = h('span', { 'data-testid': 'ap-part' });
   const jumbo = [cfg.jumboL > 0 && cfg.jumboW > 0 && `sheet ${n(cfg.jumboL)} × ${n(cfg.jumboW)} cm`, cfg.rollW > 0 && `roll ${n(cfg.rollW)} cm`].filter(Boolean).join(' · ');
@@ -616,12 +632,18 @@ export function openAutoPlan(cfg) {
   const table = h('table', { class: 'aptable', 'data-testid': 'ap-table', 'aria-label': 'Best plans', hidden: true }, h('thead', null, headRow), body);
   const none = h('span', { class: 'lbl', 'data-testid': 'ap-none' }, 'Press Run to search.');
   const stale = h('span', { class: 'apstale', 'data-testid': 'ap-stale', hidden: true });
-  const right = h('div', { class: 'pd-right' }, partText,
-    h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
+  const settings = h('div', { class: 'pd-left ap-settings' },
+    h('span', { class: 'lbl' }, 'Mode'), mode, maxSets,
+    h('span', { class: 'lbl' }, 'Turns'), turns, turnStep,
+    h('label', { class: 'row nolimit' }, noLimit, h('span', null, 'No time limit (runs till you press Stop)')),
     h('span', { class: 'lbl' }, 'Spacing'), spacing, offsetField,
     ranges,
     h('label', { class: 'row swrow' }, h('span', null, 'Multiple print sizes'), multi),
-    more, countText, warn, stale, none, table);
+    more);
+  const right = h('div', { class: 'pd-right' }, partText,
+    h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
+    h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend),
+    countText, warn, stale, none, table);
 
   const bar = h('div', { class: 'pbar', role: 'progressbar', 'aria-label': 'Auto plan progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', style: 'flex:1;max-width:320px' }, h('i', { style: 'width:0%' }));
   const status = h('span', { class: 'mono', 'data-testid': 'ap-status' });
@@ -632,12 +654,19 @@ export function openAutoPlan(cfg) {
 
   const cancelBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-cancel', hidden: true, onclick: () => { count(); runBtn.focus(); } }, 'Cancel');
 
+  let full = autoPlanFull();
+  const sizeBtn = h('button', { class: 'btn sm', type: 'button', 'data-testid': 'ap-size', onclick: () => { full = !full; saveAutoPlanFull(full); showSize(); } });
+  const showSize = () => {
+    dlg.classList.toggle('full', full);
+    sizeBtn.replaceChildren(h('span', { 'aria-hidden': 'true' }, full ? '❐ ' : '⛶ '), full ? 'Restore' : 'Full screen');
+  };
   const dlg = h('div', { class: 'pdlg autoplandlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Auto plan', 'data-testid': 'ap-dialog', 'data-state': 'idle' },
-    h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }),
+    h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }), sizeBtn,
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, icon('close', 14))),
-    h('div', { class: 'pd-body' }, left, right),
+    h('div', { class: 'pd-body' }, h('div', { class: 'ap-side' }, partsCol, settings), right),
     h('div', { class: 'pd-footer' }, bar, status, elapsed, h('span', { style: 'flex:1' }),
       h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, minBtn, stopBtn, runBtn));
+  showSize();
   const back = h('div', { class: 'pdlg-back' }, dlg);
 
   function updatePreview(focus = document.activeElement) {
@@ -656,7 +685,7 @@ export function openAutoPlan(cfg) {
     legend.replaceChildren();
     let text = 'Run to see a layout';
     if (entry && !entry.off) {
-      const { kind, plan, row } = entry;
+      const { kind, plan, row, sparrow } = entry;
       let set;
       try { set = row ? manySettings(last, row) : planSettings(plan, 0, last.perSet); } catch { text = 'Too many ups to draw'; }
       if (set !== undefined) {
@@ -666,21 +695,25 @@ export function openAutoPlan(cfg) {
           ...(set.gridOffset && { outline: part.outline(), fixed: cfg.gridFixed() }) });
         const placed = row ? row.placements : placements(grid, hMm).map((p) => ({ ...p, partId: part.id }));
         const outlines = new Map(chosen.map((p, i) => {
-          if (!paths.has(p.id)) {
+          const cache = sparrow ? sparrowPaths : paths;
+          if (!cache.has(p.id)) {
             const path = new Path2D();
-            p.outline().forEach(([x, y], j) => { if (j) path.lineTo(x, y); else path.moveTo(x, y); });
-            path.closePath();
-            paths.set(p.id, path);
+            const { outer, holes } = sparrow ? p.sparrowOutline() : { outer: p.outline(), holes: [] };
+            for (const poly of [outer, ...holes]) {
+              poly.forEach(([x, y], j) => { if (j) path.lineTo(x, y); else path.moveTo(x, y); });
+              path.closePath();
+            }
+            cache.set(p.id, path);
           }
           const ink = row ? `hsl(${i * 137.508 % 360} 65% 48%)` : null;
-          return [p.id, { path: paths.get(p.id), ink }];
+          return [p.id, { path: cache.get(p.id), ink, fillRule: sparrow ? 'evenodd' : 'nonzero' }];
         }));
         const ups = placed.length;
         const jumbo = showJumbo ? planJumbo({ kind, base: stock, w, h: ht, ups, strip: plan?.strips[0], cut: plan && stripCutOf(kind, plan, stock, last.perSet) }) : null;
         const area = set?.gripTop === undefined ? cfg.grippers : usableArea({ ...set, sheetW: wMm, sheetH: hMm });
         previewScene = { w: wMm, h: hMm, area, placed, outlines, jumbo };
         text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
-          : `${size(w)} × ${size(ht)} cm · ${ups} ups`;
+          : `${sparrow ? sparrowSize(row) : `${size(w)} × ${size(ht)}`} cm · ${ups} ups`;
         const metrics = row || plan;
         text += ` · Utilisation ${percent(metrics.utilPct)}`;
         if (kind !== 'this') text += ` · ${unusedLabel(kind)} ${unusedText(kind, metrics)}`;
@@ -831,6 +864,17 @@ export function openAutoPlan(cfg) {
       return tr;
     }));
     const heads = gridHeads(unusedHead(['sheet', 'roll'].filter((kind) => last[kind].length)));
+    if (last.sparrow) {
+      const r = last.sparrow, here = last.on?.kind === 'sparrow';
+      const tr = h('tr', { 'data-kind': 'roll', 'data-testid': 'ap-sparrow', title: 'Apply this plan to the layout', onclick: () => applySparrow() },
+        h('td', null, percent(r.utilPct)), h('td', null, btn('Sparrow'), h('div', { class: 'lbl' }, 'Roll'),
+          here && h('span', { class: 'aponl' }, '✓ on layout')),
+        ...[sparrowSize(r), String(r.total), `${n(r.gap)} × ${n(r.gap)}`, n(r.grip), `${n(r.rate)} per m`,
+          unusedText('roll', r), percent(r.scrapPct)].map((t) => h('td', null, t)));
+      previewRows.set(tr, { kind: 'roll', row: r, sparrow: true });
+      if (here) { tr.classList.add('on'); pinned = tr; }
+      rows.unshift(tr);
+    }
     setHeads(heads);
     fill(rows, pinned, heads.length);
   }
@@ -853,21 +897,25 @@ export function openAutoPlan(cfg) {
   function paintMany() {
     const keyOf = (r) => `${r.kind} ${r.w} ${r.h}${r.near ? ' near' : ''}`;
     const focused = body.contains(document.activeElement) ? document.activeElement.closest('tr')?.dataset.key : null;
-    const unused = unusedHead(last.rows.map((row) => row.kind));
     let pinned = null;
-    const rows = last.rows.map((row, i) => {
-      const key = keyOf(row), here = last.on === i;
+    const entries = last.rows.map((row, i) => ({ row, i }));
+    if (last.sparrow) entries.unshift({ row: last.sparrow, i: 'sparrow' });
+    const unused = unusedHead(entries.map(({ row }) => row.kind));
+    const rows = entries.map(({ row, i }) => {
+      const sparrow = i === 'sparrow', key = sparrow ? i : keyOf(row), here = last.on === i;
       const settings = { ...row, gap: row.gap ?? last.gap, grip: row.grip ?? (row.kind === 'this' ? cfg.grip : last.grip) };
       const [utilisation, sizeCell, placed, scrap, names] = manyCells(last.mode, settings, last.names, last.perSet);
-      const tr = h('tr', { 'data-kind': row.kind, 'data-key': key, ...(locked ? { class: 'apoff' } : { title: 'Apply this plan to the layout', onclick: () => applyMany(i) }) },
+      const tr = h('tr', { 'data-kind': row.kind, 'data-key': key, ...(sparrow && { 'data-testid': 'ap-sparrow' }),
+        ...(locked ? { class: 'apoff' } : { title: 'Apply this plan to the layout', onclick: () => sparrow ? applySparrow() : applyMany(i) }) },
         h('td', null, utilisation[0]),
-        h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!pool || locked }, sizeCell[0]), h('div', { class: 'lbl' }, sizeCell[1]),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', disabled: !!pool || locked }, sparrow ? sparrowSize(row) : sizeCell[0]),
+          h('div', { class: 'lbl' }, sparrow ? 'Roll · Sparrow' : sizeCell[1]),
           row.near ? nearMark(row.near.gap, Math.min(...row.near.grips)) : h('div', { class: 'lbl' }, sizeCell[2]),
           here && h('span', { class: 'aponl' }, '✓ on layout')),
         h('td', { title: names }, placed.map((t) => h('div', null, t))),
         unused && h('td', null, row.kind !== 'this' ? unusedText(row.kind, row) : ''),
         h('td', null, scrap[0]));
-      previewRows.set(tr, { kind: row.kind, row, off: locked });
+      previewRows.set(tr, { kind: row.kind, row, off: locked, sparrow });
       if (here) { tr.classList.add('on'); if (!row.near) pinned = tr; }
       return tr;
     });
@@ -894,6 +942,19 @@ export function openAutoPlan(cfg) {
     cfg.onApplyMany(row.placements, manySettings(keptMany, row));
   }
 
+  function applySparrow() {
+    if (pool || locked || partsMoved() || !last?.sparrow) return;
+    const row = last.sparrow, set = manySettings(last, row);
+    if (last.rows) keptMany = { ...keptMany, on: 'sparrow', latest: true };
+    else {
+      kept = { ...kept, on: { kind: 'sparrow' } };
+      if (keptMany) keptMany = { ...keptMany, latest: false };
+    }
+    save();
+    close();
+    cfg.onApplyMany(row.placements, set);
+  }
+
   /** A row (or one strip's button) clicked. Not while the search runs: the rows change under the pointer. */
   function apply(on, plan, k) {
     applied(on, () => ({ ...planSettings(plan, k, kept.perSet), stripCut: stripCutOf(on.kind, plan, kept.base, kept.perSet) }), (set) => cfg.onApply(set, kept.partId));
@@ -916,6 +977,13 @@ export function openAutoPlan(cfg) {
     hand(got);
   }
 
+  function stopSparrow() {
+    const worker = sparrowWorker;
+    sparrowWorker = null;
+    clearTimeout(sparrowTimer);
+    worker?.terminate();
+  }
+
   /** The search is over: finished, stopped or failed. What was last posted stays in the table. */
   function end(why) {
     if (!pool) return;
@@ -923,6 +991,7 @@ export function openAutoPlan(cfg) {
     pool = null;
     if (held?.show === show) show();                            // it ended while minimised (the search failed): the window says why
     active.forEach((worker) => worker.terminate());
+    stopSparrow();
     clearInterval(ticker);
     minBtn.hidden = elapsed.hidden = true;
     bar.classList.remove('indet');
@@ -933,7 +1002,7 @@ export function openAutoPlan(cfg) {
     paint();
     showStatus(why);
     if (!last) return;                                          // nothing came in: the layout keeps the run before
-    const run = { pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped' };
+    const run = { pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped', ...(last.sparrow && { sparrow: last.sparrow }) };
     if (last.rows) {
       const { base: searched, parts, mode, names, gap, grip, rows, perSet, sampled } = last;
       keptMany = { base: searched, parts, mode, names, gap, grip, rows, ...(sampled && { sampled }), ...(perSet && { perSet }), ...run, latest: true };
@@ -995,11 +1064,56 @@ export function openAutoPlan(cfg) {
     }
     const active = pool = [], posts = Array(workers).fill(null);
     let finished = 0, capped = false, allTried = true;
+    let dRoll = null, sparrowTried = false, candidate = null;
     const failed = (message) => { if (pool === active) end('Auto plan failed: ' + message); };
+    const paintSoon = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    const showSparrow = () => { last.sparrow = candidate && candidate.h < dRoll?.h ? candidate : undefined; };
+    const finish = finishRun = () => {
+      if (finished === workers && !sparrowWorker) end(capped ? `Stopped at ${CAP / 60000} min` : allTried ? 'Done: all tried' : 'Done');
+    };
+    const startSparrow = () => {
+      if (sparrowTried || !freeRollLength(dRoll, input.printL) || typeof Worker !== 'function') return;
+      sparrowTried = true;
+      const roll = dRoll;
+      const finishSparrow = (error) => {
+        stopSparrow();
+        if (error) { candidate = null; showSparrow(); paintSoon(); }
+        if (!many) allowMinimise(false);
+        finish();
+      };
+      try {
+        const job = sparrowJob(roll, chosen.map((p) => p.sparrowOutline()), { rotations: input.rotations ?? rotationsOf(typed), noLimit: typed.noLimit });
+        if (!job) return;
+        const worker = sparrowWorker = new Worker('sparrow-worker.js', { type: 'module' });
+        const rollInput = many ? input : { ...input, fixed: cfg.title ? [cfg.title] : [] };
+        worker.onmessage = ({ data: m }) => {
+          if (sparrowWorker !== worker) return;
+          if (m.type === 'nest_roll_error') { finishSparrow(true); return; }
+          if (m.type !== 'nest_roll_progress' && m.type !== 'nest_roll_done') return;
+          const next = sparrowRow(job, roll, m.result, rollInput);
+          if (next && (!candidate || next.h < candidate.h)) { candidate = next; showSparrow(); paintSoon(); }
+          if (m.type === 'nest_roll_done') finishSparrow(false);
+        };
+        worker.onerror = (e) => {
+          e.preventDefault();
+          if (sparrowWorker !== worker) return;
+          // A worker that could not load has no result. Dispose of its handle with this run's workers.
+          active.push(worker);
+          sparrowWorker = null;
+          finishSparrow(true);
+        };
+        if (job.time_ms > 0) sparrowTimer = setTimeout(() => end(`Stopped at ${CAP / 60000} min`), Math.max(0, CAP - (Date.now() - startedAt)));
+        if (!many) allowMinimise(typed.noLimit);
+        worker.postMessage({ type: 'nest_roll', job });
+      } catch { finishSparrow(true); }
+    };
     const onMsg = (k, m) => {
       if (pool !== active) return;
       if (m.type === 'best') {
-        if (!many) last = { ...m, perSet: perSet?.[0] };
+        if (!many) {
+          last = { ...m, perSet: perSet?.[0] };
+          dRoll = gridRollForSparrow(m.roll.find((plan) => !plan.near), last.perSet);
+        }
         else {
           posts[k] = m;
           const rows = mergeManyRows(posts.map((p) => p?.rows || []));
@@ -1016,19 +1130,26 @@ export function openAutoPlan(cfg) {
             if (top !== previous && JSON.stringify(top) !== JSON.stringify(previous)) foundAt = Date.now();
           }
           last = { ...many, rows, done, total, pct, round, foundAt };
+          dRoll = rows.find((row) => row.kind === 'roll' && !row.near);
+          if (!dRoll && input.rollW > 0) [dRoll] = mergeManyRows(posts.map((p) => p?.rows.filter((row) => row.kind === 'roll' && !row.near) || []));
         }
-        if (!frame) frame = requestAnimationFrame(paint);
+        showSparrow();
+        paintSoon();
+        startSparrow();
       } else if (m.type === 'done') {
         capped ||= !!m.capped;
         allTried &&= !!m.allTried;
-        if (++finished === workers) end(capped ? `Stopped at ${CAP / 60000} min` : allTried ? 'Done: all tried' : 'Done');
+        finished++;
+        finish();
       } else failed(m.error);
     };
     startedAt = Date.now();
     runStamp = cfg.stamp?.() ?? null;
-    minimisable = canMinimise(true, ready.input.noLimit);
-    minBtn.hidden = !minimisable;
-    elapsed.hidden = !minimisable;
+    function allowMinimise(noLimit) {
+      minimisable = canMinimise(true, noLimit);
+      minBtn.hidden = elapsed.hidden = !minimisable;
+    }
+    allowMinimise(ready.input.noLimit);
     const tick = () => {
       if (!pool) return;
       if (last?.round != null) showStatus(searching());
@@ -1096,7 +1217,7 @@ export function openAutoPlan(cfg) {
     if (e.key !== 'Escape' || dlg.querySelector('.numstep-menu:popover-open')) return;
     e.preventDefault(); e.stopPropagation();
     if (document.activeElement === search && search.value) { search.value = ''; filterParts(); }   // Esc in a filled search box only clears it
-    else if (pool && minimisable) minimise();                   // No time limit: Esc keeps the run (Stop stops it)
+    else if (pool && minimisable && ready.many) { stopSparrow(); finishRun(); minimise(); } // Esc stops Sparrow and minimises D's No time limit run; D already done: the run ends here
     else dismiss();
   };
 

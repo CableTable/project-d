@@ -249,6 +249,14 @@ try {
     for (const end = Date.now() + 5000; JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end; got = await read()) await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(got, want, msg);
   };
+  // TODO 424b: a step about D's own search switches Sparrow off: the real one holds a free-length roll's Run up to the 2 min cap
+  const sparrowOff = (off = true) => page.evaluate((off) => {
+    const Real = window.Worker;
+    if (!off) { if (Real.name === 'NoSparrow') window.Worker = Object.getPrototypeOf(Real); return; }
+    window.Worker = class NoSparrow extends Real {
+      constructor(url, opts) { if (url === 'sparrow-worker.js') throw new Error('Sparrow is off in this step'); super(url, opts); }
+    };
+  }, off);
   // Display toggles moved from the right panel to View in TODO 110b.
   const ribbonToggle = (name) => {
     const button = async () => { await page.locator('[data-ribbon-tab=View]').click(); return page.locator('.ribbon-body').getByRole('button', { name, exact: true }); };
@@ -13070,6 +13078,7 @@ try {
     Object.assign(made.s, { gridPart: id, rows: 1, cols: 1, fit: false, rollW: 123, sheetW: 450, sheetH: 300 });
     await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
     await waitTab(page, file); await t('ptab-step').click();
+    await sparrowOff();
 
     const dlg = t('ap-dialog'), rows = t('ap-table').locator('tbody tr[data-kind=roll]');
     await t('autoplan').click(); await dlg.waitFor();
@@ -13127,6 +13136,7 @@ try {
     await page.keyboard.press('Control+z');
     await becomes(() => view.locator('.jv-strip').count(), 0, 'one Undo takes the cut off the layout');
     await becomes(() => sheetMm(page.locator('[data-key=sheetW]')), 450);
+    await sparrowOff(false);
     await closeTabs(/./);
   });
 
@@ -13249,8 +13259,9 @@ try {
     await t('picker').setInputFiles({ name: 'plan-many.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
     await waitTab(page, 'plan-many.dxf');
     await t('ptab-step').click();
+    await sparrowOff();
     const dlg = t('ap-dialog');
-    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    const tick =(name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
     const shows = (id, want) => page.waitForFunction(([x, w]) => document.querySelector(`[data-testid=${x}]`)?.textContent === w, [id, want], { timeout: 10000 });
     const rows = t('ap-table').locator('tbody tr[data-kind]');
     const cells = (i) => t('ap-table').locator(`tbody tr[data-kind] td:nth-child(${i})`).allTextContents();
@@ -13349,6 +13360,7 @@ try {
     await run();
     await shows('ap-none', 'No plan found.');
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await sparrowOff(false);
     await closeTabs(/./);
   });
 
@@ -13704,6 +13716,211 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 424b: Sparrow shortens a free-length roll, Stop keeps its row, and Apply takes one Undo', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Sparrow roll');
+    for (const [id, name, w] of [['a', 'Roll A', 60], ['b', 'Roll B', 40]]) {
+      const doc = newDoc(4);
+      addEntities(doc, roundRect(0, 0, w, 40, 0));
+      if (id === 'a') addEntities(doc, roundRect(10, 10, 10, 10, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', rollW: 20, gripTop: 5, gripRight: 5, gripBottom: 5, gripLeft: 5, gapX: 2, gapY: 3 });
+    made.placed = [{ partId: 'b', x: 65, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'sparrow-roll.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'sparrow-roll.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), chip = t('plan-chip'), sparrow = t('ap-sparrow');
+    const dRow = t('ap-table').locator('tr[data-kind=roll]:not([data-testid=ap-sparrow])').first();
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await t('ap-close').click(); await dlg.waitFor({ state: 'detached' }); };
+    const run = async () => { await t('ap-run').click(); await dRow.waitFor(); };
+    const worker = () => page.evaluate(() => ({ job: window.sparrowFake.job, starts: window.sparrowFake.starts, stops: window.sparrowFake.stops }));
+    const send = (length_mm, type = 'nest_roll_progress') => page.evaluate(([length_mm, type]) => {
+      window.sparrowFake.emit({ type, result: { length_mm, placements: [
+        { id: 'a', x_mm: 45, y_mm: 12, angle_deg: 90 }, { id: 'b', x_mm: 70, y_mm: 15, angle_deg: 0 },
+      ].filter((p) => window.sparrowFake.job.parts.some(({ id }) => id === p.id)) } });
+    }, [length_mm, type]);
+    const laid = async () => {
+      const { text } = await downloaded(() => page.keyboard.press('Control+s'));
+      const lay = layoutFromRaw(readDxf(text));
+      return { size: [lay.s.sheetW, lay.s.sheetH], grid: lay.s.gridPart, placed: lay.placed.map((p) => [p.partId, p.x, p.y, p.rot]) };
+    };
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      const fake = window.sparrowFake = { job: null, starts: 0, stops: 0, unavailable: false, emit: null, d: [], restore: () => { window.Worker = WorkerClass; } };
+      window.Worker = class {
+        constructor(url) {
+          this.sparrow = url === 'sparrow-worker.js';
+          if (this.sparrow && fake.unavailable) throw new Error('Worker unavailable');
+        }
+        postMessage({ input, type, job }) {
+          if (this.sparrow) {
+            if (type !== 'nest_roll') throw new Error('Expected a nest_roll job');
+            fake.job = job;
+            fake.starts++;
+            fake.emit = (data) => this.onmessage({ data });
+          } else queueMicrotask(() => {
+            const one = { side: null, perMetre: 13, unusedPct: 0, utilPct: 13, scrapPct: 87, strips: [
+              { w: 15, h: 20, along: 15, turned: true, gapX: 2, gapY: 3, grip: 5, cols: 1, rows: 1, n: 2, extraCols: [], extraRows: [] },
+            ] };
+            this.onmessage({ data: { type: 'best', done: 1, total: 1, ...(input.noLimit && { round: 1 }), ...(input.parts ? { rows: [
+              { kind: 'roll', w: 20, h: 15, gap: 3, grip: 5, counts: [1, 1], total: 2, sets: 1, utilPct: 13, unusedPct: 0, scrapPct: 87, rate: 13,
+                placements: [{ partId: 'a', x: 5, y: 5, rot: 0 }, { partId: 'b', x: 75, y: 5, rot: 0 }] },
+            ] } : { sheet: [], roll: [one] }) } });
+            if (!input.noLimit) this.onmessage({ data: { type: 'done' } });
+            else fake.d.push(this);
+          });
+        }
+        terminate() { if (this.sparrow) fake.stops++; }
+      };
+    });
+    try {
+      const before = await laid();
+      await open();
+      await t('ap-list').locator('.nrow', { hasText: 'Roll B' }).locator('input').check();
+      await t('ap-mode-sets').click(); await t('ap-maxSets').fill('1');
+      await t('ap-printL-max').fill('15'); await run();
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      assert.equal((await worker()).starts, 0, 'a roll at Print size L max stays with D');
+      await t('ap-printL-max').fill('16'); await run();
+      const { job, starts } = await worker();
+      assert.equal(starts, 1, 'one Sparrow job after D finds its first roll row');
+      assert.deepEqual([job.width_mm, job.gap_mm, job.time_ms], [190, 3, 120000]);
+      assert.deepEqual(job.parts.map(({ id, count, angles, holes }) => [id, count, angles, holes.length]), [['a', 1, [0, 90, 180, 270], 1], ['b', 1, [0, 90, 180, 270], 0]]);
+      assert.equal(await t('ap-stop').isEnabled(), true, 'Sparrow stays running after D is done');
+      await send(140); assert.equal(await sparrow.count(), 0, 'an equal length does not qualify');
+      await send(120); await sparrow.getByText('20.0 × 13.000').waitFor();
+      await send(115); await sparrow.getByText('20.0 × 12.500').waitFor();
+      await t('ap-stop').click();
+      await send(100);
+      assert.equal((await worker()).stops, 1);
+      assert.equal(await sparrow.getByText('20.0 × 12.500').count(), 1, 'Stop keeps the last length and ignores a late post');
+      await shut(); await open();
+      await sparrow.getByRole('button').click(); await dlg.waitFor({ state: 'detached' });
+      assert.deepEqual(await laid(), { size: [200, 125], grid: null, placed: [['a', 50, 17, 90], ['b', 75, 20, 0]] });
+      await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+      assert.deepEqual(await laid(), before, 'one Undo restores the preceding layout');
+
+      await open(); await t('ap-printL-max').fill('');
+      await t('ap-turns-free').click(); await t('ap-nolimit').check(); await run();
+      const unlimited = (await worker()).job;
+      assert.equal(unlimited.time_ms, 0);
+      assert.deepEqual(unlimited.parts.map((p) => p.angles), [null, null]);
+      await t('ap-minimise').click(); await chip.waitFor();
+      await send(110); assert.equal((await worker()).stops, 1, 'Minimise leaves Sparrow running');
+      await chip.click(); await sparrow.getByText('20.0 × 12.000').waitFor();
+      await page.keyboard.press('Escape'); await chip.waitFor();
+      assert.equal((await worker()).stops, 2, 'Esc terminates Sparrow while D keeps running');
+      await chip.click(); await sparrow.waitFor(); await t('ap-stop').click();
+      await run(); await send(115); await sparrow.waitFor(); await shut();
+      assert.equal((await worker()).stops, 3, 'Close terminates Sparrow');
+      await open(); await sparrow.getByText('20.0 × 12.500').waitFor();
+      await run(); await send(115); await sparrow.waitFor();
+      await page.evaluate(() => window.sparrowFake.d.forEach((w) => w.onmessage({ data: { type: 'done', allTried: true } })));
+      await page.keyboard.press('Escape');
+      await becomes(() => t('ap-status').textContent(), 'Done: all tried');
+      assert.equal((await worker()).stops, 4, 'Esc after D is done terminates Sparrow');
+      assert.deepEqual([await t('ap-stop').isEnabled(), await chip.isVisible()], [false, false], 'and the run ends, with no Running chip');
+      await sparrow.getByText('20.0 × 12.500').waitFor();
+
+      await t('ap-nolimit').uncheck(); await run(); await send(115); await sparrow.waitFor();
+      await page.evaluate(() => window.sparrowFake.emit({ type: 'nest_roll_error', message: 'test failure' }));
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      assert.equal(await sparrow.count(), 0); await dRow.waitFor();
+      await page.evaluate(() => { window.sparrowFake.unavailable = true; });
+      await run(); await becomes(() => t('ap-status').textContent(), 'Done');
+      assert.equal(await sparrow.count(), 0); await dRow.waitFor();
+      await page.evaluate(() => { window.sparrowFake.unavailable = false; });
+      await run(); await send(117, 'nest_roll_done');
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      await sparrow.getByText('20.0 × 12.700').waitFor();
+
+      await t('ap-list').locator('.nrow', { hasText: 'Roll B' }).locator('input').uncheck();
+      await run(); await send(115, 'nest_roll_done');
+      await sparrow.getByRole('button', { name: 'Sparrow' }).click(); await dlg.waitFor({ state: 'detached' });
+      assert.deepEqual(await laid(), { size: [200, 125], grid: null, placed: [['a', 50, 17, 90]] }, 'the one-part grid search can also apply a Sparrow row');
+    } finally {
+      await page.evaluate(() => window.sparrowFake.restore());
+    }
+    await closeTabs(/./);
+  });
+
+  // TODO 424b: only D's search is faked (a poor 15 cm roll to beat); the Sparrow worker and its .wasm are the real ones
+  await step('TODO 424b: the real Sparrow worker gives Auto plan a shorter roll row that applies', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Sparrow real');
+    for (const [id, name, w] of [['a', 'Roll A', 60], ['b', 'Roll B', 40]]) {
+      const doc = newDoc(4);
+      addEntities(doc, roundRect(0, 0, w, 40, 0));
+      if (id === 'a') addEntities(doc, roundRect(10, 10, 10, 10, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', rollW: 20, gripTop: 5, gripRight: 5, gripBottom: 5, gripLeft: 5, gapX: 2, gapY: 3 });
+    made.placed = [{ partId: 'b', x: 65, y: 0, rot: 0, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'sparrow-real.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'sparrow-real.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), sparrow = t('ap-sparrow');
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      const real = window.sparrowReal = { posts: [], restore: () => { window.Worker = WorkerClass; } };
+      window.Worker = class {
+        constructor(url, opts) {
+          if (url !== 'sparrow-worker.js') return;
+          const w = new WorkerClass(url, opts);
+          w.addEventListener('message', ({ data }) => real.posts.push(data.type === 'nest_roll_error' ? data.message : data.type));
+          w.addEventListener('error', (e) => real.posts.push(`error: ${e.message}`));
+          return w;
+        }
+        postMessage({ input }) {
+          queueMicrotask(() => {
+            const rows = [{ kind: 'roll', w: 20, h: 15, gap: 3, grip: 5, counts: [1, 1], total: 2, sets: 1, utilPct: 13, unusedPct: 0, scrapPct: 87, rate: 13,
+              placements: [{ partId: 'a', x: 5, y: 5, rot: 0 }, { partId: 'b', x: 75, y: 5, rot: 0 }] }];
+            this.onmessage({ data: { type: 'best', done: 1, total: 1, ...(input.noLimit && { round: 1 }), rows } });
+            if (!input.noLimit) this.onmessage({ data: { type: 'done' } });
+          });
+        }
+        terminate() {}
+      };
+    });
+    try {
+      for (const free of [false, true]) {
+        await typeCmd('autoplan'); await dlg.waitFor();
+        if (!free) await t('ap-list').locator('.nrow', { hasText: 'Roll B' }).locator('input').check();
+        await t('ap-mode-sets').click(); await t('ap-maxSets').fill('1');
+        if (free) await t('ap-turns-free').click();
+        await page.evaluate(() => { window.sparrowReal.posts.length = 0; });
+        await t('ap-run').click();
+        const posts = () => page.evaluate(() => window.sparrowReal.posts);
+        // wait for the worker's first post before the row: a cold .wasm load outlasts t()'s own wait
+        await becomes(async () => (await posts())[0], 'nest_roll_progress');
+        await sparrow.waitFor();
+        // free turns run on, so Stop terminates the real worker; the default turns may finish by themselves (a disabled Stop ignores the click)
+        await t('ap-stop').evaluate((b) => b.click());
+        await becomes(() => t('ap-stop').isEnabled(), false);
+        const rowSize = await sparrow.getByRole('button').textContent();
+        await becomes(async () => (await t('ap-preview-caption').textContent()).startsWith(`${rowSize} cm · `), true, 'the preview names the Sparrow row\'s own length');
+        await sparrow.getByRole('button').click(); await dlg.waitFor({ state: 'detached' });
+        const { text } = await downloaded(() => page.keyboard.press('Control+s'));
+        const lay = layoutFromRaw(readDxf(text));
+        assert.equal(lay.s.sheetW, 200);
+        assert.ok(lay.s.sheetH < 150, `shorter than D's 150 mm: ${lay.s.sheetH}`);
+        assert.deepEqual(lay.placed.map((p) => p.partId).sort(), ['a', 'b']);
+        for (const p of lay.placed) {
+          const c = Math.cos(p.rot * Math.PI / 180), s = Math.sin(p.rot * Math.PI / 180), w = p.partId === 'a' ? 60 : 40;
+          for (const [x, y] of [[0, 0], [w, 0], [w, 40], [0, 40]]) {
+            const X = p.x + x * c - y * s, Y = p.y + x * s + y * c;
+            assert.ok(X > 4.97 && X < 195.03 && Y > 4.97 && Y < lay.s.sheetH - 4.97, `${p.partId} inside the grippers: ${X}, ${Y}`);
+          }
+        }
+      }
+    } finally {
+      await page.evaluate(() => window.sparrowReal.restore());
+    }
+    await closeTabs(/./);
+  });
+
   await step('TODO 373c: a many-part row sets the print sheet and places its parts, one Undo; the rows are saved with the layout; another part set is not clickable; no jumbo plans This sheet round what is on it', async () => {
     await closeTabs(/./);
     const made = newLayout('Plan apply');
@@ -13713,6 +13930,7 @@ try {
     }
     Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
     made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: 20 + i * 70, y: 20, rot: 0, mirrorX: false, mirrorY: false }));
+    await sparrowOff();
     const openFile = async (name, text) => {
       await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
       await waitTab(page, name);
@@ -13858,6 +14076,7 @@ try {
     await shows('ap-stale', 'Title block changed since this plan: run again');
     await becomes(() => rows.nth(0).locator('button').isDisabled(), true);
     await shut();
+    await sparrowOff(false);
     await closeTabs(/./);
   });
 
@@ -14158,6 +14377,89 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO apfull: Auto plan fills the window in three columns, Restore is remembered, 25 parts have thumbnails and scroll', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan full');
+    for (let i = 1; i <= 25; i++) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 40 + i * 4, 30 + (i % 5) * 8, i % 4 * 3));
+      made.parts[`f${i}`] = makePart(`f${i}`, `Full part ${i}`, doc, 1);
+      made.placed.push({ partId: `f${i}`, x: (i % 5) * 150, y: Math.floor(i / 5) * 70, rot: 0, mirrorX: false, mirrorY: false });
+    }
+    Object.assign(made.s, { gridPart: 'f1', jumboL: 123, jumboW: 42, rollW: 0 });       // a roll would add the slow Sparrow row
+    await t('picker').setInputFiles({ name: 'plan-full.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-full.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), size = t('ap-size');
+    const open = async () => { await page.locator('[data-tool=autoplan]').click(); await dlg.waitFor(); };
+    const box = async () => { const b = await dlg.boundingBox(); return [b.x, b.y, b.width, b.height].map(Math.round); };
+    const columns = () => dlg.evaluate((el) => ['.ap-parts', '.ap-settings', '.pd-right'].map((s) => {
+      const c = el.querySelector(s), r = c.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), wide: c.scrollWidth - c.clientWidth };
+    }));
+    await page.evaluate(() => localStorage.removeItem('pd-autoplan-size'));
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await open();
+    await becomes(box, [0, 0, 1366, 768], 'opens filling the window');
+    await becomes(() => size.textContent(), '❐ Restore');
+    const [parts, settings, right] = await columns();
+    assert.ok(parts.x < settings.x && settings.x < right.x && parts.y === settings.y && settings.y === right.y, 'Parts | Settings | Preview + results');
+    assert.ok(parts.width >= 300 && parts.width <= 360 && settings.width >= 320 && settings.width <= 380 && right.width >= 420, `widths ${parts.width} ${settings.width} ${right.width}`);
+    assert.deepEqual([parts.wide, settings.wide, right.wide], [0, 0, 0], 'no column scrolls sideways');
+    const rows = t('ap-list').locator('.nrow'), count = await rows.count();
+    assert.ok(count >= 25, 'at least the 25 parts of this layout');
+    assert.equal(await t('ap-list').locator('.nth img').count(), count, 'every row has its thumbnail');
+    await becomes(() => t('ap-ticked').textContent(), `1 of ${count} ticked`);
+    assert.ok(await t('ap-list').evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto'), 'the list scrolls');
+    await t('ap-list').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await becomes(() => rows.last().isVisible(), true);
+    assert.equal(await dlg.locator('.ap-parts').evaluate((el) => el.scrollTop), 0, 'only the list scrolled');
+    await t('ap-list').evaluate((el) => { el.scrollTop = 0; });
+    mkdirSync('shots-apfull', { recursive: true });
+    const shots = async (name) => {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `shots-apfull/${name}-${theme}.png` });
+      }
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done', 'run complete');
+    await shots('1366-run');
+    await t('ap-mode-sets').click();
+    for (const name of ['Full part 2', 'Full part 3']) await t('ap-list').getByRole('checkbox', { name, exact: true }).check();
+    await becomes(() => t('ap-ticked').textContent(), `3 of ${count} ticked`);
+    assert.equal((await columns())[0].wide, 0, 'the count boxes fit in the Parts column');
+    await shots('1366-sets');
+    await t('ap-mode-fill').click();
+
+    await size.click();
+    await becomes(box, [133, 16, 1100, 736], 'Restore: the earlier size');
+    await becomes(() => size.textContent(), '⛶ Full screen');
+    assert.deepEqual((await columns()).map((c) => c.wide), [0, 0, 0], 'restored: no column scrolls sideways');
+    await shots('1366-restored');
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await open();
+    await becomes(box, [133, 16, 1100, 736], 'Restore is remembered');
+    await size.click();
+    await becomes(box, [0, 0, 1366, 768]);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await open();
+    await becomes(box, [0, 0, 1366, 768], 'full screen is remembered');
+
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await becomes(box, [0, 0, 1920, 1080]);
+    await shots('1920');
+    await page.setViewportSize({ width: 1024, height: 700 });
+    const [p, s, r] = await columns();
+    assert.ok(p.x === s.x && s.y > p.y && r.x > p.x, 'under 1180 px Parts and Settings stack in one column');
+    assert.deepEqual([p.wide, s.wide, r.wide], [0, 0, 0]);
+    await shots('1024');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+  });
+
   await step('TODO 395: Auto plan previews the hovered or focused row, applies on click, and shows the Jumbo cut', async () => {
     await closeTabs(/./);
     const doc = newDoc(4);
@@ -14440,8 +14742,10 @@ try {
       ctx.resetTransform = () => { canvas.dataset.halfTurns = '0'; reset(); };
       ctx.rotate = (angle) => { if (angle === Math.PI) canvas.dataset.halfTurns = String(+canvas.dataset.halfTurns + 1); rotate(angle); };
     });
+    await sparrowOff();
     await t('ap-run').click();
     await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'));
+    await sparrowOff(false);
     const row = t('ap-table').locator('tbody tr[data-kind]').first();
     await row.getByText('38.0 × 30.5', { exact: true }).waitFor();
     await row.getByText('2 × 4 (8)', { exact: true }).waitFor();
@@ -20945,17 +21249,20 @@ try {
   });
 
   await step('TODO 418: his node-reduced DXF outlines open their nodes on double-click', async () => {
-    for (const [side, count] of [['LH', 15], ['RH', 26]]) {
-      const name = `${side}_NODE_REDUCED_3MM.dxf`;
-      await openGrips(readFileSync(join('fixtures', name), 'latin1'), name);
+    for (const [side, count, suffix] of [['LH', 15, ''], ['LH', 15, '-original'], ['RH', 26, ''], ['RH', 26, '-original']]) {
+      const name = `${side}_NODE_REDUCED_3MM${suffix}.dxf`;
+      await openGrips(readFileSync(join('fixtures', name)), name);
       const { P, n, closed } = bezierOf((await savedDoc()).entities[0]);
       assert.deepEqual([n, closed], [count, true], name);
       const mid = [0, 1].map((k) => (P[3][k] + 3 * P[4][k] + 3 * P[5][k] + P[6][k]) / 8);       // half way along the second segment: on the outline, off every node
       const tan = [0, 1].map((k) => P[6][k] + P[5][k] - P[4][k] - P[3][k]);
-      // a hand's double-click: held, apart, and the second release slips from 5 px beside the outline to 8 px (past the 7 px pick)
-      const slipped = async ([x, y]) => {
+      const offsetFromOutline = async ([x, y]) => {
         const p = await at(x, y), q = await at(x + tan[0] / 100, y + tan[1] / 100), len = Math.hypot(q.x - p.x, q.y - p.y);
-        const off = (d) => [p.x - (q.y - p.y) / len * d, p.y + (q.x - p.x) / len * d];
+        return (d) => [p.x - (q.y - p.y) / len * d, p.y + (q.x - p.x) / len * d];
+      };
+      // a hand's double-click: held, apart, and the second release slips from 5 px beside the outline to 8 px (past the 7 px pick)
+      const slipped = async (point) => {
+        const off = await offsetFromOutline(point);
         for (const clickCount of [1, 2]) {
           await page.mouse.move(...off(5)); await page.mouse.down({ clickCount }); await page.waitForTimeout(90);
           if (clickCount === 2) await page.mouse.move(...off(8));
@@ -20973,11 +21280,21 @@ try {
       await opens('outline', mid);
       await opens('node', P[3]);
       await opens('slipped release', mid, slipped);
+      // On an already selected outline, the first press turns on Rotate. The second press slips past the pick.
+      const drift = async (point) => {
+        const off = await offsetFromOutline(point);
+        await page.mouse.click(...off(0)); await frames();
+        await page.mouse.click(...off(5)); await frames();
+        await page.mouse.move(...off(8));
+        await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await frames();
+      };
+      await opens('second press just off outline', mid, drift);
       const p = await at(...mid); await page.mouse.click(p.x, p.y); await frames();
       await page.mouse.click(p.x, p.y); await frames();       // too slow for a double-click: selected, then rotate arrows
       assert.equal(await page.locator('.drawing-rotate-box').count(), 1, name);
       await opens('over the rotate arrows', mid);
       await typeCmd('compare'); await opens('Compare', mid); await opens('Compare, slipped release', mid, slipped);
+      await opens('Compare, second press just off outline', mid, drift);
       // Layout: nodes edit exists for loose objects only, so his outline is pasted in place as a part and exploded
       await page.locator('.dtab', { hasText: name }).click(); await frames();
       await typeCmd('all'); await page.keyboard.press('Control+c');
@@ -20987,8 +21304,9 @@ try {
       await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click(); await frames();
       await opens('Layout', mid);
       await opens('Layout again', mid);
+      await opens('Layout, second press just off outline', mid, drift);
+      await closeTabs(/./);
     }
-    await closeTabs(/./);
   });
 
   await step('TODO 416b: Reduce nodes previews tolerance, cancels with Esc and commits one Undo on each tab', async () => {
@@ -34142,7 +34460,9 @@ try {
     await page.screenshot({ path: `${shotDir}/todo156e2-layout-1024.png` });
     await page.setViewportSize({ width: 1440, height: 900 });
     // only the placed part selected: Rotate keeps its turn arrows (Angle prompt); nothing selected: it cycles the nest rotation
+    await frames();       // CI: the app re-lays out a frame after the resize back from 1024
     await page.locator('[data-group=parts] .part-hit:not(.ob)').first().click({ force: true });
+    await page.waitForFunction(() => document.querySelectorAll('[data-group=tools] .sel-box').length === 1, null, { timeout: 8000 });       // the part is selected before Rotate is typed
     await typeCmd('rotate'); await said(/^Angle <0\.00>/);
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     const nest0 = await t('rotate').inputValue(); await typeCmd('rotate');
@@ -45202,6 +45522,23 @@ try {
       await p.waitForFunction(() => document.querySelector('[data-testid=sel-count]').textContent.trim() === '1 selected');
       await roundTrip('pic111');
     } finally { await context.close(); }
+  });
+
+  // TODO 424a: the real module Worker and .wasm, under the exe's CSP (serve.mjs sends it)
+  step('TODO 424a: the real Sparrow worker nests a 2-part job under the app CSP', async () => {
+    const msgs = await page.evaluate(() => new Promise((done) => {
+      const w = new Worker('./sparrow-worker.js', { type: 'module' }), got = [];
+      const end = (extra) => { clearTimeout(timer); w.terminate(); done(extra ? [...got, extra] : got); };
+      const timer = setTimeout(end, 20000, { type: 'timeout' });
+      w.onerror = (e) => end({ type: 'worker error', message: e.message });
+      w.onmessage = ({ data }) => { got.push(data); if (data.type !== 'nest_roll_progress') end(); };
+      const part = (id, x, y) => ({ id, outer: [[0, 0], [x, 0], [x, y], [0, y]], holes: [], count: 1, angles: [0, 90] });
+      w.postMessage({ type: 'nest_roll', job: { width_mm: 100, gap_mm: 3, time_ms: 1000, parts: [part('a', 40, 30), part('b', 50, 20)] } });
+    }));
+    const last = msgs.at(-1);
+    assert.equal(last.type, 'nest_roll_done', JSON.stringify(last));
+    assert.ok(msgs.length > 1 && msgs.slice(0, -1).every((m) => m.type === 'nest_roll_progress'), 'progress came before done');
+    assert.deepEqual(last.result.placements.map((p) => p.id).sort(), ['a', 'b']);
   });
 
   const picked =pickSteps(steps, only, selectStep, until);

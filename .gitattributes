@@ -1,5 +1,7 @@
 *.pdf binary
 *.ai binary
+fixtures/LH_NODE_REDUCED_3MM-original.dxf binary
+fixtures/RH_NODE_REDUCED_3MM-original.dxf binary
 tools/hooks/* text eol=lf
 DECISIONS.md merge=union
 HISTORY.md merge=union
