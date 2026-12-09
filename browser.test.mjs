@@ -12354,6 +12354,72 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 428: panel Jumbo Material picker: a pick fills the three sizes as one undo step, an edit shows Custom; light, dark, 1024 px', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; window.__materialManual = true; });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      const field = (k) => p.locator(`[data-key=${k}]`);
+      const sizes = () => Promise.all(['jumboL', 'jumboW', 'rollW'].map((k) => field(k).inputValue()));
+      const shown = () => q('panel-material').evaluate((e) => e.value);
+      const options = () => q('panel-material').locator('option').allTextContents();
+      const skipPlan = async () => { await q('ap-close').click(); await q('ap-dialog').waitFor({ state: 'detached' }); };
+      const newSaved = async (l, w, roll, name) => {       // New layout with these sizes, saved as a material
+        await q('new-layout').click(); await q('jumbo-dialog').waitFor();
+        await q('jumbo-l').fill(l); await q('jumbo-w').fill(w); await q('jumbo-roll').fill(roll); await q('jumbo-ok').click();
+        await q('material-dialog').waitFor(); await q('material-name').fill(name); await q('material-new').click();
+        await q('ap-dialog').waitFor(); await skipPlan(); await q('ptab-step').click();
+      };
+      const undoKey = async (key) => { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press(key); };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+
+      await newSaved('100', '50', '74', 'Vinyl <i>');
+      assert.deepEqual([await shown(), await options(), await sizes()], ['Vinyl <i>', ['Custom', 'Vinyl <i>'], ['100', '50', '74']], 'sizes of a saved material show its name');
+      assert.equal(await q('panel-material').locator('option i').count(), 0, 'the name is not markup');
+      await newSaved('10', '20', '', 'Small');       // saved in New layout: in the panel's list of the new tab
+      assert.deepEqual([await shown(), await options()], ['Small', ['Custom', 'Vinyl <i>', 'Small']]);
+
+      await q('panel-material').selectOption('Vinyl <i>');
+      assert.deepEqual([await sizes(), await shown()], [['100', '50', '74'], 'Vinyl <i>'], 'a pick fills the three boxes');
+      await undoKey('Control+z');
+      assert.deepEqual([await sizes(), await shown()], [['10', '20', '0'], 'Small'], 'one Undo puts all three back, the name follows');
+      await undoKey('Control+y');
+      assert.deepEqual([await sizes(), await shown()], [['100', '50', '74'], 'Vinyl <i>'], 'Redo, the name follows');
+
+      await field('jumboL').fill('101');
+      assert.equal(await shown(), '', 'an edit shows Custom');
+      await q('panel-material').selectOption('Small'); await q('panel-material').selectOption('Vinyl <i>');
+      await undoKey('Control+z'); await undoKey('Control+z');
+      assert.deepEqual([await sizes(), await shown()], [['101', '50', '74'], ''], 'two picks right after each other are two undo steps; the field edit stays its own');
+      await field('jumboW').fill('0');
+      assert.equal(await shown(), '', 'a lone L is Custom');
+
+      const tabs = p.locator('.tabs .dtab[data-kind=layout]');
+      await tabs.first().click(); await q('ptab-step').click();
+      assert.equal(await shown(), 'Vinyl <i>', 'tab switch: the name follows the open layout');
+      await tabs.last().click(); await q('ptab-step').click();
+      assert.equal(await shown(), '', 'and back');
+      await q('panel-material').screenshot({ path: shotDir + '/todo428-picker-crop.png' });
+      for (const theme of ['light', 'dark']) { await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme); await p.screenshot({ path: shotDir + `/todo428-picker-${theme}.png` }); }
+      await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+      await p.setViewportSize({ width: 1024, height: 700 }); await p.waitForTimeout(200);
+      await p.screenshot({ path: shotDir + '/todo428-picker-1024.png' });
+      assert.deepEqual(errs, []);
+    } finally { await context.close(); }
+
+    const blocked = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await blocked.addInitScript(() => { window.__jumboManual = true; Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+    try {
+      const p = await blocked.newPage(), q = (id) => p.getByTestId(id), errs = [];
+      p.on('pageerror', (e) => errs.push(String(e)));
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      await q('new-layout').click(); await q('jumbo-dialog').waitFor(); await q('jumbo-skip').click(); await q('ptab-step').click();
+      assert.deepEqual([await q('panel-material').locator('option').allTextContents(), await q('panel-material').isDisabled()], [['Custom'], true], 'storage blocked: only Custom, off');
+      assert.deepEqual(errs, []);
+    } finally { await blocked.close(); }
+  });
+
   await step('TODO 364b1: the grid is live: the first added part fills the sheet at once, one Undo per change, no Apply; Auto-nest keeps it as placed parts', async () => {
     await closeTabs(/./);
     await ensureLibraryParts();

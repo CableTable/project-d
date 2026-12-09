@@ -2269,13 +2269,33 @@ function renderJumbo() {
     ...(columns[0] || []).map(({ n }, i) => h('tr', null, h('th', { scope: 'row' }, '/' + n), columns.map((c) => h('td', null, c[i].cm.toFixed(2))))));
   ui.divMore.textContent = ui.moreDivs ? 'Show /2 to /5 only' : 'Show /6 to /16';
   ui.divMore.setAttribute('aria-pressed', String(!!ui.moreDivs));
+  paintMaterial();
+}
+
+/** TODO 428: the Material box in the panel lists the saved materials (as New layout does) and shows the one whose sizes the layout has, else Custom. */
+function paintMaterial() {
+  const mats = loadMaterials();       // null: storage blocked, only Custom
+  const hit = mats && MT.findSizes(mats.list, { l: state.jumboL, w: state.jumboW, roll: state.rollW });
+  ui.matSel.replaceChildren(...materialOptions(mats ? mats.list : [], 'Custom'));
+  ui.matSel.value = hit ? hit.name : '';
+  ui.matSel.disabled = !mats;
+}
+/** A pick sets Sheet L, Sheet W and Roll width together as one undo step (rollLen stays); Custom changes nothing. */
+function pickPanelMaterial() {
+  const m = loadMaterials()?.list.find((o) => o.name === ui.matSel.value);
+  if (!m || !curLay()) { renderJumbo(); return; }
+  pushLay(curDoc(), null, '', 'Jumbo size');       // no key: a pick never merges with a field edit
+  [state.jumboL, state.jumboW, state.rollW] = [m.l, m.w, m.roll];
+  settingChanged('jumboL'); syncFields();
 }
 
 function buildJumboSection() {
+  ui.matSel = h('select', { class: 'fld', 'data-testid': 'panel-material', 'aria-label': 'Material', onchange: pickPanelMaterial });
   ui.divTable = h('table', { class: 'divtable mono', 'data-testid': 'divisions', 'aria-label': 'Divisions of the jumbo, cm' });
   ui.divMore = h('button', { class: 'btn sm', type: 'button', 'data-testid': 'divisions-more', onclick: () => { ui.moreDivs = !ui.moreDivs; renderJumbo(); } });
   return ui.jumboSec = h('section', { 'data-testid': 'jumbo-panel' },
     h('h2', { class: 'sec' }, 'Jumbo'),
+    h('label', { class: 'field' }, 'Material', ui.matSel),
     h('span', { class: 'lbl' }, 'Jumbo sheet, cm (0 = none)'),
     h('div', { class: 'grid2' }, jumboField('Sheet L', 'jumboL'), jumboField('Sheet W', 'jumboW')),
     ui.jumboPair = h('span', { class: 'lbl warn', role: 'alert', hidden: true, 'data-testid': 'jumbo-pair' }, JUMBO_PAIR),
@@ -2869,6 +2889,8 @@ function freshLayout(base) {
   for (let n = 2; names.has(name); n++) name = base + ' ' + n;
   return { name, path: null, dirty: false, lay: LD.newLayout(name) };
 }
+/** The <option>s of a Material box: `first` (value '') then one per saved material (New layout and the panel share it). */
+const materialOptions = (list, first) => [h('option', { value: '' }, first), ...list.map((m) => h('option', { value: m.name }, m.name))];
 /** TODO 377: the saved materials on this PC ({ list, last } with the last one used), or null when the storage is blocked. */
 function loadMaterials() {
   let raw, last;
@@ -2923,7 +2945,7 @@ function askJumbo() {
     const sel = h('select', { class: 'fld', 'data-testid': 'jumbo-material', 'aria-label': 'Material' });
     const del = button('delete', 'Delete');
     const paintMaterials = (pick) => {
-      sel.replaceChildren(h('option', { value: '' }, 'None'), ...mats.list.map((m) => h('option', { value: m.name }, m.name)));
+      sel.replaceChildren(...materialOptions(mats.list, 'None'));
       sel.value = mats.list.some((m) => m.name === pick) ? pick : '';       // a gone or bad last one = None
       del.disabled = !sel.value;
     };

@@ -220,6 +220,7 @@
   "TODO lowD1: an applied grid gap strip wider than its gap yields to the part under the cursor (press selects, drag moves); the empty gap still picks it": 3,
   "TODO 375: a click on a gap opens the Print layout tab at Extra gaps with the new row focused; Properties has none; the selected part stays selected; light, dark, 1024 px": 4,
   "TODO lowD1: one jumbo Sheet L or W alone in the panel says it needs both and adds no divisions column; light, dark, 1024 px": 3,
+  "TODO 428: panel Jumbo Material picker: a pick fills the three sizes as one undo step, an edit shows Custom; light, dark, 1024 px": 4,
   "placing: saved with its rotation and mirror, reopened the same, the PDF draws it; screenshots light and dark": 8.54,
   "TODO 36: Shift-click adds and removes parts; a rubber band selects the parts fully inside; the pick-order numbers, the box and its readout, the Arrange section": 4.65,
   "Select all in a layout: Ctrl+A and Edit → Select all pick every placed part; Delete removes them all as one step; Ctrl+Z brings them back": 0.22,
