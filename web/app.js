@@ -14,7 +14,7 @@ import { idbStore, localStore } from './idbstore.js';
 import { WORK_AREAS, workAreaDark } from './workarea.js';
 import { FOLDS, ribbonTabs, nextFold, doubleFold } from './ribbon.js';
 import { stepRepeat, gridCellNote, divisions, GRIP_KEYS, gripOf, TOL, usableArea } from './layout.js';
-import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver } from './printsize.js';
+import { needCm, roundedSide, sheetPlans, rollPlans, jumboView, jumboOver, rollOver, sizeReading, sideReading, splitReading } from './printsize.js';
 import { polyArea } from './nest.js';
 import { unitFactor, convertedNote, startHidden, entityCount, layerCounts, patchedCounts, drawingBoxMm, fitRect, cursorMm, fitsSheet, spaceOf, boxOnSheet, itemVisible, addRecent, removeRecent, trimRecent, setPin, orderRecent, recentMax, recentKey, staleThumbs, closePrompt, BIG_FILE, bigFileAsk, backupPath, dupName } from './doc.js';
 import { loadThumbs, saveThumb, thumbIds, dropThumbs } from './thumbstore.js';
@@ -2344,6 +2344,7 @@ function buildSizeSection() {
     ui.autoPlanBtn = h('button', { class: 'btn', type: 'button', title: 'Search ups, gaps and grippers for the best print sizes', 'data-testid': 'autoplan', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
     ui.sizeMsg = h('span', { class: 'lbl', 'data-testid': 'size-msg' }),
     ui.sizeNeed = h('span', { 'data-testid': 'size-need' }),
+    ui.sizeSplit = h('div', { class: 'lbl', 'data-testid': 'size-split' }),
     ui.roundedSize = h('div', { class: 'sizeplans', role: 'group', 'aria-label': 'Rounded up print size', 'data-testid': 'rounded-size' },
       h('span', null, 'Rounded up:'),
       h('div', { class: 'grid2' }, ui.roundedL = roundedSizeField('L', 'w', 'minW'), ui.roundedW = roundedSizeField('W', 'h', 'minH')),
@@ -2439,7 +2440,7 @@ function renderSizes() {
   ui.sizeMsg.hidden = on;
   ui.autoPlanBtn.disabled = !on;
   ui.sizeMsg.textContent = on ? '' : 'Set a jumbo and add a part';
-  ui.sizeNeed.hidden = ui.roundedSize.hidden = !on;
+  ui.sizeNeed.hidden = ui.sizeSplit.hidden = ui.roundedSize.hidden = !on;
   ui.sizeSheet.hidden = !on || !c.sheet;
   ui.sizeRoll.hidden = !on || !c.roll;
   if (!c) { if (lay) lay.s.roundedPrintSize = null; return; }
@@ -2449,7 +2450,7 @@ function renderSizes() {
   const pts = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).flatMap((p) => PL.outlinePoints(lay.parts[p.partId], p, s.sheetH));
   if (!grid && !pts.length) {       // no copies to size: the saved rounded size stays for the next time there are
     ui.sizeNeed.textContent = 'Print size needed: -';
-    ui.roundedSize.hidden = ui.sizeSheet.hidden = ui.sizeRoll.hidden = ui.gripOverlap.hidden = true;
+    ui.roundedSize.hidden = ui.sizeSplit.hidden = ui.sizeSheet.hidden = ui.sizeRoll.hidden = ui.gripOverlap.hidden = true;
     return;
   }
   const side = (i) => Math.max(...pts.map((q) => q[i])) - Math.min(...pts.map((q) => q[i]));
@@ -2467,7 +2468,11 @@ function renderSizes() {
   ui.gripOverlap.textContent = overlap > 0 ? `Parts overlap the gripper by ${overlap} mm` : '';
   const o = { jumboL: s.jumboL, jumboW: s.jumboW, rollW: s.rollW, needW: size.w, needH: size.h, perSheet: n, partArea: partAreaCm2(part) };
   const cm = (v) => v.toFixed(1), pct = (v) => v.toFixed(1) + ' %', cm2 = (v) => Math.round(v) + ' cm²';
-  ui.sizeNeed.textContent = `Print size needed: ${cm(needW)} × ${cm(needH)} cm`;
+  ui.sizeNeed.textContent = `Print size needed: ${sizeReading(needW, needH, ' cm')}`;
+  // read only: the Print layout tab's Gripper and Gap boxes change it; free-placed copies have no gap column (gaps "-")
+  const split = (label, need, partsMm, grips) => h('div', null, splitReading(label, need, partsMm / 10, grips, pts.length ? null : undefined));
+  ui.sizeSplit.replaceChildren(split('Width', needW, pts.length ? side(0) : L.cols * L.partW, [s.gripLeft, s.gripRight]),
+    split('Height', needH, pts.length ? side(1) : L.rows * L.partH, [s.gripTop, s.gripBottom]));
   const card = (kind, p, i, summary, ...details) => h('div', { class: 'sizeplan', title: [`Cut use ${pct(p.cutPct)}`, ...details.filter(Boolean)].join('\n'), 'data-testid': 'size-plan' },
     h('button', { class: p.best ? 'btn sm primary' : 'btn sm', type: 'button', title: 'Set the print sheet to this size', 'data-testid': `use-${kind}-${i}`, onclick: () => useSheetSize(kind, i, p) }, `${cm(p.w)} × ${cm(p.h)} cm` + (p.best ? ' · best' : '')),
     h('span', { class: 'lbl' }, `${summary} · Part use ${pct(p.partPct)}`));
@@ -6231,8 +6236,8 @@ function dimensions() {
   const out = [
     s('path', { class: 'dim', d: `M0 -6v-38M${W} -6v-38M0 -34h${W}` }),
     s('path', { class: 'dim', d: `M-6 0h-38M-6 ${H}h-38M-34 0v${H}` }),
-    s('text', { class: 'dim-text', x: W / 2, y: -42, 'text-anchor': 'middle' }, W),
-    s('text', { class: 'dim-text', x: -42, y: H / 2, 'text-anchor': 'middle', transform: `rotate(-90 -42 ${H / 2})` }, H),
+    s('text', { class: 'dim-text', x: W / 2, y: -42, 'text-anchor': 'middle' }, sideReading(W)),
+    s('text', { class: 'dim-text', x: -42, y: H / 2, 'text-anchor': 'middle', transform: `rotate(-90 -42 ${H / 2})` }, sideReading(H)),
   ];
   const b = selBoxDown();
   if (b) {

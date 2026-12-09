@@ -77,7 +77,7 @@ test('TODO 386: an unequal multi cut keeps its own row when an equal cut has the
   assert.equal(keyOf(roll[0]), keyOf(roll[2]));
   assert.ok(roll[1].perMetre < roll[2].perMetre);
   const cells = planCells('roll', roll[2], roll[0]);
-  assert.deepEqual(cells[2], ['10.0 × 10.0', 'Lanes 10 + 40 cm']);
+  assert.deepEqual(cells[2], ['10.00 × 10.00 (10.0 × 10.0)', 'Lanes 10 + 40 cm']);
   assert.ok(!cells[6].some((line) => line.startsWith('+')));
 });
 

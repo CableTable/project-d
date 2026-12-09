@@ -12112,8 +12112,8 @@ try {
       assert.equal(got.ups, '2', `Ups, ${name}`); assert.equal(got.part, '100 x 60 mm', `Part L x W, ${name}`);
       assert.match(got.per, /^\d+ parts \/ sheet$/); assert.notEqual(got.per, '0 parts / sheet', `Sizes, ${name}`);
     }
-    assert.equal(A.need, 'Print size needed: 20.5 × 6.0 cm', 'no grid: the box round the copies');
-    assert.equal(B.need, 'Print size needed: 20.0 × 6.0 cm', 'the moved copy touches the other: 200 mm');
+    assert.equal(A.need, 'Print size needed: 20.50 × 6.00 cm', 'no grid: the box round the copies');
+    assert.equal(B.need, 'Print size needed: 20.00 × 6.00 cm', 'the moved copy touches the other: 200 mm');
     await closeTabs(/./);
   });
 
@@ -12135,7 +12135,7 @@ try {
     const a = newLayout('Need 425 fit');
     a.parts.tri = turned.tri; Object.assign(a.s, sheet, { fit: true }); a.placed = [place('tri', 100, 300, 30)];
     await open('need-425-fit.dxf', a);
-    await becomes(need, 'Print size needed: 25.3 × 13.0 cm', 'Fit to sheet On: the copy on the sheet, not its turned box');
+    await becomes(need, 'Print size needed: 25.32 × 13.00 cm (25.5 × 13.0)','Fit to sheet On: the copy on the sheet, not its turned box');
     await closeTabs(/./);
 
     // Auto plan placement: copies of two parts left loose, one turned; the copy partly off the sheet stays out (384)
@@ -12143,7 +12143,7 @@ try {
     b.parts.tri = turned.tri; b.parts.rect = turned.rect; Object.assign(b.s, sheet, { fit: false });
     b.placed = [place('tri', 100, 300, 30), place('rect', 300, 20), place('rect', 520, 100)];
     await open('need-425-plan.dxf', b);
-    await becomes(need, 'Print size needed: 38.0 × 41.0 cm', 'Auto plan placement: the box round the on-sheet copies and the grippers');
+    await becomes(need, 'Print size needed: 38.00 × 41.00 cm (38.0 × 41.0)','Auto plan placement: the box round the on-sheet copies and the grippers');
     await closeTabs(/./);
 
     // objects only: the grid part's copies do not fit, a layout object is on the sheet; no copy to size, no size (the saved rounded size is kept)
@@ -12153,6 +12153,77 @@ try {
     await open('need-425-objects.dxf', c);
     await becomes(need, 'Print size needed: -', 'objects only: no copies, no size');
     assert.equal(await t('rounded-size').isVisible(), false);
+    await closeTabs(/./);
+  });
+
+  await step('TODO 426: the sheet labels, the Print size needed and the Auto plan rows read actual then rounded up; the split is read only', async () => {
+    await closeTabs(/./);
+    const tri = newDoc(4); addEntities(tri, dxfPoly([[0, 0], [200, 0], [0, 100]], { closed: true }));
+    const sheet = { sheetW: 545, sheetH: 446.13, gripTop: 15, gripBottom: 15, gripLeft: 15, gripRight: 15, jumboL: 123, jumboW: 42, rollW: 54.5, gapX: 5, gapY: 5, rows: 0, cols: 0, fit: true };
+    // free placed copy (no grid): the panel has no gap column, the canvas labels the sheet 545 x 446.13 mm
+    const a = newLayout('Read 426');
+    a.parts.tri = makePart('tri', 'Triangle', tri, 1); Object.assign(a.s, sheet); a.placed = [{ partId: 'tri', x: 100, y: 300, rot: 30, mirrorX: false, mirrorY: false }];
+    await t('picker').setInputFiles({ name: 'read-426.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(a))) });
+    await waitTab(page, 'read-426.dxf'); await t('ptab-step').click();
+    const need = async () => (await t('size-need').textContent()).replace(/\s+/g, ' ');
+    const split = async () => t('size-split').locator('div').allTextContents();
+    await becomes(need, 'Print size needed: 25.32 × 13.00 cm (25.5 × 13.0)');
+    assert.deepEqual(await split(), ['Width 25.32 = parts 22.32 + gaps - + grippers 1.50 + 1.50', 'Height 13.00 = parts 10.00 + gaps - + grippers 1.50 + 1.50']);
+    assert.deepEqual(await page.locator('[data-group=dims] .dim-text:not(.small)').allTextContents(), ['545', '446.1 (450)'], 'a side on a 0.5 cm step reads once');
+    assert.equal(await t('size-split').locator('input, button').count(), 0, 'the split is read only');
+    await closeTabs(/./);
+
+    // a live grid: gaps are what is left between the parts and the grippers
+    const doc = newDoc(4); addEntities(doc, roundRect(0, 0, 100, 60, 0));
+    await t('picker').setInputFiles({ name: 'read-426-part.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
+    await waitTab(page, 'read-426-part.dxf');
+    await typeCmd('all'); await page.keyboard.press('Control+c');
+    await t('new-layout').click(); await t('ptab-step').click();
+    const field = (k) => page.locator(`[data-key=${k}]`);
+    await field('jumboL').fill('123'); await field('jumboW').fill('42');
+    await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
+    await field('sheetW').fill('40'); await field('sheetH').fill('20');
+    for (const k of ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']) await field(k).fill('10');
+    await field('gapX').fill('5'); await field('gapY').fill('5');
+    await becomes(need, 'Print size needed: 33.00 × 14.50 cm (33.0 × 14.5)');
+    assert.deepEqual(await split(), ['Width 33.00 = parts 30.00 + gaps 1.00 + grippers 1.00 + 1.00', 'Height 14.50 = parts 12.00 + gaps 0.50 + grippers 1.00 + 1.00']);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: `${shotDir}/todo426-panel-${theme}.png` });
+    }
+    await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(200);
+    await t('size-panel').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${shotDir}/todo426-panel-1024.png` });
+    assert.equal(await t('size-panel').evaluate((e) => e.closest('.panel-scroll').scrollWidth - e.closest('.panel-scroll').clientWidth), 0, 'nothing is cut off at 1024 px');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await closeTabs(/./);
+
+    // Auto plan, several parts: the row reads actual then rounded up; the selected row's summary adds the split
+    const made = newLayout('Plan 426');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const d = newDoc(4); addEntities(d, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, d, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a', jumboL: 123, jumboW: 42, rollW: 100 });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    await t('picker').setInputFiles({ name: 'plan-426.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-426.dxf'); await t('ptab-step').click();
+    await sparrowOff();
+    const dlg = t('ap-dialog');
+    await typeCmd('autoplan'); await dlg.waitFor();
+    for (const name of ['Plan B', 'Plan C']) await t('ap-list').locator('.nrow', { hasText: name }).locator('input').check();
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await t('ap-run').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 60000 });
+    const first = t('ap-table').locator('tbody tr[data-kind]').first();
+    const size = await first.locator('td').nth(1).locator('button').textContent();
+    assert.match(size, /^\d+\.\d\d × \d+\.\d\d \(\d+\.\d × \d+\.\d\)$/, 'the row: actual cm, then rounded up');
+    await first.hover();
+    await becomes(async () => /^\d+\.\d\d × \d+\.\d\d cm \(\d+\.\d × \d+\.\d\) · \d+ ups · .* · Width [\d.]+ = parts [\d.]+ \+ gaps - \+ grippers [\d.]+ \+ [\d.]+ · Height [\d.]+ = parts [\d.]+ \+ gaps - \+ grippers [\d.]+ \+ [\d.]+$/.test(await t('ap-preview-caption').textContent()), true, 'the summary adds the split');
+    await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
 
@@ -12512,7 +12583,7 @@ try {
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('sheetW').fill('32'); await field('sheetH').fill('13');
     // 3 x 2 of 100 x 60, gap 5: 31 x 12.5 cm; 123 / 3 and 42 / 3 hold it, turned 31 takes the whole 42 side
-    await has('size-need', /31\.0 × 12\.5 cm/);
+    await has('size-need', /31\.00 × 12\.50 cm/);
     await says('use-sheet-0', '41.0 × 14.0 cm · best');
     await says('use-sheet-1', '42.0 × 13.7 cm');
     await has('size-sheet', /6 parts \/ sheet · Part use 62\.7 %/);
@@ -12526,7 +12597,7 @@ try {
     // a turned Best fit grid stays turned after the click
     await field('sheetW').fill('13'); await field('sheetH').fill('32'); await t('rotate').selectOption('best');
     await has('grid', /90°/);
-    await has('size-need', /12\.5 × 31\.0 cm/);
+    await has('size-need', /12\.50 × 31\.00 cm/);
     await says('use-sheet-1', '14.0 × 41.0 cm · best');                              // 0 is now the as-is one: 31 on the whole 42 side
     await t('use-sheet-1').click();
     await sheetIs('14', '41', '6', false); await has('grid', /90°/);
@@ -12580,7 +12651,7 @@ try {
     const L = t('rounded-w'), W = t('rounded-h'), warn = t('rounded-overlap');
     const sheet = t('use-sheet-0'), roll = t('use-roll-0');
     assert.equal(await t('rounded-size').isVisible(), true, 'Rounded up controls are below the print size needed');
-    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 30.8 cm', 'the off-sheet copy is out of the bounding box');
+    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.00 × 30.81 cm (30.0 × 31.0)','the off-sheet copy is out of the bounding box');
     assert.match(await t('rounded-size').innerText(), /^Rounded up:/);
     await becomes(() => Promise.all([L.inputValue(), W.inputValue()]), ['30.0', '31.0']);
     await becomes(() => sheet.textContent(), '30.5 × 61.0 cm · best');
@@ -12620,7 +12691,7 @@ try {
     await W.fill('29'); await W.press('Enter');
     await becomes(() => W.inputValue(), '30.0123457', 'the parts are the floor');
     await gripTop.fill('9');
-    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.0 × 31.3 cm');
+    await becomes(() => t('size-need').textContent(), 'Print size needed: 30.00 × 31.31 cm (30.0 × 31.5)');
     await becomes(() => W.inputValue(), '31.5', 'the new needed size resets the edit');
     assert.equal(await warn.isVisible(), false);
     await closeTabs(/./);
@@ -12641,8 +12712,8 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await t('rotate').selectOption('0');
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
-    await page.waitForFunction(() => /65\.0 × 40\.0 cm/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
-    await t('size-need').filter({ hasText: /65\.0 × 40\.0 cm/ }).waitFor();
+    await page.waitForFunction(() => /65\.00 × 39\.95 cm \(65\.0 × 40\.0\)/.test(document.querySelector('[data-testid=size-need]')?.textContent || ''));
+    await t('size-need').filter({ hasText: /65\.00 × 39\.95 cm/ }).waitFor();
     assert.doesNotMatch(await t('size-panel').innerText(), /Too big|Too wide/);
     assert.equal(await t('fit-note').isVisible(), false);
     assert.deepEqual([await field('sheetW').inputValue(), await field('sheetH').inputValue()], ['65', '40']);
@@ -13018,7 +13089,7 @@ try {
     assert.deepEqual(cells.slice(3, 6), ['2 × 3 (6)', '7 × 9', '12']);
     await sheetRows.first().locator('td').nth(6).click();
     await dlg.waitFor({ state: 'detached' });
-    const [w, ht] = cells[2].split(' × ').map((v) => String(Number(v)));
+    const [w, ht] = cells[2].match(/[\d.]+/g).slice(0, 2).map((v) => String(Number(v)));
     assert.deepEqual(await panel(), { sheetW: w, sheetH: ht, gripTop: '12', gripRight: '12', gripBottom: '12', gripLeft: '12', gapX: '7', gapY: '9', rows: '3', cols: '2', fit: false, rotate: '0' });
     await page.waitForFunction(() => document.querySelector('[data-testid=count]').textContent === '6');
     await page.screenshot({ path: `${shotDir}/todo364e2-applied.png` });
@@ -13197,7 +13268,7 @@ try {
     await becomes(() => t('ap-status').textContent(), 'Done');
     const sizes = [];
     for (let i = 0; i < await rows.count(); i++) sizes.push((await lines(i, 1)).join(' | '));
-    const at = sizes.indexOf('40.5 × 27.5 | Lanes 82.5 + 40.5 cm');
+    const at = sizes.indexOf('40.50 × 27.50 (40.5 × 27.5) | Lanes 82.5 + 40.5 cm');
     assert.deepEqual(sizes.map((s) => s.includes('Lanes')), [...Array(10).fill(false), ...Array(sizes.length - 10).fill(true)], sizes.join('; '));
     assert.ok(at >= 10, sizes.join('; '));
     assert.equal((await lines(at, 5)).at(-1), '+1.3 %');
@@ -13205,10 +13276,10 @@ try {
     await t('ap-run').click();
     await becomes(() => rows.count(), 3);
     await becomes(() => t('ap-status').textContent(), 'Done');
-    assert.deepEqual(await lines(0, 1), ['41.0 × 27.5']);
+    assert.deepEqual(await lines(0, 1), ['41.00 × 27.50 (41.0 × 27.5)']);
     assert.deepEqual(await lines(0, 5), ['10.91 per m']);
-    assert.deepEqual(await lines(1, 1), ['40.5 × 30.8']);
-    assert.deepEqual(await lines(2, 1), ['40.5 × 27.5', 'Lanes 82.5 + 40.5 cm']);
+    assert.deepEqual(await lines(1, 1), ['40.50 × 30.75 (40.5 × 31.0)']);
+    assert.deepEqual(await lines(2, 1), ['40.50 × 27.50 (40.5 × 27.5)', 'Lanes 82.5 + 40.5 cm']);
     assert.deepEqual(await lines(2, 5), ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
     const looks = async (what) => {
       for (const theme of ['light', 'dark']) {
@@ -13297,7 +13368,7 @@ try {
     await shows('ap-printL-max', '30');
     await t('ap-printW-max').fill('30');
     await run();
-    const sizes = (await cells(3)).map((c) => c.split(' × ').map(Number));
+    const sizes = (await cells(3)).map((c) => c.match(/[\d.]+/g).slice(0, 2).map(Number));
     assert.ok(sizes.length > 0 && sizes.every(([w, ht]) => w <= 30 && ht <= 30), JSON.stringify(sizes));
     await looks('1-ticked');
 
@@ -13512,7 +13583,7 @@ try {
     assert.deepEqual([await dlg.getAttribute('data-state'), await bar.evaluate((b) => b.classList.contains('indet')), await bar.getAttribute('aria-valuenow')], ['running', true, null], 'running: the bar has no end');
     await page.waitForFunction(() => {
       const best = document.querySelector('[data-testid=ap-table] tbody tr[data-kind] td button')?.textContent;
-      return best && document.querySelector('[data-testid=ap-preview-caption]').textContent.startsWith(best + ' cm · ');
+      return best && document.querySelector('[data-testid=ap-preview-caption]').textContent.startsWith(best.replace(' (', ' cm (') + ' · ');
     });
     await looks('running');
     await t('ap-stop').click();
@@ -13664,7 +13735,7 @@ try {
       await t('ap-minimise').click();
       assert.deepEqual([await page.locator('.autoplandlg').count(), await page.locator('.pdlg-back').count(), await workers()], [0, 0, { started, stopped: 0 }], 'hidden, no backdrop, no worker stopped');
       await chip.waitFor();
-      await page.waitForFunction(() => /^Auto plan \d+:\d\d · best \d+\.\d x \d+\.\d$/.test(document.querySelector('[data-testid=plan-chip]').textContent));
+      await page.waitForFunction(() => /^Auto plan \d+:\d\d · best \d+\.\d\d x \d+\.\d\d \(\d+\.\d x \d+\.\d\)$/.test(document.querySelector('[data-testid=plan-chip]').textContent));
       // other drawing: it works normally (Esc is not eaten), the chip counts on and names the drawing
       await tabOf('plan-other').click(); await waitTab(page, 'plan-other.dxf');
       await page.waitForFunction(() => /· plan-min\.dxf$/.test(document.querySelector('[data-testid=plan-chip]').textContent));
@@ -13895,12 +13966,12 @@ try {
       assert.deepEqual(job.parts.map(({ id, count, angles, holes }) => [id, count, angles, holes.length]), [['a', 1, [0, 90, 180, 270], 1], ['b', 1, [0, 90, 180, 270], 0]]);
       assert.equal(await t('ap-stop').isEnabled(), true, 'Sparrow stays running after D is done');
       await send(140); assert.equal(await sparrow.count(), 0, 'an equal length does not qualify');
-      await send(120); await sparrow.getByText('20.0 × 13.000').waitFor();
-      await send(115); await sparrow.getByText('20.0 × 12.500').waitFor();
+      await send(120); await sparrow.getByText('20.00 × 13.00 (20.0 × 13.0)').waitFor();
+      await send(115); await sparrow.getByText('20.00 × 12.50 (20.0 × 12.5)').waitFor();
       await t('ap-stop').click();
       await send(100);
       assert.equal((await worker()).stops, 1);
-      assert.equal(await sparrow.getByText('20.0 × 12.500').count(), 1, 'Stop keeps the last length and ignores a late post');
+      assert.equal(await sparrow.getByText('20.00 × 12.50 (20.0 × 12.5)').count(), 1, 'Stop keeps the last length and ignores a late post');
       await shut(); await open();
       await sparrow.getByRole('button').click(); await dlg.waitFor({ state: 'detached' });
       assert.deepEqual(await laid(), { size: [200, 125], grid: null, placed: [['a', 50, 17, 90], ['b', 75, 20, 0]] });
@@ -13914,20 +13985,20 @@ try {
       assert.deepEqual(unlimited.parts.map((p) => p.angles), [null, null]);
       await t('ap-minimise').click(); await chip.waitFor();
       await send(110); assert.equal((await worker()).stops, 1, 'Minimise leaves Sparrow running');
-      await chip.click(); await sparrow.getByText('20.0 × 12.000').waitFor();
+      await chip.click(); await sparrow.getByText('20.00 × 12.00 (20.0 × 12.0)').waitFor();
       await page.keyboard.press('Escape'); await chip.waitFor();
       assert.equal((await worker()).stops, 2, 'Esc terminates Sparrow while D keeps running');
       await chip.click(); await sparrow.waitFor(); await t('ap-stop').click();
       await run(); await send(115); await sparrow.waitFor(); await shut();
       assert.equal((await worker()).stops, 3, 'Close terminates Sparrow');
-      await open(); await sparrow.getByText('20.0 × 12.500').waitFor();
+      await open(); await sparrow.getByText('20.00 × 12.50 (20.0 × 12.5)').waitFor();
       await run(); await send(115); await sparrow.waitFor();
       await page.evaluate(() => window.sparrowFake.d.forEach((w) => w.onmessage({ data: { type: 'done', allTried: true } })));
       await page.keyboard.press('Escape');
       await becomes(() => t('ap-status').textContent(), 'Done: all tried');
       assert.equal((await worker()).stops, 4, 'Esc after D is done terminates Sparrow');
       assert.deepEqual([await t('ap-stop').isEnabled(), await chip.isVisible()], [false, false], 'and the run ends, with no Running chip');
-      await sparrow.getByText('20.0 × 12.500').waitFor();
+      await sparrow.getByText('20.00 × 12.50 (20.0 × 12.5)').waitFor();
 
       await t('ap-nolimit').uncheck(); await run(); await send(115); await sparrow.waitFor();
       await page.evaluate(() => window.sparrowFake.emit({ type: 'nest_roll_error', message: 'test failure' }));
@@ -13939,7 +14010,7 @@ try {
       await page.evaluate(() => { window.sparrowFake.unavailable = false; });
       await run(); await send(117, 'nest_roll_done');
       await becomes(() => t('ap-status').textContent(), 'Done');
-      await sparrow.getByText('20.0 × 12.700').waitFor();
+      await sparrow.getByText('20.00 × 12.70 (20.0 × 13.0)').waitFor();
 
       await t('ap-list').locator('.nrow', { hasText: 'Roll B' }).locator('input').uncheck();
       await run(); await send(115, 'nest_roll_done');
@@ -14005,7 +14076,7 @@ try {
         await t('ap-stop').evaluate((b) => b.click());
         await becomes(() => t('ap-stop').isEnabled(), false);
         const rowSize = await sparrow.getByRole('button').textContent();
-        await becomes(async () => (await t('ap-preview-caption').textContent()).startsWith(`${rowSize} cm · `), true, 'the preview names the Sparrow row\'s own length');
+        await becomes(async () => (await t('ap-preview-caption').textContent()).startsWith(`${rowSize.replace(' (', ' cm (')} · `), true, 'the preview names the Sparrow row\'s own length');
         await sparrow.getByRole('button').click(); await dlg.waitFor({ state: 'detached' });
         const { text } = await downloaded(() => page.keyboard.press('Control+s'));
         const lay = layoutFromRaw(readDxf(text));
@@ -14319,10 +14390,10 @@ try {
     await becomes(() => tolerance.inputValue(), '0.1');
     await run();
     await becomes(() => rows.count(), 2);
-    await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
+    await becomes(() => rows.first().getByRole('button').textContent(), '41.00 × 10.00 (41.0 × 10.0)');
     await becomes(() => mark.textContent(), 'Near · gap 4.93 mm, gripper 14.90 mm');
     await mark.hover();
-    await becomes(() => t('ap-preview-caption').textContent(), '20.5 × 10.0 cm · 2 ups · Utilisation 58.1 % · Jumbo unused 0 cm² · Scrap 41.9 %');
+    await becomes(() => t('ap-preview-caption').textContent(), '20.50 × 10.00 cm (20.5 × 10.0) · 2 ups · Utilisation 58.1 % · Jumbo unused 0 cm² · Scrap 41.9 % · Width 20.50 = parts 17.52 + gaps - + grippers 1.49 + 1.49 · Height 10.00 = parts 7.02 + gaps - + grippers 1.49 + 1.49');
 
     const theme = await page.locator('html').getAttribute('data-theme');
     mkdirSync('shots-405', { recursive: true });
@@ -14351,7 +14422,7 @@ try {
     assert.deepEqual(undone.placed, made.placed);
     await open();
     await becomes(() => tolerance.inputValue(), '0.1');
-    await becomes(() => rows.first().getByRole('button').textContent(), '41.0 × 10.0');
+    await becomes(() => rows.first().getByRole('button').textContent(), '41.00 × 10.00 (41.0 × 10.0)');
     await becomes(() => rows.filter({ has: mark }).locator('.aponl').textContent(), '✓ on layout');
     await page.keyboard.press('Escape');
     await closeTabs(/./);
@@ -14582,7 +14653,7 @@ try {
     const text = () => caption.textContent({ timeout: 1500 });
     const rows = t('ap-table').locator('tbody tr[data-kind]'), cell = (row) => rows.nth(row).locator('td').nth(2);
     const printSize = (row) => cell(row).locator('div').first().textContent();
-    const checkSize = (value) => becomes(async () => (await text()).split(' · ')[0], `${value} cm`, `preview for ${value}`);
+    const checkSize = (value) => becomes(async () => (await text()).split(' · ')[0], value.replace(' (', ' cm ('), `preview for ${value}`);
     const pixels = () => canvas.evaluate((el) => el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v));
     await open.click();
     await t('ap-tolerance').fill('0'); // Compare two legal print sizes.
@@ -14644,7 +14715,7 @@ try {
     await t('ap-maxSets').fill('2');
     await t('ap-run').click();
     await becomes(() => t('ap-status').textContent(), 'Done: all tried', 'This sheet run complete');
-    await checkSize('8.5 × 4.5');
+    await checkSize('8.5 × 4.5 cm');
     await becomes(() => t('ap-preview-jumbo').isVisible(), false, 'no Jumbo pick for This sheet');
     const key = dlg.locator('.ap-preview-legend span');
     await becomes(() => key.allTextContents(), ['First part', 'Second part'], 'Sets legend');
@@ -14852,7 +14923,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'));
     await sparrowOff(false);
     const row = t('ap-table').locator('tbody tr[data-kind]').first();
-    await row.getByText('38.0 × 30.5', { exact: true }).waitFor();
+    await row.getByText('38.00 × 30.50 (38.0 × 30.5)', { exact: true }).waitFor();
     await row.getByText('2 × 4 (8)', { exact: true }).waitFor();
     await becomes(() => preview.getAttribute('data-half-turns'), '4');
     await row.getByRole('button').click();

@@ -9,7 +9,7 @@ import { freeRollLength, gridRollForSparrow, sparrowJob, sparrowRow } from './au
 import { polyArea, polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
 import { placements } from './apply.js';
-import { planJumbo } from './printsize.js';
+import { planJumbo, sizeReading, splitReading } from './printsize.js';
 
 const WARN = 1e6;
 const RUNS = 'Runs until you press Stop. The best layouts so far stay.';      // the warning line of a No time limit Run
@@ -272,7 +272,7 @@ export function manyCells(mode, row, names, perSet = []) {
   const each = row.counts.join(' + ');
   const sets = `${row.sets} set${row.sets === 1 ? '' : 's'}`;
   const summary = perSet.some((count) => count > 1) ? `${sets} (${row.total} parts)` : `${sets} = ${row.sets} of each`;
-  const sizeCell = row.kind === 'this' ? ['This sheet', `${size(row.w)} × ${size(row.h)}`] : [`${size(row.w)} × ${size(row.h)}`, row.kind === 'roll' ? 'Roll' : 'Sheet'];
+  const sizeCell = row.kind === 'this' ? ['This sheet', `${size(row.w)} × ${size(row.h)}`] : [sizeReading(row.w, row.h), row.kind === 'roll' ? 'Roll' : 'Sheet'];
   if (row.gap !== undefined && row.grip !== undefined) sizeCell.push(`gap ${row.gap}, gripper ${row.grip} mm`);
   return [
     [percent(row.utilPct)],
@@ -312,7 +312,7 @@ export function autoPlanInput(base, typed, perSet = 1) {
 }
 
 const size = (v) => v.toFixed(1);
-const sparrowSize = (row) => `${size(row.w)} × ${row.h.toFixed(3)}`;
+const sparrowSize = (row) => sizeReading(row.w, row.h);
 const percent = (v) => `${size(v)} %`;
 const unusedLabel = (kind) => kind === 'roll' ? 'Roll unused %' : 'Jumbo unused';
 const unusedText = (kind, row) => kind === 'roll' ? percent(row.unusedPct) : `${Math.round(row.waste)} cm²`;
@@ -338,7 +338,7 @@ export function planCells(kind, plan, bestEqual, perSet = 1) {
   const gap = (extra) => (extra.length ? ` + ${extra.map((e) => n(e.mm)).join(', ')}` : '');
   const rate = roll ? rollRateShown(plan, perSet) : plan.parts;
   const parts = [roll ? `${n(rate)} per m` : `${rate} per jumbo`];
-  const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => `${size(s.w)} × ${size(s.h)}`);
+  const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => sizeReading(s.w, s.h));
   if (!differ && plan.strips.length > 1) {
     const each = plan.strips.map((s) => round2(per(s)));
     parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${roll ? ' per m' : ''}`);
@@ -448,7 +448,7 @@ export const minimisedPlan = () => held;
 /** m:ss */
 export const planClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** The running chip's text; top = the best row so far ({ w, h } cm) or none. */
-export const planChipText = (ms, top) => `Auto plan ${planClock(ms)}${top ? ` · best ${size(top.w)} x ${size(top.h)}` : ''}`;
+export const planChipText = (ms, top) => `Auto plan ${planClock(ms)}${top ? ` · best ${sizeReading(top.w, top.h).replaceAll('×', 'x')}` : ''}`;
 /** Minimise: only a run with No time limit. */
 export const canMinimise = (running, noLimit) => !!running && !!noLimit;
 
@@ -713,11 +713,16 @@ export function openAutoPlan(cfg) {
         const area = set?.gripTop === undefined ? cfg.grippers : usableArea({ ...set, sheetW: wMm, sheetH: hMm });
         previewScene = { w: wMm, h: hMm, area, placed, outlines, jumbo };
         text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
-          : `${sparrow ? sparrowSize(row) : `${size(w)} × ${size(ht)}`} cm · ${ups} ups`;
+          : `${kind === 'this' ? `${size(w)} × ${size(ht)} cm` : sizeReading(w, ht, ' cm')} · ${ups} ups`;      // a fixed sheet has no rounding to read
         const metrics = row || plan;
         text += ` · Utilisation ${percent(metrics.utilPct)}`;
         if (kind !== 'this') text += ` · ${unusedLabel(kind)} ${unusedText(kind, metrics)}`;
         text += ` · Scrap ${percent(metrics.scrapPct)}`;
+        // a many-parts row carries its gap and gripper: the print size read as parts + gaps (not counted: "-") + grippers
+        if (!jumbo && row && row.gap !== undefined && row.grip !== undefined) {
+          const g = row.grip / 10;
+          text += ` · ${splitReading('Width', w, w - 2 * g, [row.grip, row.grip], null)} · ${splitReading('Height', ht, ht - 2 * g, [row.grip, row.grip], null)}`;
+        }
         if (row) {
           legend.hidden = false;
           legend.replaceChildren(...chosen.map((p) => h('span', { title: p.name },
