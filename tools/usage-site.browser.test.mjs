@@ -168,7 +168,7 @@ test('TODO 412b: one header, type scale, radii and agent hues on every tab', asy
           assert.equal(await refresh.isVisible(), true, `${tab}: Refresh`);
           assert.equal(await lastUpdate.isVisible(), true, `${tab}: last update`);
           assert.match(await lastUpdate.textContent(), /^Updated \d\d:\d\d IST$/);
-          assert.equal(await refresh.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(164, 237, 198)');
+          assert.notEqual(await refresh.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(164, 237, 198)', 'Refresh is outlined, not filled'); // TODO 431a
           assert.equal(await radius('#refresh'), '8px');
           assert.equal(await radius(`[data-tab=${tab}]`), '0px');
           assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--ud-rook').trim()), rook);
@@ -663,7 +663,7 @@ test('TODO upage-a: Todo and Tickets rows are number, full title, status text; s
       await fits(page); await shot('usage');
       await page.locator('[data-tab=todo]').click();
       assert.deepEqual(await rows(page, '#todo'), [`355.|${long}|running`, '356.|Trim a polyline|planned', '357.|Hatch pick points|held', '358.|Block editor|open']);
-      assert.deepEqual(await page.locator('#todo .ud-st').evaluateAll((all) => all.map((c) => c.className)), ['ud-st warn', 'ud-st info', 'ud-st bad', 'ud-st muted']);
+      assert.deepEqual(await page.locator('#todo .ud-st').evaluateAll((all) => all.map((c) => c.className)), ['ud-st info', 'ud-st info', 'ud-st bad', 'ud-st muted']); // running is neutral since TODO 431a
       assert.equal(await page.locator('#todo .ud-row > *').count(), 12, 'three cells a row, nothing else');
       await fits(page); await shot('todo');
       await page.locator('#todo-closed').click();
@@ -1640,4 +1640,140 @@ test('TODO u3d: Usage fits at 412×800 with an open question and four limits in 
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+});
+
+test('TODO 431a: focus ring 3:1, no mid-word break, Refresh outlined, Send filled, neutral status, no chips in dialogs, 44 px targets; screenshots', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-431a';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const now = Date.now(), H = 3600e3, iso = (ms) => new Date(ms).toISOString();
+  const row = (agent, window, used_pct) => ({ agent, window, used_pct: String(used_pct), cap_pct: '', starts: iso(now - 84 * H), resets: iso(now + (window === 'week' ? 84 : 3) * H), as_of: iso(now) });
+  const item = (num, title, status, done = false) => ({ num, title, size: 'S', done, text: '(S): x.', substeps: [], ...(status ? { status } : {}) });
+  const docs = {
+    limits: { rows: ['Rook', 'Bishop', 'King'].flatMap((a) => [row(a, '5h', 10), row(a, 'week', 10)]) },
+    queue: { updated: iso(now), nextFrom: 'todo', next: ['356'], rows: [{ kind: 'build', id: 'king/280', out: 'b-280.jsonl', state: 'running', extra: '' }] },
+    breaks: { rows: [{ account: 'Bishop', from: iso(now + 2 * H), to: iso(now + 3 * H), why: 'pace' }, { account: 'King', from: iso(now + 30 * H), to: iso(now + 31 * H) }] },
+    ci: { status: 'completed', conclusion: 'failure', sha: '1a2b3c4d5e6f', url: 'https://example.test/run', updated: iso(now) },
+    todo: { sections: [{ title: 'Whole TODO', items: [item(355, 'A running item', 'running'), item(356, 'A planned item', 'planned'), item(357, 'A held item', 'held')] }] },
+    tickets: { rows: [
+      { id: 'T1', status: 'open', title: 'Open one', tags: ['bug'] }, { id: 'T2', status: 'in TODO', title: 'In TODO one', tags: ['bug'] },
+      { id: 'T3', status: 'building', title: 'Building one', tags: ['bug'] }, { id: 'T4', status: 'built', title: 'Built one', tags: ['bug'] },
+    ] },
+    forhim: { open: [{ n: 15, text: 'Ship the build now?', replies: ['go', 'skip'] }], closed: [] },
+    runasks: {
+      A1: { cmd: 'node one.mjs', why: 'one', state: 'open', at: 0 }, A2: { cmd: 'node two.mjs', why: 'two', state: 'running', at: 0 },
+      A3: { cmd: 'node three.mjs', why: 'three', state: 'done', code: 0, out: 'ok', at: 0 }, A4: { cmd: 'node four.mjs', why: 'four', state: 'failed', code: 2, out: 'boom', at: 0 },
+    },
+    tokens: { rows: [{ t: now - H, Rook: 4000, Bishop: 2000, King: 3000, Knight: 1000 }] },
+    runs: { rows: [{ id: 'run1', agent: 'King', session: '68', task: 'Layer list actions', kind: 'build', model: 'Fixture', new_tokens: '10', total_tokens: '20', verdict: 'OK' }] },
+    status: { lastUpdate: now - 60_000, lastError: '', lastErrorAt: 0 },
+  };
+  // In-page helpers: contrast of two CSS colours, the visible touch targets (clipped to main so a scrolled-off one is not "overlapping" the tab bar).
+  const inPage = () => {
+    window.__rgb = (css) => { const m = css.match(/[\d.]+/g).map(Number); return m.slice(0, 3); };
+    window.__lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    window.__ratio = (a, b) => { const [x, y] = [window.__lum(window.__rgb(a)), window.__lum(window.__rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  };
+  const targets = (page, scope) => page.evaluate((scope) => {
+    const root = document.querySelector(scope), main = document.querySelector('main').getBoundingClientRect();
+    return [...root.querySelectorAll('button, select, input, summary')].filter((n) => n.getClientRects().length && getComputedStyle(n).visibility === 'visible').map((n) => {
+      const r = n.getBoundingClientRect(), inMain = !!n.closest('main') && !n.closest('dialog');
+      const shown = !inMain || (r.top >= main.top && r.bottom <= main.bottom);
+      return { name: (n.id || n.className || n.localName) + ':' + (n.textContent || n.placeholder || '').trim().slice(0, 12), x: r.x, y: r.y, w: r.width, h: r.height, shown, day: n.hasAttribute('data-break-day') };
+    });
+  }, scope);
+  const checkTargets = (list, label) => {
+    for (const n of list) {
+      assert.ok(n.h >= 43.99, `${label}: ${n.name} is ${n.w}x${n.h}`);
+      if (!n.day) assert.ok(n.w >= 43.99, `${label}: ${n.name} is ${n.w}x${n.h}`); // day buttons: width follows the 32 px spacing in app.js drawBreaks (431b)
+    }
+    const shown = list.filter((n) => n.shown);
+    for (const [i, a] of shown.entries()) for (const b of shown.slice(i + 1)) {
+      assert.ok(a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5 || a.y + a.h <= b.y + 0.5 || b.y + b.h <= a.y + 0.5, `${label}: ${a.name} overlaps ${b.name}`);
+    }
+  };
+  for (const colorScheme of ['light', 'dark']) for (const width of [390, 1440]) {
+    const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
+    try {
+      await page.evaluate(inPage);
+      const label = `${width} ${colorScheme}`, phone = width === 390, suffix = `-${width}-${colorScheme}`;
+      const shot = (name) => page.screenshot({ path: `${shotDir}/431a-${name}${suffix}.png`, fullPage: true });
+      const style = (selector, prop) => page.locator(selector).first().evaluate((node, p) => getComputedStyle(node)[p], prop);
+      const bodyColor = await page.evaluate(() => getComputedStyle(document.body).color);
+      const neutral = async (selector, texts) => {
+        const colours = await page.locator(selector).evaluateAll((all, texts) => all.filter((n) => texts.includes(n.textContent)).map((n) => [n.textContent, getComputedStyle(n).color]), texts);
+        assert.deepEqual(colours.map(([text]) => text).sort(), [...texts].sort());
+        for (const [text, colour] of colours) assert.equal(colour, bodyColor, `${label}: "${text}" is neutral text`);
+      };
+      // Focus ring: >= 3:1 on the page and the panel, and a real 2 px line.
+      await page.keyboard.press('Tab');
+      const ring = await page.evaluate(() => {
+        const node = document.activeElement, s = getComputedStyle(node), bg = getComputedStyle(document.body).backgroundColor, panel = getComputedStyle(document.querySelector('.ud-card')).backgroundColor;
+        return { focusVisible: node.matches(':focus-visible'), style: s.outlineStyle, width: s.outlineWidth, page: window.__ratio(s.outlineColor, bg), panel: window.__ratio(s.outlineColor, panel) };
+      });
+      assert.equal(ring.focusVisible, true); assert.equal(ring.style, 'solid'); assert.equal(ring.width, '2px');
+      assert.ok(ring.page >= 3 && ring.panel >= 3, `${label}: focus ring ${ring.page.toFixed(2)}:1 on the page, ${ring.panel.toFixed(2)}:1 on a panel`);
+      t.diagnostic(`${label}: focus ring ${ring.page.toFixed(2)}:1 page, ${ring.panel.toFixed(2)}:1 panel`);
+      // No button breaks a word, and a one-word button stays on one line.
+      assert.deepEqual(await page.locator('button').evaluateAll((all) => all.filter((b) => b.getClientRects().length).flatMap((b) => {
+        const s = getComputedStyle(b), text = b.firstChild?.nodeType === 3 ? b.firstChild : null, lines = new Set();
+        if (text && !b.textContent.trim().includes(' ')) { const r = document.createRange(); r.selectNodeContents(text); [...r.getClientRects()].forEach((q) => lines.add(Math.round(q.top))); }
+        return s.overflowWrap === 'anywhere' || s.wordBreak === 'break-all' || lines.size > 1 ? [b.textContent] : [];
+      })), []);
+      // Refresh outlined, Sign in filled (Sign in is hidden while signed in: its fill is still computed).
+      const [refresh, signin] = [await style('#refresh', 'backgroundColor'), await style('#signin', 'backgroundColor')];
+      assert.equal(signin, 'rgb(164, 237, 198)'); assert.notEqual(refresh, signin);
+      assert.equal(await style('#refresh', 'borderTopWidth'), '1px');
+      // Open toggle: pressed but not filled.
+      await page.locator('[data-tab=todo]').click();
+      assert.equal(await page.locator('#todo-open').getAttribute('aria-pressed'), 'true');
+      assert.equal(await style('#todo-open', 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+      assert.equal(await style('#todo-open', 'fontWeight'), '700');
+      assert.equal(await style('#todo-closed', 'fontWeight'), '400');
+      assert.deepEqual(await page.locator('#todo .ud-st').evaluateAll((all) => all.map((c) => c.className)), ['ud-st info', 'ud-st info', 'ud-st bad']);
+      await neutral('#todo .ud-st', ['running', 'planned']);
+      if (phone) checkTargets(await targets(page, '#todo'), label + ' todo');
+      await shot('todo');
+      await page.locator('[data-tab=tickets]').click();
+      await neutral('#tickets .ud-st', ['open', 'in TODO', 'building', 'built']);
+      if (phone) checkTargets(await targets(page, '#tickets'), label + ' tickets');
+      await shot('tickets');
+      // Questions: answer Send filled, quick replies and message Send outlined; Run chips: open and running neutral, failed not.
+      await page.locator('[data-tab=questions]').click();
+      assert.equal(await style('.ud-question .ud-answer button', 'backgroundColor'), 'rgb(164, 237, 198)');
+      assert.equal(await style('.ud-question .tag-filters button', 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+      assert.notEqual(await page.locator('.ud-message > button, .ud-message form button').last().evaluate((n) => getComputedStyle(n).backgroundColor), 'rgb(164, 237, 198)', 'message Send outlined');
+      await neutral('.ud-asks .ud-chip', ['open', 'running']);
+      assert.notEqual(await page.locator('.ud-asks .ud-chip', { hasText: 'failed' }).evaluate((n) => getComputedStyle(n).color), bodyColor);
+      if (phone) checkTargets(await targets(page, '#questions'), label + ' questions');
+      await shot('questions');
+      await page.locator('[data-tab=usage]').click();
+      if (phone) checkTargets(await targets(page, '.ud'), label + ' usage');
+      await shot('usage');
+      // Dialogs: chips are a left mark, not a pill; History run bars take the 8 px radius.
+      for (const id of ['full-queue', 'pc-ci', 'usage-history']) {
+        await openDetail(page, id);
+        const chips = await page.locator(`#${id} .ud-chip`).evaluateAll((all) => all.map((n) => { const s = getComputedStyle(n); return [s.borderTopWidth, s.borderLeftWidth, s.borderTopLeftRadius]; }));
+        for (const chip of chips) assert.deepEqual(chip, ['0px', '3px', '0px'], `${label}: ${id} chip is not a pill`);
+        if (id !== 'usage-history') assert.ok(chips.length > 0, `${id} has a chip to check`);
+        if (id === 'usage-history') assert.equal(await style('#usage-history .bar', 'borderTopLeftRadius'), '8px');
+        if (phone) checkTargets(await targets(page, `#${id}`), `${label} ${id}`);
+        await shot(id);
+        await closeDetail(page, id);
+      }
+      await fits(page);
+      if (phone) { // signed out: Refresh and Sign in on their own lines or side by side, never broken
+        await page.locator('#signout').click();
+        await page.locator('#signin').waitFor({ state: 'visible' });
+        checkTargets(await targets(page, '.ud-head'), label + ' signed out');
+        const lines = await page.evaluate(() => ['#refresh', '#signin'].map((s) => { const b = document.querySelector(s), r = b.getBoundingClientRect(); return [b.textContent, Math.round(r.height)]; }));
+        assert.deepEqual(lines, [['Refresh', 44], ['Sign in with Google', lines[1][1]]]);
+        assert.equal(await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#refresh').firstChild); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size; }), 1, 'Refresh stays one line');
+        await fits(page);
+        await page.screenshot({ path: `${shotDir}/431a-signed-out${suffix}.png`, fullPage: true });
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
 });

@@ -341,7 +341,7 @@ function listRow(id, title, status, cls) {
   row.append(el('span', 'ud-muted', id), el('span', null, title), el('span', 'ud-st ' + cls, status));
   return row;
 }
-const TODO_STATUS = { done: 'ok', running: 'warn', planned: 'info', held: 'bad' };
+const TODO_STATUS = { done: 'ok', running: 'info', planned: 'info', held: 'bad' };
 
 let todoClosed = false, todoSections = [];
 for (const [id, closed] of [['todo-open', false], ['todo-closed', true]]) document.getElementById(id).addEventListener('click', () => { todoClosed = closed; drawTodo(todoSections); });
@@ -414,7 +414,7 @@ function drawTickets() {
   const list = el('ul', 'ud-rows');
   box.append(list);
   for (const row of rows) {
-    const statusClass = isClosed(row) ? 'ok' : /^built/i.test(row.status) ? 'info' : /^(?:building|in TODO)/i.test(row.status) ? 'warn' : 'bad';
+    const statusClass = isClosed(row) ? 'ok' : 'info'; // open, in TODO, building and built are all neutral text
     const item = listRow(row.id, row.title, row.status, statusClass);
     item.classList.add('ticket'); item.dataset.id = row.id; list.append(item);
   }
@@ -536,7 +536,7 @@ function drawRunAsks() {
   runList.replaceChildren();
   if (!runAsks.length) runList.append(el('p', 'ud-muted', 'No asks from Rook'));
   for (const { id, why, cmd, state, code, out } of runAsks) {
-    const row = el('div', 'ud-ask'), head = el('p'), tone = { open: 'warn', running: 'info', done: 'ok', failed: 'bad' }[state] || 'muted';
+    const row = el('div', 'ud-ask'), head = el('p'), tone = { open: 'info', running: 'info', done: 'ok', failed: 'bad' }[state] || 'muted';
     head.append(plain('strong', null, id), ' ', plain('span', 'ud-chip ' + tone, state === 'open' && sentRuns.has(id) ? 'sent' : state));
     if (code != null && (state === 'done' || state === 'failed')) head.append(' ', plain('span', 'ud-muted', 'exit ' + code));
     row.append(head, plain('p', 'ud-muted', why ?? ''), plain('code', null, cmd ?? ''));
