@@ -253,6 +253,7 @@ try {
   const sparrowOff = (off = true) => page.evaluate((off) => {
     const Real = window.Worker;
     if (!off) { if (Real.name === 'NoSparrow') window.Worker = Object.getPrototypeOf(Real); return; }
+    if (Real.name === 'NoSparrow') return;      // off twice wraps once: one (false) turns it back on
     window.Worker = class NoSparrow extends Real {
       constructor(url, opts) { if (url === 'sparrow-worker.js') throw new Error('Sparrow is off in this step'); super(url, opts); }
     };
@@ -12246,6 +12247,7 @@ try {
     assert.ok(rollSizes.includes('41.00 × 27.50 (41.0 × 27.5)'), rollSizes.join('; '));
     await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
+    await sparrowOff(false);
   });
 
   await step('TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm', async () => {
@@ -14666,7 +14668,7 @@ try {
       await typeCmd('autoplan'); await dlg.waitFor();
       await t('ap-tolerance').fill('0.5');
       await t('ap-run').click();
-      await t('ap-sparrow-near').waitFor({ timeout: 60000 });
+      await t('ap-sparrow-near').waitFor({ state: 'attached', timeout: 60000 });   // attached: the panelControl fallback would click the Objects tab under the open dialog
       await becomes(() => t('ap-status').textContent(), 'Done');
       const jobs = await page.evaluate(() => window.sparrowNearReal.jobs.map((j) => [j.gap_mm, j.width_mm]));
       assert.deepEqual(jobs, [[3, 190], [2.5, 191]], 'the gate fired: a second real run at the lowered gap and gripper');
