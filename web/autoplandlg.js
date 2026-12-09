@@ -1140,7 +1140,14 @@ export function openAutoPlan(cfg) {
           finishSparrow(true, second);
         };
         const left = Math.max(0, CAP - (Date.now() - startedAt)), share = near && !second;
-        if (job.time_ms > 0) sparrowTimer = setTimeout(() => share ? afterRun(job, false) : end(`Stopped at ${CAP / 60000} min`), share ? left * 2 / 3 : left);
+        const stop = () => end(`Stopped at ${CAP / 60000} min`);
+        // the first run is cut at 2/3 of the time only when the near gate would fire then; else it keeps the full cap
+        const cut = () => {
+          const rest = () => CAP - (Date.now() - startedAt);
+          if (candidate && candidate.h < dRoll?.h && nearSparrowJob(job, candidate, near, rest())) afterRun(job, false);
+          else sparrowTimer = setTimeout(stop, Math.max(0, rest()));
+        };
+        if (job.time_ms > 0) sparrowTimer = setTimeout(share ? cut : stop, share ? left * 2 / 3 : left);
         if (!many) allowMinimise(typed.noLimit);
         worker.postMessage({ type: 'nest_roll', job });
       };
