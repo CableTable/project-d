@@ -37811,9 +37811,8 @@ try {
       await stale('part layer off', () => p.evaluate(() => window.p7b1Layer(true)));
       await stale('part layers all on', () => p.evaluate(() => window.p7b1Layer(false)));
       await p.getByTestId('ptab-objects').click(); await frame();
-      for (const label of ['Parts hidden in Layers', 'Parts shown in Layers']) await stale(label, async () => {
-        await p.locator('.layers-rows [data-layer=parts]').click(); await p.evaluate(() => window.p7b1Paint());
-      });
+      // the click's update() paints; a second paintOverlay after a frame went by was a second full pass of the empty (unkept) base on a slow runner
+      for (const label of ['Parts hidden in Layers', 'Parts shown in Layers']) await stale(label, () => p.locator('.layers-rows [data-layer=parts]').click());
       for (const theme of ['dark', 'light']) {
         await stale('theme ' + theme, () => menu('View', 'Theme: ' + theme));
         const path = `${shotDir}/p7b1-${theme}.png`; await p.screenshot({ path });
