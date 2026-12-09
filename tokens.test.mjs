@@ -102,17 +102,17 @@ test('411c disabled ink is at least 2:1 from --muted, --mutedink and the enabled
 
 test('411c type sizes and corner radii follow the chrome scale', () => {
   const sizes = ['11px', '12px', '13px', '16px', '20px'];
-  const pills = new Set(['.pv-btn', '.status .tool-chip', '.status .plan-chip', '.swin', '.cutchip', '.bn', '.chp', '.chip']);
+  const pills = new Set(['.status .tool-chip', '.status .plan-chip', '.swin', '.cutchip', '.bn', '.chp', '.chip']);
   assert.equal(declarations(':root')['--r'], '4px');
+  assert.equal(declarations(':root')['--r-dialog'], '8px');       // 430a
   for (const [selector, style] of rules) {
     const size = style['font-size'] ?? style.font?.match(/(?:^|\s)(\d+(?:\.\d+)?px)(?=[/\s]|$)/)?.[1];
-    // 157b uses the exact AutoCAD caption size in the 16px ribbon group band.
-    if (size && size !== 'inherit' && !(selector === '.ribbon-gtitle' && size === '10.5px')) {
+    if (size && size !== 'inherit') {
       assert.ok(sizes.includes(size), `${selector} type size ${size}`);
     }
     const radii = style['border-radius']?.split(/\s+/) ?? [];
     for (const radius of radii) {
-      const allowed = ['0', '4px', '8px', '50%', 'var(--r)'];
+      const allowed = ['0', '4px', '8px', '50%', 'var(--r)', 'var(--r-dialog)'];
       assert.ok(allowed.includes(radius) || (radius === '999px' && pills.has(selector)), `${selector} radius ${radius}`);
     }
   }

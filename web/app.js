@@ -577,7 +577,7 @@ function showOptions() {
   const mode = select([['start', 'Start screen'], ['blank', 'Blank drawing']], startMode(), (value) => {
     try { localStorage.setItem('pd-start-mode', value); } catch { note('Could not remember At start'); }
   });
-  const count = h('input', { type: 'number', min: 0, max: 50, step: 1, value: recentCount(), 'data-testid': 'opt-recent-count' });
+  const count = h('input', { class: 'fld', type: 'number', min: 0, max: 50, step: 1, value: recentCount(), 'data-testid': 'opt-recent-count' });
   count.addEventListener('change', () => { count.value = setRecentCount(count.value); });
   const quick = h('input', { type: 'checkbox', checked: quickRightClick(), onchange: () => {
     try { localStorage.setItem('pd-quick-right-click', quick.checked ? '1' : '0'); } catch { note('Could not remember quick right-click'); }

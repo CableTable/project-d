@@ -45968,6 +45968,41 @@ try {
     assert.deepEqual(last.result.placements.map((p) => p.id).sort(), ['a', 'b']);
   });
 
+  await step('TODO 430a: dialogs 8 px, controls 4 px, three chrome greys, ribbon group titles 11 px, Options number box in the app field font', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+      p.on('pageerror', (e) => errors.push(String(e)));
+      await p.goto(URL_); await q('new-tab').waitFor();
+      await q('picker').setInputFiles('fixtures/outline.dxf');
+      await p.locator('.ribbon-gtitle').first().waitFor();
+      const bg = (sel) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+      const grey = [];
+      for (const [mode, app, panel, canvas] of [['light', 'rgb(217, 217, 217)', 'rgb(245, 245, 245)', '#e9e9e9'], ['dark', 'rgb(34, 41, 51)', 'rgb(59, 68, 83)', '#212830']]) {
+        await p.locator('[data-menu=View]').click();
+        await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: ' + mode + '\\b') }).click();
+        const v = await p.evaluate(() => { const css = getComputedStyle(document.documentElement); return ['--app', '--panel', '--panel-head', '--canvas'].map((n) => css.getPropertyValue(n).trim()); });
+        assert.equal(await bg('body'), app, mode + ' frame grey');
+        assert.equal(await bg('.ribbon-body'), panel, mode + ' ribbon / panel grey');
+        assert.equal(await bg('.panel-top'), app, mode + ': the panel header band is the frame grey (no fourth grey)');
+        assert.equal(v[3], canvas, mode + ' canvas grey (the model-space paper follows the Work area setting)');
+        grey.push(v.join(' '));
+        assert.equal(await p.locator('.ribbon-gtitle').first().evaluate((el) => getComputedStyle(el).fontSize), '11px', mode + ' ribbon group title');
+        await p.locator('[data-menu=Tools]').click(); await p.getByRole('menuitem', { name: 'Options…', exact: true }).click();
+        const dlg = p.getByRole('dialog', { name: 'Options', exact: true });
+        const radius = (loc) => loc.evaluate((el) => getComputedStyle(el).borderRadius);
+        assert.equal(await radius(dlg), '8px', mode + ' dialog corners');
+        assert.equal(await radius(dlg.getByRole('button', { name: 'Close', exact: true })), '4px', mode + ' button corners');
+        const box = dlg.getByTestId('opt-recent-count');
+        assert.equal(await box.evaluate((el) => el.classList.contains('fld') && getComputedStyle(el).fontSize), '12px', mode + ' Options number box');
+        assert.match(await box.evaluate((el) => getComputedStyle(el).fontFamily), /Consolas/, mode + ' Options number box font is the app field font, not Arial');
+        await p.screenshot({ path: `${shotDir}/todo430a-options-${mode}.png` });
+        await dlg.getByRole('button', { name: 'Close', exact: true }).click();
+      }
+      assert.notEqual(grey[0], grey[1]);
+    } finally { await context.close(); }
+  });
+
   const picked =pickSteps(steps, only, selectStep, until);
   const repeat = Number(process.env.BROWSER_REPEAT ?? 1);
   assert.ok(Number.isSafeInteger(repeat) && repeat > 0 && (repeat === 1 || (only && picked.length === 1)), 'BROWSER_REPEAT requires a positive count and a filter selecting one step');

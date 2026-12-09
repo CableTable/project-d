@@ -1,20 +1,20 @@
 /* Project D chrome: app frame, panel and canvas. */
 :root {
-  --app: #d9d9d9; --panel: #f5f5f5; --ribbon: var(--panel); --panel-head: #e7e7e7; --ctx: #2f9e6f;
+  --app: #d9d9d9; --panel: #f5f5f5; --ribbon: var(--panel); --panel-head: var(--app); --ctx: #2f9e6f;       /* 430a: three greys (chrome, panel, canvas) */
   --line: #cfcfcf; --line2: #dedede; --text: #3c3c3c; --muted: #5f5f5c; --mutedink: #595959; --disabled: #929292;
   --canvas: #e9e9e9; --sheet: #ffffff; --sheetline: #9a9a9a; --part: #ffffff; --partline: #1d1d1d;
   --accent: #2f7bd0; --accentink: #000000; --accenttext: #1b5c9e; --sel: #cce6ff;
   --mark: #c2410c; --grip: rgba(47, 123, 208, .10);
   --snap-mark: #029d03; --grip-cold: #007fff; --grip-hover: #ff7f7f; --grip-hot: #a50000; --box-window: #0064f8;       /* 157b: AutoCAD's snap outline, GRIPCOLOR 150, GRIPHOVER 11, GRIPHOT 12 and window box, the same in light and dark */
   --field: #ffffff; --shadow: rgba(0, 0, 0, .16); --film: #111111; --ok: #1d7a3a; --pdpaper: #ffffff;
-  --r: 4px; --dim: #0f766e;
+  --r: 4px; --r-dialog: 8px; --dim: #0f766e;
   --selection: #2f7bd0; --alignment-guide: #2f7bd0; --crossing: #00f434; --edge-opacity: .35;
   --sans: 'Segoe UI', system-ui, sans-serif;
   --mono: Consolas, ui-monospace, monospace;
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --app: #222933; --panel: #3b4453; --ribbon: var(--panel); --panel-head: #2e3440; --ctx: #2fb7a3;
+  --app: #222933; --panel: #3b4453; --ribbon: var(--panel); --panel-head: var(--app); --ctx: #2fb7a3;
   --line: #37404e; --line2: #4b515b; --text: #f5f5f5; --muted: #d3d0cb; --mutedink: #b1b7c0; --disabled: #767c85;
   --canvas: #212830; --sheet: #212830; --sheetline: #4b515b; --part: #212830; --partline: #eef1f4;
   --selection: #60a5fa; --alignment-guide: #60a5fa; --crossing: #00f434; --edge-opacity: .8;
@@ -25,7 +25,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --app: #222933; --panel: #3b4453; --ribbon: var(--panel); --panel-head: #2e3440; --ctx: #2fb7a3;
+    --app: #222933; --panel: #3b4453; --ribbon: var(--panel); --panel-head: var(--app); --ctx: #2fb7a3;
     --line: #37404e; --line2: #4b515b; --text: #f5f5f5; --muted: #d3d0cb; --mutedink: #b1b7c0; --disabled: #767c85;
     --canvas: #212830; --sheet: #212830; --sheetline: #4b515b; --part: #212830; --partline: #eef1f4;
     --selection: #60a5fa; --alignment-guide: #60a5fa; --crossing: #00f434; --edge-opacity: .8;
@@ -79,7 +79,7 @@ a { color: var(--accenttext); } a:hover { color: var(--text); }
 .ribbon-body[hidden], .ribbon-titles[hidden], .ribbon-group[hidden], .rail[hidden] { display: none; }
 .ribbon-group { display: flex; flex: none; flex-direction: column; border-right: 1px solid var(--line2); padding: 3px 6px 0; }
 .ribbon-groupbody { display: flex; flex: 1; align-items: start; gap: 2px; }
-.ribbon-gtitle { height: 16px; line-height: 16px; margin: 0 -6px; text-align: center; font-size: 10.5px; color: var(--muted); }       /* 157b: AutoCAD's panel title has no band of its own */
+.ribbon-gtitle { height: 16px; line-height: 16px; margin: 0 -6px; text-align: center; font-size: 11px; color: var(--muted); }       /* 157b: AutoCAD's panel title has no band of its own */
 .ribbon button { color: var(--text); }
 .ribbon-big, .ribbon-small { display: flex; align-items: center; gap: 6px; background: none; border: 0; border-radius: 4px; cursor: pointer; }
 .ribbon-big { flex-direction: column; gap: 3px; width: 54px; padding: 5px 2px; font-size: 11px; line-height: 1.15; text-align: center; }
@@ -217,7 +217,7 @@ select.fld { font-family: var(--sans); }
 .pv-body { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--canvas); }
 .pv-body > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .pv-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); pointer-events: none; }
-.pv-btn { height: 28px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.pv-btn { height: 28px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--text); padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .pv-btn[aria-pressed="true"] { background: var(--sel); color: var(--text); border-color: var(--accent); }
 .pv-float { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; z-index: 2; pointer-events: none; }
 .pv-float > * { pointer-events: auto; }
@@ -520,7 +520,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 
 /* PDF / Print dialog (mock-up "PDF export") */
 .pdlg-back { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 14, 18, .5); }
-.pdlg { width: min(1200px, 95vw); height: min(860px, 95vh); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; box-shadow: 0 18px 60px rgba(0, 0, 0, .4); }
+.pdlg { width: min(1200px, 95vw); height: min(860px, 95vh); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-dialog); overflow: hidden; box-shadow: 0 18px 60px rgba(0, 0, 0, .4); }
 .pd-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 18px; flex-shrink: 0; }
 .pd-head h1 { margin: 0; font-size: 16px; font-weight: 600; }
 .pd-tabs { display: flex; padding: 0 10px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -689,7 +689,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .drophint { position: absolute; z-index: 4; padding: 6px 10px; font: 12px var(--mono); pointer-events: none; white-space: nowrap; }
 .drophint.fixed { position: fixed; z-index: 80; }
 .pop-back { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 14, 18, .35); }
-.pop-dialog { width: min(360px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 18px 60px rgba(0, 0, 0, .4); }
+.pop-dialog { width: min(360px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-dialog); box-shadow: 0 18px 60px rgba(0, 0, 0, .4); }
 .reclist { margin: 0; padding-left: 18px; max-height: 160px; overflow-y: auto; }
 .histlist { max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .hrow { display: flex; gap: 6px; align-items: center; }
