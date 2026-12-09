@@ -720,8 +720,15 @@ export function openAutoPlan(cfg) {
         text += ` · Scrap ${percent(metrics.scrapPct)}`;
         // a many-parts row carries its gap and gripper: the print size read as parts + gaps (not counted: "-") + grippers
         if (!jumbo && row && row.gap !== undefined && row.grip !== undefined) {
-          const g = row.grip / 10;
-          text += ` · ${splitReading('Width', w, w - 2 * g, [row.grip, row.grip], null)} · ${splitReading('Height', ht, ht - 2 * g, [row.grip, row.grip], null)}`;
+          // parts = the placed outlines' real extent (as the panel); gaps = the rest (gaps + spare sheet), so the split adds up
+          const polys = new Map(chosen.map((p) => [p.id, sparrow ? p.sparrowOutline().outer : p.outline()]));
+          const xs = [], ys = [];
+          for (const { partId, x, y, rot } of placed) {
+            const c = Math.cos((rot || 0) * Math.PI / 180), s = Math.sin((rot || 0) * Math.PI / 180);
+            for (const [px, py] of polys.get(partId)) { xs.push(x + px * c - py * s); ys.push(y + px * s + py * c); }
+          }
+          const ext = (v) => (Math.max(...v) - Math.min(...v)) / 10;
+          text += ` · ${splitReading('Width', w, ext(xs), [row.grip, row.grip])} · ${splitReading('Height', ht, ext(ys), [row.grip, row.grip])}`;
         }
         if (row) {
           legend.hidden = false;

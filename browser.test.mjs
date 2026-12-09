@@ -12222,7 +12222,7 @@ try {
     const size = await first.locator('td').nth(1).locator('button').textContent();
     assert.match(size, /^\d+\.\d\d × \d+\.\d\d \(\d+\.\d × \d+\.\d\)$/, 'the row: actual cm, then rounded up');
     await first.hover();
-    await becomes(async () => /^\d+\.\d\d × \d+\.\d\d cm \(\d+\.\d × \d+\.\d\) · \d+ ups · .* · Width [\d.]+ = parts [\d.]+ \+ gaps - \+ grippers [\d.]+ \+ [\d.]+ · Height [\d.]+ = parts [\d.]+ \+ gaps - \+ grippers [\d.]+ \+ [\d.]+$/.test(await t('ap-preview-caption').textContent()), true, 'the summary adds the split');
+    await becomes(async () => /^\d+\.\d\d × \d+\.\d\d cm \(\d+\.\d × \d+\.\d\) · \d+ ups · .* · Width [\d.]+ = parts [\d.]+ \+ gaps [\d.]+ \+ grippers [\d.]+ \+ [\d.]+ · Height [\d.]+ = parts [\d.]+ \+ gaps [\d.]+ \+ grippers [\d.]+ \+ [\d.]+$/.test(await t('ap-preview-caption').textContent()), true, 'the summary adds the split');
     await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
@@ -14393,7 +14393,7 @@ try {
     await becomes(() => rows.first().getByRole('button').textContent(), '41.00 × 10.00 (41.0 × 10.0)');
     await becomes(() => mark.textContent(), 'Near · gap 4.93 mm, gripper 14.90 mm');
     await mark.hover();
-    await becomes(() => t('ap-preview-caption').textContent(), '20.50 × 10.00 cm (20.5 × 10.0) · 2 ups · Utilisation 58.1 % · Jumbo unused 0 cm² · Scrap 41.9 % · Width 20.50 = parts 17.52 + gaps - + grippers 1.49 + 1.49 · Height 10.00 = parts 7.02 + gaps - + grippers 1.49 + 1.49');
+    await becomes(() => t('ap-preview-caption').textContent(), '20.50 × 10.00 cm (20.5 × 10.0) · 2 ups · Utilisation 58.1 % · Jumbo unused 0 cm² · Scrap 41.9 % · Width 20.50 = parts 17.50 + gaps 0.02 + grippers 1.49 + 1.49 · Height 10.00 = parts 7.00 + gaps 0.02 + grippers 1.49 + 1.49');
 
     const theme = await page.locator('html').getAttribute('data-theme');
     mkdirSync('shots-405', { recursive: true });
