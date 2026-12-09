@@ -2423,12 +2423,18 @@ function renderSizes() {
   ui.sizeSheet.hidden = !on || !c.sheet;
   ui.sizeRoll.hidden = !on || !c.roll;
   if (!c) { if (lay) lay.s.roundedPrintSize = null; return; }
-  const { s, part, n, sheet, roll } = c, L = layout, grid = !!(L.cols && L.rows);
+  const { s, part, n, sheet, roll } = c, L = layout, grid = L.count > 0;       // the grid formula only while the live grid placed copies
   if (!on && !s.roundedPrintSize) return;
-  const boxes = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).map((p) => LD.boxOfPlaced(lay, p)); // no live grid: the box round the copies on the sheet
-  const side = (i) => Math.max(...boxes.map((b) => b[i + 2])) - Math.min(...boxes.map((b) => b[i]));
-  const needW = boxes.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols || 1, L.partW, s.gridOffset ? L.gapX : s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
-  const needH = boxes.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows || 1, L.partH, s.gridOffset ? L.gapY : s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
+  // else the real outlines of the copies on the sheet (what offSheet and the canvas use), not their turned boxes
+  const pts = grid ? [] : placedNow.filter((p) => !p.off && !lay.parts[p.partId].obj).flatMap((p) => PL.outlinePoints(lay.parts[p.partId], p, s.sheetH));
+  if (!grid && !pts.length) {       // no copies to size: the saved rounded size stays for the next time there are
+    ui.sizeNeed.textContent = 'Print size needed: -';
+    ui.roundedSize.hidden = ui.sizeSheet.hidden = ui.sizeRoll.hidden = ui.gripOverlap.hidden = true;
+    return;
+  }
+  const side = (i) => Math.max(...pts.map((q) => q[i])) - Math.min(...pts.map((q) => q[i]));
+  const needW = pts.length ? needCm(1, side(0), 0, [s.gripLeft, s.gripRight]) : needCm(L.cols, L.partW, s.gridOffset ? L.gapX : s.gapX, [s.gripLeft, s.gripRight], s.extraCols);
+  const needH = pts.length ? needCm(1, side(1), 0, [s.gripTop, s.gripBottom]) : needCm(L.rows, L.partH, s.gridOffset ? L.gapY : s.gapY, [s.gripTop, s.gripBottom], s.extraRows);
   const edited = s.roundedPrintSize;
   if (edited && (Math.abs(edited.needW - needW) > TOL || Math.abs(edited.needH - needH) > TOL)) s.roundedPrintSize = null;
   if (!on) return;

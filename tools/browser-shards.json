@@ -215,6 +215,7 @@
   "placing: a part of the step and repeat grid becomes a placed part of its own when it is changed": 2.77,
   "TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm": 3.74,
   "TODO 384: Print data Ups, Part L x W and the Sizes panel count the copies on the sheet: applied, and after one is moved": 4,
+  "TODO 425: the Print size needed is the copies on the sheet (Fit to sheet, Auto plan, objects only), not a stale grid": 4,
   "TODO 385: Sizes cards replan from the editable rounded print size and keep it on reopen": 2,
   "TODO lowD1: an applied grid gap strip wider than its gap yields to the part under the cursor (press selects, drag moves); the empty gap still picks it": 3,
   "TODO 375: a click on a gap opens the Print layout tab at Extra gaps with the new row focused; Properties has none; the selected part stays selected; light, dark, 1024 px": 4,

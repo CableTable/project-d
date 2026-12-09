@@ -12117,6 +12117,45 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 425: the Print size needed is the copies on the sheet (Fit to sheet, Auto plan, objects only), not a stale grid', async () => {
+    await closeTabs(/./);
+    // his sheet: 545 x 446.13 mm, grippers 15. The panel reads the real outlines of the copies on the sheet (as the canvas and the orange off-sheet mark do), not their turned boxes
+    const sheet = { sheetW: 545, sheetH: 446.13, gripTop: 15, gripBottom: 15, gripLeft: 15, gripRight: 15, jumboL: 123, jumboW: 42, rollW: 54.5, gapX: 5, gapY: 5, rows: 0, cols: 0 };
+    const tri = newDoc(4), rect = newDoc(4), big = newDoc(4);
+    addEntities(tri, dxfPoly([[0, 0], [200, 0], [0, 100]], { closed: true })); addEntities(rect, roundRect(0, 0, 100, 60, 0)); addEntities(big, roundRect(0, 0, 1000, 1000, 0));
+    const place = (partId, x, y, rot = 0) => ({ partId, x, y, rot, mirrorX: false, mirrorY: false });
+    const open = async (name, made) => {
+      await t('picker').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+      await waitTab(page, name); await t('ptab-step').click();
+    };
+    const need = async () => (await t('size-need').textContent()).replace(/\s+/g, ' ');
+    const turned = { tri: makePart('tri', 'Triangle', tri, 1), rect: makePart('rect', 'Rect', rect, 1), big: makePart('big', 'Big', big, 1) };
+
+    // Fit to sheet On, Rows / Columns 0 (no live grid), one copy turned 30°: its hull is 223.2 x 100 mm, its turned box 223.2 x 186.6 reaches past the sheet top
+    const a = newLayout('Need 425 fit');
+    a.parts.tri = turned.tri; Object.assign(a.s, sheet, { fit: true }); a.placed = [place('tri', 100, 300, 30)];
+    await open('need-425-fit.dxf', a);
+    await becomes(need, 'Print size needed: 25.3 × 13.0 cm', 'Fit to sheet On: the copy on the sheet, not its turned box');
+    await closeTabs(/./);
+
+    // Auto plan placement: copies of two parts left loose, one turned; the copy partly off the sheet stays out (384)
+    const b = newLayout('Need 425 plan');
+    b.parts.tri = turned.tri; b.parts.rect = turned.rect; Object.assign(b.s, sheet, { fit: false });
+    b.placed = [place('tri', 100, 300, 30), place('rect', 300, 20), place('rect', 520, 100)];
+    await open('need-425-plan.dxf', b);
+    await becomes(need, 'Print size needed: 38.0 × 41.0 cm', 'Auto plan placement: the box round the on-sheet copies and the grippers');
+    await closeTabs(/./);
+
+    // objects only: the grid part's copies do not fit, a layout object is on the sheet; no copy to size, no size (the saved rounded size is kept)
+    const c = newLayout('Need 425 objects');
+    c.parts.big = turned.big; c.parts.line = objectPart('line', 'Line', dxfLine(30, 30, 80, 80), newDoc(4).layers);
+    Object.assign(c.s, sheet, { gridPart: 'big', fit: true }); c.placed = [objectPlacement(c.parts.line)];
+    await open('need-425-objects.dxf', c);
+    await becomes(need, 'Print size needed: -', 'objects only: no copies, no size');
+    assert.equal(await t('rounded-size').isVisible(), false);
+    await closeTabs(/./);
+  });
+
   await step('TODO 361: after Apply, no copy selected, click a gap / edit the gap list, type 10: the placed rows after it move 10 mm', async () => {
     await closeTabs(/./);
     const made = newLayout('Gap after apply'), small = newDoc(4), other = newDoc(4);
