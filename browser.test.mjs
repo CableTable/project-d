@@ -14495,6 +14495,117 @@ try {
     await closeTabs(/./);
   });
 
+  // TODO 427b: only the workers are faked (D's search posts one 20 cm roll plan with 4 parts; the Sparrow fake is told its results)
+  await step('TODO 427b: Auto plan runs Sparrow once more at the lowered gap / gripper when it reaches the lower 0.5 step, shows that near row, applies it in one Undo', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Sparrow near'), doc = newDoc(4);
+    addEntities(doc, roundRect(0, 0, 60, 40, 0));
+    made.parts.a = makePart('a', 'Near A', doc, 1);
+    Object.assign(made.s, { gridPart: 'a', rollW: 20, gripTop: 5, gripRight: 5, gripBottom: 5, gripLeft: 5, gapX: 3, gapY: 3 });
+    await t('picker').setInputFiles({ name: 'sparrow-near.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'sparrow-near.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), main = t('ap-sparrow'), near = t('ap-sparrow-near');
+    const dRow = t('ap-table').locator('tr[data-kind=roll]:not([data-testid^=ap-sparrow])').first();
+    const open = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await t('ap-close').click(); await dlg.waitFor({ state: 'detached' }); };
+    const run = async () => { await t('ap-run').click(); await dRow.waitFor(); };
+    const worker = () => page.evaluate(() => ({ job: window.sparrowFake.job, starts: window.sparrowFake.starts, stops: window.sparrowFake.stops }));
+    // four 60 x 40 parts one behind the other, y_mm the start of each; the roll's grippers are added by the row
+    const send = (ys, type = 'nest_roll_progress') => page.evaluate(([ys, type]) => {
+      window.sparrowFake.emit({ type, result: { length_mm: ys[3] + 40, placements: ys.map((y_mm) => ({ id: 'a', x_mm: 0, y_mm, angle_deg: 0 })) } });
+    }, [ys, type]);
+    const laid = async () => {
+      const lay = layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+      return { size: [lay.s.sheetW, lay.s.sheetH], grips: [lay.s.gripTop, lay.s.gripRight, lay.s.gripBottom, lay.s.gripLeft], gaps: [lay.s.gapX, lay.s.gapY], placed: lay.placed.length };
+    };
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      const fake = window.sparrowFake = { job: null, starts: 0, stops: 0, emit: null, restore: () => { window.Worker = WorkerClass; } };
+      window.Worker = class {
+        constructor(url) { this.sparrow = url === 'sparrow-worker.js'; }
+        postMessage({ input, type, job }) {
+          if (this.sparrow) {
+            if (type !== 'nest_roll') throw new Error('Expected a nest_roll job');
+            fake.job = job;
+            fake.starts++;
+            fake.emit = (data) => this.onmessage({ data });
+          } else queueMicrotask(() => {
+            const offset = input.offset;
+            const one = { side: null, perMetre: 13, unusedPct: 0, utilPct: 13, scrapPct: 87, strips: [
+              { w: 20, h: 20, along: 20, turned: false, gapX: 3, gapY: 3, grip: 5, cols: 2, rows: 2, n: 1, extraCols: [], extraRows: [], ...(offset !== undefined && { offset: 3 }) },
+            ] };
+            this.onmessage({ data: { type: 'best', done: 1, total: 1, sheet: [], roll: [one] } });
+            this.onmessage({ data: { type: 'done' } });
+          });
+        }
+        terminate() { if (this.sparrow) fake.stops++; }
+      };
+    });
+    try {
+      const before = await laid();
+      await open();
+      await t('ap-tolerance').fill('0.5');
+      await run();
+      let seen = await worker();
+      assert.deepEqual([seen.starts, seen.job.gap_mm, seen.job.width_mm, seen.job.time_ms, seen.job.parts[0].count], [1, 3, 190, 120000, 4]);
+      await send([0, 42, 84, 126], 'nest_roll_done');                   // 166 mm + 2 x 5 = 17.6 cm: the 18.0 step; 17.5 is 1 mm lower
+      await main.getByText('20.00 × 17.60 (20.0 × 18.0)').waitFor();
+      seen = await worker();
+      assert.deepEqual([seen.starts, seen.stops, seen.job.gap_mm, seen.job.width_mm], [2, 1, 2.5, 191], 'the second run: gap and gripper 0.5 lower');
+      assert.ok(seen.job.time_ms > 100000 && seen.job.time_ms <= 120000, `inside the cap: ${seen.job.time_ms}`);
+      assert.equal(await t('ap-stop').isEnabled(), true, 'the second run keeps the dialog running');
+      await send([0, 42, 84, 126.4]);                                   // 17.54 cm: still the 18.0 step
+      assert.equal(await near.count(), 0, 'a near row only on the lower step');
+      await send([0, 41.6, 83.2, 125], 'nest_roll_done');                // 165 mm + 2 x 4.5 = 17.4 cm
+      await near.getByText('20.00 × 17.40 (20.0 × 17.5)').waitFor();
+      await becomes(() => near.locator('.apnear').textContent(), 'Near · gap 2.50 mm, gripper 4.50 mm');
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      assert.equal((await worker()).stops, 2);
+      await shut(); await open();
+      await near.waitFor();
+      await near.getByRole('button').click(); await dlg.waitFor({ state: 'detached' });
+      assert.deepEqual(await laid(), { size: [200, 174], grips: [4.5, 4.5, 4.5, 4.5], gaps: [2.5, 2.5], placed: 4 });
+      await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z');
+      assert.deepEqual(await laid(), before, 'one Undo restores the preceding layout');
+
+      // Stop ends the second run and keeps its row; Tolerance 0 runs Sparrow once
+      await open(); await run();
+      await send([0, 42, 84, 126], 'nest_roll_done');
+      await send([0, 41.6, 83.2, 125]);
+      await near.waitFor();
+      const stops = (await worker()).stops;
+      await t('ap-stop').click();
+      assert.equal((await worker()).stops, stops + 1, 'Stop terminates the second run');
+      await near.waitFor();
+      await t('ap-tolerance').fill('0'); await run();
+      const starts = (await worker()).starts;
+      await send([0, 42, 84, 126], 'nest_roll_done');
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      assert.deepEqual([(await worker()).starts, await near.count(), await main.count()], [starts, 0, 1], 'Tolerance 0: no second run');
+
+      // a contour offset is the gap here: it drops too, and the row says so
+      await t('ap-tolerance').fill('0.5'); await t('ap-spacing-contour').click(); await run();
+      await send([0, 42, 84, 126], 'nest_roll_done');
+      await send([0, 41.6, 83.2, 125], 'nest_roll_done');
+      await becomes(() => near.locator('.apnear').textContent(), 'Near · gap 2.50 mm, gripper 4.50 mm, offset 2.50 mm');
+      const theme = await page.locator('html').getAttribute('data-theme');
+      mkdirSync('shots-427b', { recursive: true });
+      try {
+        for (const value of ['light', 'dark']) {
+          await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, value);
+          await dlg.screenshot({ path: `shots-427b/427b-near-sparrow-${value}.png` });
+        }
+      } finally {
+        await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
+      }
+      await shut();
+    } finally {
+      await page.evaluate(() => window.sparrowFake.restore());
+    }
+    await closeTabs(/./);
+  });
+
   await step('TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges', async () => {
     await closeTabs(/./);
     const made = newLayout('Auto plan ranges');

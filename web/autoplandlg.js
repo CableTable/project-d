@@ -5,7 +5,7 @@ import { h, icon } from './dom.js';
 import { numStepper } from './numstep.js';
 import { countCombos, unequalLanes, ROLL_TOP } from './autoplan.js';
 import { divisions, mergeManyRows, searchClearances, BUDGET, STEP_BUDGET, CAP } from './autoplanmany.js';
-import { freeRollLength, gridRollForSparrow, sparrowJob, sparrowRow } from './autoplansparrow.js';
+import { freeRollLength, gridRollForSparrow, nearRoll, nearSparrowJob, nearSparrowRow, sparrowJob, sparrowRow } from './autoplansparrow.js';
 import { polyArea, polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
 import { placements } from './apply.js';
@@ -32,6 +32,10 @@ function validSparrowRow(row, ids) {
     && Array.isArray(row.placements) && row.placements.length <= MAX_COUNT && row.placements.length === row.total
     && row.placements.every((p) => p && ids.includes(p.partId) && [p.x, p.y, p.rot].every(Number.isFinite));
 }
+
+/** TODO 427b: a near Sparrow row's settings (the file is not trusted). */
+const validSparrowNear = (near) => !!near && [near.gap, ...(Array.isArray(near.grips) ? near.grips : [NaN]), ...(near.offset === undefined ? [] : [near.offset])].every((v) => Number.isFinite(v) && v >= 0)
+  && near.grips.length === 4;
 
 /** The fields as typed, each time the dialog opens. at: the layout's { gapX, gapY, grip } (mm). */
 export function autoPlanDefaults({ gapX, gapY, grip }) {
@@ -78,6 +82,7 @@ export function autoPlanRun(saved) {
   const { base, sheet, roll, on, partId, perSet } = saved;
   return { base, ...(typeof partId === 'string' && { partId }), ...(validPerSet(perSet) && { perSet }), sheet, roll, on,
     ...(typeof partId === 'string' && validSparrowRow(saved.sparrow, [partId]) && { sparrow: saved.sparrow }),
+    ...(typeof partId === 'string' && validSparrowRow(saved.sparrowNear, [partId]) && validSparrowNear(saved.sparrowNear.near) && { sparrowNear: saved.sparrowNear }),
     pct: Math.min(100, Math.max(0, Number(saved.pct) || 0)), status: saved.status === 'Done' ? 'Done' : 'Stopped' };
 }
 
@@ -882,17 +887,19 @@ export function openAutoPlan(cfg) {
       return tr;
     }));
     const heads = gridHeads(unusedHead(['sheet', 'roll'].filter((kind) => last[kind].length)));
-    if (last.sparrow) {
-      const r = last.sparrow, here = last.on?.kind === 'sparrow';
-      const tr = h('tr', { 'data-kind': 'roll', 'data-testid': 'ap-sparrow', title: 'Apply this plan to the layout', onclick: () => applySparrow() },
+    // TODO 427b: the near Sparrow row (lowered gap / gripper / offset) follows the Sparrow row
+    rows.unshift(...[['sparrow', last.sparrow], ['sparrowNear', last.sparrowNear]].filter(([, r]) => r).map(([kind, r]) => {
+      const near = kind === 'sparrowNear', here = last.on?.kind === kind;
+      const tr = h('tr', { 'data-kind': 'roll', 'data-testid': near ? 'ap-sparrow-near' : 'ap-sparrow', title: 'Apply this plan to the layout', onclick: () => applySparrow(near) },
         h('td', null, percent(r.utilPct)), h('td', null, btn('Sparrow'), h('div', { class: 'lbl' }, 'Roll'),
+          near && nearMark(r.near.gap, Math.min(...r.near.grips), r.near.offset),
           here && h('span', { class: 'aponl' }, '✓ on layout')),
         ...[sparrowSize(r), String(r.total), `${n(r.gap)} × ${n(r.gap)}`, n(r.grip), `${n(r.rate)} per m`,
           unusedText('roll', r), percent(r.scrapPct)].map((t) => h('td', null, t)));
       previewRows.set(tr, { kind: 'roll', row: r, sparrow: true });
       if (here) { tr.classList.add('on'); pinned = tr; }
-      rows.unshift(tr);
-    }
+      return tr;
+    }));
     setHeads(heads);
     fill(rows, pinned, heads.length);
   }
@@ -960,12 +967,13 @@ export function openAutoPlan(cfg) {
     cfg.onApplyMany(row.placements, manySettings(keptMany, row));
   }
 
-  function applySparrow() {
-    if (pool || locked || partsMoved() || !last?.sparrow) return;
-    const row = last.sparrow, set = manySettings(last, row);
+  function applySparrow(near) {
+    const row = near ? last?.sparrowNear : last?.sparrow;
+    if (pool || locked || partsMoved() || !row) return;
+    const set = manySettings(last, row);
     if (last.rows) keptMany = { ...keptMany, on: 'sparrow', latest: true };
     else {
-      kept = { ...kept, on: { kind: 'sparrow' } };
+      kept = { ...kept, on: { kind: near ? 'sparrowNear' : 'sparrow' } };
       if (keptMany) keptMany = { ...keptMany, latest: false };
     }
     save();
@@ -1020,7 +1028,7 @@ export function openAutoPlan(cfg) {
     paint();
     showStatus(why);
     if (!last) return;                                          // nothing came in: the layout keeps the run before
-    const run = { pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped', ...(last.sparrow && { sparrow: last.sparrow }) };
+    const run = { pct: Number(bar.getAttribute('aria-valuenow')), status: why === 'Done' ? 'Done' : 'Stopped', ...(last.sparrow && { sparrow: last.sparrow }), ...(last.sparrowNear && { sparrowNear: last.sparrowNear }) };
     if (last.rows) {
       const { base: searched, parts, mode, names, gap, grip, rows, perSet, sampled } = last;
       keptMany = { base: searched, parts, mode, names, gap, grip, rows, ...(sampled && { sampled }), ...(perSet && { perSet }), ...run, latest: true };
@@ -1082,35 +1090,46 @@ export function openAutoPlan(cfg) {
     }
     const active = pool = [], posts = Array(workers).fill(null);
     let finished = 0, capped = false, allTried = true;
-    let dRoll = null, sparrowTried = false, candidate = null;
+    let dRoll = null, sparrowTried = false, candidate = null, nearCandidate = null;
     const failed = (message) => { if (pool === active) end('Auto plan failed: ' + message); };
     const paintSoon = () => { if (!frame) frame = requestAnimationFrame(paint); };
-    const showSparrow = () => { last.sparrow = candidate && candidate.h < dRoll?.h ? candidate : undefined; };
+    const showSparrow = () => {
+      last.sparrow = candidate && candidate.h < dRoll?.h ? candidate : undefined;
+      last.sparrowNear = last.sparrow && nearCandidate ? nearCandidate : undefined;
+    };
     const finish = finishRun = () => {
       if (finished === workers && !sparrowWorker) end(capped ? `Stopped at ${CAP / 60000} min` : allTried ? 'Done: all tried' : 'Done');
     };
     const startSparrow = () => {
       if (sparrowTried || !freeRollLength(dRoll, input.printL) || typeof Worker !== 'function') return;
       sparrowTried = true;
-      const roll = dRoll;
-      const finishSparrow = (error) => {
+      const roll = dRoll, contour = input.offset !== undefined;
+      // TODO 427b: a one-part, time-limited run may get a second pass at the gap / gripper / offset lowered by the Tolerance (Tolerance 0: none)
+      const near = !many && !typed.noLimit && nearRoll(roll, input.tolerance, contour);
+      const finishSparrow = (error, second) => {
         stopSparrow();
-        if (error) { candidate = null; showSparrow(); paintSoon(); }
+        if (error) { if (second) nearCandidate = null; else candidate = null; showSparrow(); paintSoon(); }
         if (!many) allowMinimise(false);
         finish();
       };
-      try {
-        const job = sparrowJob(roll, chosen.map((p) => p.sparrowOutline()), { rotations: input.rotations ?? rotationsOf(typed), noLimit: typed.noLimit });
-        if (!job) return;
+      // the first run is over (done, or at its share of the cap): the second one starts when it could reach the lower step
+      const afterRun = (job, second) => {
+        stopSparrow();
+        const again = !second && near && candidate && candidate.h < dRoll?.h && nearSparrowJob(job, candidate, near, CAP - (Date.now() - startedAt));
+        if (!again) { finishSparrow(false, second); return; }
+        try { launch(again, true); } catch { finishSparrow(true, true); }
+      };
+      const rollInput = many ? input : { ...input, fixed: cfg.title ? [cfg.title] : [] };
+      const launch = (job, second) => {
         const worker = sparrowWorker = new Worker('sparrow-worker.js', { type: 'module' });
-        const rollInput = many ? input : { ...input, fixed: cfg.title ? [cfg.title] : [] };
         worker.onmessage = ({ data: m }) => {
           if (sparrowWorker !== worker) return;
-          if (m.type === 'nest_roll_error') { finishSparrow(true); return; }
+          if (m.type === 'nest_roll_error') { finishSparrow(true, second); return; }
           if (m.type !== 'nest_roll_progress' && m.type !== 'nest_roll_done') return;
-          const next = sparrowRow(job, roll, m.result, rollInput);
-          if (next && (!candidate || next.h < candidate.h)) { candidate = next; showSparrow(); paintSoon(); }
-          if (m.type === 'nest_roll_done') finishSparrow(false);
+          const next = second ? nearSparrowRow(job, candidate, near, m.result, rollInput, contour) : sparrowRow(job, roll, m.result, rollInput);
+          const best = second ? nearCandidate : candidate;
+          if (next && (!best || next.h < best.h)) { if (second) nearCandidate = next; else candidate = next; showSparrow(); paintSoon(); }
+          if (m.type === 'nest_roll_done') afterRun(job, second);
         };
         worker.onerror = (e) => {
           e.preventDefault();
@@ -1118,11 +1137,17 @@ export function openAutoPlan(cfg) {
           // A worker that could not load has no result. Dispose of its handle with this run's workers.
           active.push(worker);
           sparrowWorker = null;
-          finishSparrow(true);
+          finishSparrow(true, second);
         };
-        if (job.time_ms > 0) sparrowTimer = setTimeout(() => end(`Stopped at ${CAP / 60000} min`), Math.max(0, CAP - (Date.now() - startedAt)));
+        const left = Math.max(0, CAP - (Date.now() - startedAt)), share = near && !second;
+        if (job.time_ms > 0) sparrowTimer = setTimeout(() => share ? afterRun(job, false) : end(`Stopped at ${CAP / 60000} min`), share ? left * 2 / 3 : left);
         if (!many) allowMinimise(typed.noLimit);
         worker.postMessage({ type: 'nest_roll', job });
+      };
+      try {
+        const job = sparrowJob(roll, chosen.map((p) => p.sparrowOutline()), { rotations: input.rotations ?? rotationsOf(typed), noLimit: typed.noLimit });
+        if (!job) return;
+        launch(job, false);
       } catch { finishSparrow(true); }
     };
     const onMsg = (k, m) => {

@@ -3,6 +3,7 @@ import { printSizeFits, scrapPercent, utilisationPercent } from './autoplan.js';
 import { CAP } from './autoplanmany.js';
 import { MAX_COUNT } from './layout.js';
 import { clear, polyArea, polyAt, polyBox } from './nest.js';
+import { roundUpHalf } from './printsize.js';
 
 /** The one-part search's print sheet may lie turned on the roll. */
 export function gridRollForSparrow(plan, perSet = 1) {
@@ -12,6 +13,48 @@ export function gridRollForSparrow(plan, perSet = 1) {
 }
 
 export const freeRollLength = (roll, printL) => !!roll && (!(printL?.max > 0) || printL.max > roll.h);
+
+/** TODO 427b: the roll with gap and grip lowered by the Tolerance, as nearGridInput does (a contour offset is the gap here, floor 0.5 mm); null when nothing drops. */
+export function nearRoll(roll, tolerance, contour) {
+  if (!(tolerance > 0)) return null;
+  const lower = (v) => Math.max(0, Math.round((v - tolerance) * 1e6) / 1e6);
+  const gap = contour ? Math.min(roll.gap, Math.max(0.5, lower(roll.gap))) : lower(roll.gap), grip = lower(roll.grip);
+  return gap < roll.gap || grip < roll.grip ? { ...roll, gap, grip } : null;
+}
+
+/** The most parts one behind the other along the roll (a later one starts further along and shares some width): each pair is a gap. */
+function partsAlong(job, row) {
+  const shapes = new Map(job.parts.map(({ id, outer }) => [id, outer]));
+  const boxes = row.placements.map((p) => polyBox(polyAt(shapes.get(p.partId), p.rot, p.x, p.y))).sort((a, b) => a[1] - b[1]);
+  const chain = [];
+  let most = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    chain[i] = 1;
+    for (let j = 0; j < i; j++) if (boxes[j][0] < boxes[i][2] && boxes[i][0] < boxes[j][2] && boxes[j][1] < boxes[i][1] && chain[j] >= chain[i]) chain[i] = chain[j] + 1;
+    most = Math.max(most, chain[i]);
+  }
+  return most;
+}
+
+/**
+ * TODO 427b: the second Sparrow run at the lowered settings `near` (nearRoll's), or null when the first run's row cannot reach the lower 0.5 cm step
+ * with them: its length less the gaps along it x the drop and both grippers x the drop. timeMs: what is left of the cap (under MIN_NEAR_MS: no run).
+ */
+export function nearSparrowJob(job, row, near, timeMs) {
+  if (!(timeMs >= MIN_NEAR_MS)) return null;
+  const lowerMm = (roundUpHalf(row.h) - 0.5) * 10, saved = (partsAlong(job, row) - 1) * (row.gap - near.gap) + 2 * (row.grip - near.grip);
+  if (row.h * 10 - saved > lowerMm + 0.01) return null;
+  return { ...job, width_mm: near.w * 10 - 2 * near.grip, gap_mm: near.gap, time_ms: timeMs };
+}
+
+/** The near run's row: a shorter print size than the first run's on the lower step only, carrying the settings it needs. */
+export function nearSparrowRow(job, row, near, result, input, contour) {
+  const next = sparrowRow(job, { ...near, h: row.h }, result, input);
+  if (!next || roundUpHalf(next.h) >= roundUpHalf(row.h)) return null;
+  return { ...next, near: { gap: near.gap, grips: Array(4).fill(near.grip), ...(contour && near.gap < row.gap && { offset: near.gap }) } };
+}
+
+export const MIN_NEAR_MS = 5000;
 
 export function sparrowJob(roll, parts, { rotations, noLimit }) {
   const width = roll.w * 10 - 2 * roll.grip;
