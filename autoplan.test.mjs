@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoPlan, countCombos, printSizeFits } from './web/autoplan.js';
 import { planCells } from './web/autoplandlg.js';
-import { needCm, sheetPlans, rollPlans } from './web/printsize.js';
+import { needCm, sheetPlans, rollPlans, roundUpHalf } from './web/printsize.js';
 
 const close = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what || ''} ${got} != ${want}`);
 const r = (min, max = min, step = 1) => ({ min, max, step });
@@ -30,6 +30,14 @@ test('TODO 427a: a near row on a lower 0.5 step is kept without a better utilisa
   assert.deepEqual([first.near, first.strips[0].along, rule.strips[0].along, rule.partsPerSheet === first.partsPerSheet], [undefined, 23, 22.5, true]);
   assert.ok(rule.utilPct < first.utilPct, 'it does not beat the best legal row');
   assert.ok(autoPlan({ ...input, tolerance: 0 }).roll.every((p) => !p.near), 'Tolerance 0: no near pass');
+});
+
+test('TODO 427a: no near row when a legal row of the same ups already reaches that 0.5 step', () => {
+  const input = { partL: 20, partW: 29, upsAcross: r(1, 6), upsAlong: r(1, 6), gapX: r(4), gapY: r(3), grip: r(10), rollW: 50, tolerance: 0.5 };
+  const { roll } = autoPlan(input);
+  const key = (p) => `${p.partsPerSheet} ${roundUpHalf(p.strips[0].along)}`;
+  const legalKeys = new Set(roll.filter((p) => !p.near && p.strips.length === 1).map(key));
+  assert.ok(roll.filter((p) => p.near && p.strips.length === 1).every((p) => !legalKeys.has(key(p))), 'near rows only on steps no legal row reaches');
 });
 
 test('TODO 427a: the contour offset shrinks by the Tolerance, never below 0.5 mm', () => {

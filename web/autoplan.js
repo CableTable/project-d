@@ -163,9 +163,11 @@ const stepsOf = (kind, p) => (p.strips.length !== 1 || p.side ? null
   : (kind === 'roll' ? [p.strips[0].along] : [p.strips[0].w, p.strips[0].h].sort((a, b) => a - b)).map(roundUpHalf));
 
 /** The near row `p` has the same ups as the best legal row and no side on a higher step, one on a lower one. */
-function lowerStep(kind, p, first) {
-  const a = first && stepsOf(kind, p), b = first && stepsOf(kind, first);
-  return !!a && !!b && p.partsPerSheet === first.partsPerSheet && a.every((v, i) => v <= b[i]) && a.some((v, i) => v < b[i]);
+function lowerStep(kind, p, legalRows) {
+  const first = legalRows[0], a = first && stepsOf(kind, p), b = first && stepsOf(kind, first);
+  if (!a || !b || p.partsPerSheet !== first.partsPerSheet || !a.every((v, i) => v <= b[i]) || !a.some((v, i) => v < b[i])) return false;
+  // no legal row with the same ups already reaches that step
+  return !legalRows.some((r) => { const c = r.partsPerSheet === p.partsPerSheet && stepsOf(kind, r); return c && c.every((v, i) => v <= a[i]); });
 }
 
 /** The range combinations and cut choices at the requested settings. */
@@ -185,7 +187,7 @@ export function autoPlan(input, { stop, progress } = {}) {
       const [first, ...rest] = legal[kind];
       const group = kind === 'roll' ? (p) => Number(unequalLanes(p)) : undefined;
       const better = beforeFirst(close[kind], first, compare, group);
-      const lower = close[kind].filter((p) => !better.includes(p) && lowerStep(kind, p, first));     // TODO 427
+      const lower = close[kind].filter((p) => !better.includes(p) && lowerStep(kind, p, legal[kind]));     // TODO 427
       return [...legal[kind].slice(0, 1), ...[...better, ...lower].map((plan) => ({ ...plan, near: true })), ...rest].slice(0, max);
     };
     return { sheet: rows('sheet', TOP), roll: rows('roll', ROLL_TOP) };
