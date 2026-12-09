@@ -193,6 +193,24 @@ t('outlineOf: a plate with a hole is its outer outline (the hole is counted, not
   assert.equal(c.kind, 'outline'); assert.ok(Math.abs(polyArea(c.poly) - Math.PI * 900) < 0.01 * Math.PI * 900);
 });
 
+// A closed polyline whose corners are cut into steps of 0.0003 mm (a flattened spline's sharp end, TODO 423): shorter than the 0.001 mm join tolerance.
+const fineRing = (x0, y0, x1, y1) => {
+  const pts = [];
+  for (const [[ax, ay], [bx, by]] of [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]]) {
+    const len = Math.hypot(bx - ax, by - ay), u = [(bx - ax) / len, (by - ay) / len];
+    for (const s of [0, 0.0003, 0.0006, 0.0009, 0.0012, 0.0015, len / 2, len - 0.0015, len - 0.0012, len - 0.0009, len - 0.0006, len - 0.0003]) pts.push([ax + u[0] * s, ay + u[1] * s]);
+  }
+  return lwpoly(pts, { closed: true });
+};
+
+t('TODO 423: a ring (outer + inner loop) with steps shorter than the join tolerance keeps its hole; the outline is the outer loop, not the hull', () => {
+  const part = partOf(fineRing(0, 0, 100, 60), fineRing(30, 20, 70, 40));
+  const o = outlineOf(part, true);
+  assert.equal(o.kind, 'outline'); assert.equal(o.holes, 1);
+  near(polyArea(o.poly), 6000, 0.05);
+  assert.equal(o.holePolys.length, 1); near(polyArea(o.holePolys[0]), 800, 0.05);
+});
+
 t('outlineOf: lines that do not close give the hull; text and kept dimensions are left out; nothing drawn is its box', () => {
   const o = outlineOf(partOf(line(0, 0, 100, 0), line(100, 0, 100, 50), line(0, 0, 50, 80)));
   assert.equal(o.kind, 'hull'); near(polyArea(o.poly), 5250);

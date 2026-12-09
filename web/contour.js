@@ -154,13 +154,15 @@ export function buildLoops(segs, tol = 1e-6) {
   const put = (p, id) => { const k = key(Math.round(p[0] / cell), Math.round(p[1] / cell)); const l = grid.get(k); if (l) l.push(id); else grid.set(k, [id]); };
   segs.forEach((s, i) => { put(s.p0, i * 2); put(s.p1, i * 2 + 1); });
   const used = new Array(segs.length).fill(false);
-  const near = (p) => {                                                     // ids of the unused ends within tol of p (id >> 1 the segment, id & 1 which end)
-    const out = [], cx = Math.round(p[0] / cell), cy = Math.round(p[1] / cell);
+  const near = (p, below = Infinity) => {                                   // the unused end nearest p within tol (and nearer than below), or -1 (id >> 1 the segment, id & 1 which end)
+    let best = -1, bd = below;
+    const cx = Math.round(p[0] / cell), cy = Math.round(p[1] / cell);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const id of grid.get(key(cx + i, cy + j)) || []) {
-      const q = id & 1 ? segs[id >> 1].p1 : segs[id >> 1].p0;
-      if (!used[id >> 1] && dist(p, q) <= tol) out.push(id);
+      if (used[id >> 1]) continue;
+      const d = dist(p, id & 1 ? segs[id >> 1].p1 : segs[id >> 1].p0);
+      if (d <= tol && d < bd) { best = id; bd = d; }                        // not the first in range: steps shorter than tol (a flattened spline's corner) would be skipped
     }
-    return out;
+    return best;
   };
   const loops = [], chains = [];
   let open = 0;
@@ -169,11 +171,12 @@ export function buildLoops(segs, tol = 1e-6) {
     used[i] = true;
     const path = [segs[i]];
     for (let guard = 0; guard < segs.length + 2; guard++) {
-      if (path.length >= 2 && dist(path[path.length - 1].p1, path[0].p0) <= tol) break;
-      const tail = near(path[path.length - 1].p1);
-      if (tail.length) { const id = tail[0], q = segs[id >> 1]; used[id >> 1] = true; path.push(id & 1 ? reverseSeg(q) : q); continue; }
+      const back = path.length >= 2 ? dist(path[path.length - 1].p1, path[0].p0) : Infinity;   // within tol of the start: closed, unless an end is nearer still (steps shorter than tol)
+      const tail = near(path[path.length - 1].p1, back <= tol ? back : Infinity);
+      if (tail < 0 && back <= tol) break;
+      if (tail >= 0) { const q = segs[tail >> 1]; used[tail >> 1] = true; path.push(tail & 1 ? reverseSeg(q) : q); continue; }
       const head = near(path[0].p0);                                       // stuck at the end: grow it from the other end
-      if (head.length) { const id = head[0], q = segs[id >> 1]; used[id >> 1] = true; path.unshift(id & 1 ? q : reverseSeg(q)); continue; }
+      if (head >= 0) { const q = segs[head >> 1]; used[head >> 1] = true; path.unshift(head & 1 ? q : reverseSeg(q)); continue; }
       break;
     }
     if (path.length >= 2 && dist(path[path.length - 1].p1, path[0].p0) <= tol) {
