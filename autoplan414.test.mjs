@@ -23,7 +23,7 @@ const grid = (row, stock = base) => {
   const copies = placements(laid, set.sheetH);
   const polys = copies.map(({ x, y, rot }) => polyAt(stock.outline, rot, x, y));
   for (const [i, poly] of polys.entries()) {
-    for (const other of polys.slice(i + 1)) assert.ok(clear(poly, other, 5), 'every pair clears the contour offset');
+    for (const other of polys.slice(i + 1)) assert.ok(clear(poly, other, set.gridOffset), 'every pair clears the contour offset');   // 427a: a near row has the lowered offset
   }
   return { set, laid, copies };
 };
@@ -64,6 +64,7 @@ test('TODO 414: the near pass and two-way cut keep the turned pairs', () => {
   const near = sheet.find((p) => p.near && p.parts >= 8);
   assert.ok(near);
   assert.equal(grid(near).set.gripLeft, 14.5);
+  assert.equal(grid(near).set.gridOffset, 4.5);
   assert.equal(grid(near).set.gridPair, 'cols');
   const cut = plan().roll.find((p) => p.side && p.strips.length === 2);
   assert.ok(cut);

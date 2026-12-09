@@ -22,6 +22,28 @@ test('TODO 405: one-part Auto plan can find a grid by reducing the larger gap mi
   assert.deepEqual([near.parts, near.strips[0].gapX, near.strips[0].gapY], [2, 4.93, 4.93]);
 });
 
+test('TODO 427a: a near row on a lower 0.5 step is kept without a better utilisation; Tolerance 0 gives none', () => {
+  // 3 x 3 ups on the 67 cm roll: legal 23.0 along; at gap 3.5 / grip 9.5 it needs 22.5 but its utilisation is below the best legal row's
+  const input = { partL: 67, partW: 65, upsAcross: r(1, 3), upsAlong: r(1, 4), gapX: r(4), gapY: r(3), grip: r(10), rollW: 67, tolerance: 0.5 };
+  const { roll } = autoPlan(input), [first] = roll, rule = roll.find((p) => p.near && p.strips[0].along < first.strips[0].along);
+  assert.ok(rule, 'a near row on the lower step');
+  assert.deepEqual([first.near, first.strips[0].along, rule.strips[0].along, rule.partsPerSheet === first.partsPerSheet], [undefined, 23, 22.5, true]);
+  assert.ok(rule.utilPct < first.utilPct, 'it does not beat the best legal row');
+  assert.ok(autoPlan({ ...input, tolerance: 0 }).roll.every((p) => !p.near), 'Tolerance 0: no near pass');
+});
+
+test('TODO 427a: the contour offset shrinks by the Tolerance, never below 0.5 mm', () => {
+  const outline = [[0, 0], [67, 0], [67, 65], [0, 65]];
+  const input = { partL: 67, partW: 65, outline, offset: 5, upsAcross: r(1, 4), upsAlong: r(1, 4), grip: r(10), rollW: 67, tolerance: 0.5 };
+  const near = (i) => autoPlan(i).roll.filter((p) => p.near).map((p) => [p.strips[0].offset, p.strips[0].gapX, p.strips[0].grip]);
+  const rows = near(input);
+  assert.ok(rows.length, 'a near row');
+  assert.ok(rows.every(([o, g, grip]) => o === 4.5 && g === 4.5 && grip === 9.5), JSON.stringify(rows));
+  assert.ok(near({ ...input, offset: 0.5, grip: r(0) }).length === 0, 'offset at the floor, no grip: nothing to lower');
+  assert.ok(near({ ...input, offset: 0.7 }).every(([o, g, grip]) => o === 0.5 && g === 0.5 && grip === 9.5), 'floor 0.5');
+  assert.ok(near({ ...input, tolerance: 0 }).length === 0, 'Tolerance 0: no near pass');
+});
+
 test('his Excel job: needs 46.8 x 29.108 cm; 2 sheets of 61.5 x 42 from 123 x 42, no wastage', () => {
   const { sheet, roll } = autoPlan(EXCEL);
   assert.equal(sheet.length, 1);

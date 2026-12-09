@@ -14449,6 +14449,52 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 427a: Auto plan near rows also lower the contour offset, say so, apply it and undo in one step', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Near offset'), doc = newDoc(4);
+    addEntities(doc, roundRect(0, 0, 67, 65, 0));
+    made.parts.a = makePart('a', 'Part A', doc, 1);
+    Object.assign(made.s, { gridPart: 'a', jumboL: 100, jumboW: 40, gapX: 4, gapY: 3, gripTop: 10, gripRight: 10, gripBottom: 10, gripLeft: 10 });
+    await t('picker').setInputFiles({ name: 'near-offset.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'near-offset.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog'), mark = t('ap-near');
+    const rows = t('ap-table').locator('tbody tr[data-kind]');
+    const run = async () => {
+      await t('ap-run').click();
+      await page.waitForFunction(() => document.querySelector('[data-testid=ap-status]').textContent.startsWith('Done'), null, { timeout: 20000 });
+    };
+    const save = async () => layoutFromRaw(readDxf((await downloaded(() => page.keyboard.press('Control+s'))).text));
+    await typeCmd('autoplan');
+    await dlg.waitFor();
+    await t('ap-tolerance').fill('0.5');
+    for (const key of ['upsAcross', 'upsAlong']) await t(`ap-${key}-max`).fill('4');
+    await t('ap-spacing-contour').click();
+    await becomes(() => t('ap-offset').inputValue(), '5');
+    await run();
+    const near = rows.filter({ has: mark }).first();
+    await becomes(() => near.locator('.apnear').textContent(), 'Near · gap 4.50 mm, gripper 9.50 mm, offset 4.50 mm');
+    const theme = await page.locator('html').getAttribute('data-theme');
+    mkdirSync('shots-427a', { recursive: true });
+    try {
+      for (const value of ['light', 'dark']) {
+        await page.evaluate((v) => { document.documentElement.dataset.theme = v; }, value);
+        await dlg.screenshot({ path: `shots-427a/427a-near-offset-${value}.png` });
+      }
+    } finally {
+      await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
+    }
+    await near.getByRole('button').click();
+    await dlg.waitFor({ state: 'detached' });
+    const applied = await save();
+    assert.deepEqual([applied.s.gridOffset, applied.s.gripTop, applied.s.gripLeft], [4.5, 9.5, 9.5]);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    const undone = await save();
+    assert.deepEqual([undone.s.gridOffset, undone.s.gripTop, undone.s.gapX], [undefined, 10, 4]);
+    await closeTabs(/./);
+  });
+
   await step('TODO 404: Auto plan shows and applies the chosen gap and gripper from the ranges', async () => {
     await closeTabs(/./);
     const made = newLayout('Auto plan ranges');

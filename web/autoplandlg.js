@@ -319,7 +319,13 @@ const unusedText = (kind, row) => kind === 'roll' ? percent(row.unusedPct) : `${
 const unusedHead = (kinds) => ['sheet', 'roll'].filter((kind) => kinds.includes(kind)).map(unusedLabel).join(' / ');
 const round2 = (v) => Math.round(v * 100) / 100;
 const n = (v) => String(round2(v));
-const nearMark = (gap, grip) => h('span', { class: 'apnear', 'data-testid': 'ap-near' }, `Near · gap ${gap.toFixed(2)} mm, gripper ${grip.toFixed(2)} mm`);
+const nearMark = (gap, grip, offset) => h('span', { class: 'apnear', 'data-testid': 'ap-near' },
+  `Near · gap ${gap.toFixed(2)} mm, gripper ${grip.toFixed(2)} mm${offset === undefined ? '' : `, offset ${offset.toFixed(2)} mm`}`);
+/** A near grid row's contour offset when it is below the legal rows' (the row before it), else undefined. */
+const nearOffset = (rows, plan) => {
+  const was = rows.find((p) => !p.near)?.strips[0].offset, now = Math.min(...plan.strips.map((s) => s.offset ?? Infinity));
+  return now < was ? now : undefined;
+};
 const rollSheetsPerMetre = (s) => s.n * 100 / s.along;
 
 // Add the displayed lane rates so the total and gain agree with the breakdown.
@@ -869,7 +875,7 @@ export function openAutoPlan(cfg) {
       const tr = h('tr', each ? { 'data-kind': kind, class: 'apstrips' } : off ? { 'data-kind': kind, class: 'apoff', title: 'Turn on Multiple print sizes to apply this plan' }
         : { 'data-kind': kind, title: 'Apply this plan to the layout', onclick: () => apply(on, plan) },
         cells.map((cell, i) => h('td', null, cell.map((t) => (i === 1 ? mark(t) : h('div', null, t))),
-          i === 2 && plan.near && nearMark(Math.min(...plan.strips.map((s) => s.gapX)), Math.min(...plan.strips.map((s) => s.grip))),
+          i === 2 && plan.near && nearMark(Math.min(...plan.strips.map((s) => s.gapX)), Math.min(...plan.strips.map((s) => s.grip)), nearOffset(last[kind], plan)),
           i === 1 && here && h('span', { class: 'aponl' }, '✓ on layout'))));
       previewRows.set(tr, { kind, plan, off });
       if (here) { tr.classList.add('on'); if (!plan.near) pinned = tr; }
