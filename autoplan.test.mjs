@@ -23,12 +23,11 @@ test('TODO 405: one-part Auto plan can find a grid by reducing the larger gap mi
 });
 
 test('TODO 427a: a near row on a lower 0.5 step is kept without a better utilisation; Tolerance 0 gives none', () => {
-  // 3 x 3 ups on the 67 cm roll: legal 23.0 along; at gap 3.5 / grip 9.5 it needs 22.5 but its utilisation is below the best legal row's
+  // 3 x 3 ups on the 67 cm roll: best legal row 3 lanes turned, 23 along. The 2-lane turned-back row at 22.5 along (util 52 < 76.3) has other lanes: not kept
   const input = { partL: 67, partW: 65, upsAcross: r(1, 3), upsAlong: r(1, 4), gapX: r(4), gapY: r(3), grip: r(10), rollW: 67, tolerance: 0.5 };
-  const { roll } = autoPlan(input), [first] = roll, rule = roll.find((p) => p.near && p.strips[0].along < first.strips[0].along);
-  assert.ok(rule, 'a near row on the lower step');
-  assert.deepEqual([first.near, first.strips[0].along, rule.strips[0].along, rule.partsPerSheet === first.partsPerSheet], [undefined, 23, 22.5, true]);
-  assert.ok(rule.utilPct < first.utilPct, 'it does not beat the best legal row');
+  const { roll } = autoPlan(input), [first] = roll, s0 = first.strips[0];
+  assert.deepEqual([s0.n, s0.turned, s0.along, first.near], [3, true, 23, undefined]);
+  assert.ok(!roll.some((p) => p.near && p.strips[0].along < s0.along && p.utilPct < first.utilPct), 'no worse near row on a lower step');
   assert.ok(autoPlan({ ...input, tolerance: 0 }).roll.every((p) => !p.near), 'Tolerance 0: no near pass');
 });
 

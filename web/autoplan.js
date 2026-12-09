@@ -166,6 +166,8 @@ const stepsOf = (kind, p) => (p.strips.length !== 1 || p.side ? null
 function lowerStep(kind, p, legalRows) {
   const first = legalRows[0], a = first && stepsOf(kind, p), b = first && stepsOf(kind, first);
   if (!a || !b || p.partsPerSheet !== first.partsPerSheet || !a.every((v, i) => v <= b[i]) || !a.some((v, i) => v < b[i])) return false;
+  // a roll keeps the best row's lanes across and turn: only the step drops
+  if (kind === 'roll' && (p.strips[0].n !== first.strips[0].n || p.strips[0].turned !== first.strips[0].turned)) return false;
   // no legal row with the same ups already reaches that step
   return !legalRows.some((r) => { const c = r.partsPerSheet === p.partsPerSheet && stepsOf(kind, r); return c && c.every((v, i) => v <= a[i]); });
 }
