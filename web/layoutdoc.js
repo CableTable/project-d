@@ -546,8 +546,7 @@ export const boxOfPlaced = (lay, p) => placedBox(lay.parts[p.partId], p);
 export function marksOf(lay, list) {
   const { sheetH, crop, reg } = lay.s;
   if (!list.length) return markGeometry({ count: 0 }, { crop, reg });
-  const b = list.map((p) => boxOfPlaced(lay, p));
-  const x0 = Math.min(...b.map((v) => v[0])), x1 = Math.max(...b.map((v) => v[2])), yUp0 = Math.min(...b.map((v) => v[1])), yUp1 = Math.max(...b.map((v) => v[3]));
+  const [x0, yUp0, x1, yUp1] = outlineBox(lay, list);                // the turned outline, not the turned w x h rectangle
   return markGeometry({ count: list.length, x0, y0: sheetH - yUp1, gridW: x1 - x0, gridH: yUp1 - yUp0 }, { crop, reg });
 }
 
