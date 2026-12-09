@@ -12169,7 +12169,7 @@ try {
     const split = async () => t('size-split').locator('div').allTextContents();
     await becomes(need, 'Print size needed: 25.32 × 13.00 cm (25.5 × 13.0)');
     assert.deepEqual(await split(), ['Width 25.32 = parts 22.32 + gaps - + grippers 1.50 + 1.50', 'Height 13.00 = parts 10.00 + gaps - + grippers 1.50 + 1.50']);
-    assert.deepEqual(await page.locator('[data-group=dims] .dim-text:not(.small)').allTextContents(), ['545', '446.1 (450)'], 'a side on a 0.5 cm step reads once');
+    await becomes(() => page.locator('[data-group=dims] .dim-text:not(.small)').allTextContents(), ['545', '446.1 (450)'], 'a side on a 0.5 cm step reads once');
     assert.equal(await t('size-split').locator('input, button').count(), 0, 'the split is read only');
     await closeTabs(/./);
 
@@ -12223,6 +12223,27 @@ try {
     assert.match(size, /^\d+\.\d\d × \d+\.\d\d \(\d+\.\d × \d+\.\d\)$/, 'the row: actual cm, then rounded up');
     await first.hover();
     await becomes(async () => /^\d+\.\d\d × \d+\.\d\d cm \(\d+\.\d × \d+\.\d\) · \d+ ups · .* · Width [\d.]+ = parts [\d.]+ \+ gaps [\d.]+ \+ grippers [\d.]+ \+ [\d.]+ · Height [\d.]+ = parts [\d.]+ \+ gaps [\d.]+ \+ grippers [\d.]+ \+ [\d.]+$/.test(await t('ap-preview-caption').textContent()), true, 'the summary adds the split');
+    await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
+    await closeTabs(/./);
+
+    // Q12: a 123 cm roll cut 4 across reads its cut (30.75), not the rounded-up 31.0; a row not cut keeps the rounding
+    const rollDoc = newDoc(4); addEntities(rollDoc, roundRect(0, 0, 405, 275, 0));
+    const roll = newLayout('Roll 426');
+    roll.parts.r = makePart('r', 'Roll part', rollDoc, 1);
+    Object.assign(roll.s, { gridPart: 'r', rows: 1, cols: 1, fit: false, rollW: 123, sheetW: 450, sheetH: 300 });
+    await t('picker').setInputFiles({ name: 'roll-426.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(roll))) });
+    await waitTab(page, 'roll-426.dxf'); await t('ptab-step').click();
+    await sparrowOff();
+    await t('autoplan').click(); await dlg.waitFor();
+    for (const key of ['gapX', 'gapY', 'grip', 'upsAcross', 'upsAlong']) {
+      const v = key.startsWith('ups') ? '1' : '0';
+      await t(`ap-${key}-min`).fill(v); await t(`ap-${key}-max`).fill(v);
+    }
+    await t('ap-run').click();
+    await becomes(() => t('ap-status').textContent(), 'Done');
+    const rollSizes = await t('ap-table').locator('tbody tr[data-kind=roll] td:nth-child(3) div').allTextContents();
+    assert.ok(rollSizes.includes('40.50 × 30.75 (40.5 × 30.75)'), rollSizes.join('; '));
+    assert.ok(rollSizes.includes('41.00 × 27.50 (41.0 × 27.5)'), rollSizes.join('; '));
     await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
     await closeTabs(/./);
   });
@@ -13278,7 +13299,7 @@ try {
     await becomes(() => t('ap-status').textContent(), 'Done');
     assert.deepEqual(await lines(0, 1), ['41.00 × 27.50 (41.0 × 27.5)']);
     assert.deepEqual(await lines(0, 5), ['10.91 per m']);
-    assert.deepEqual(await lines(1, 1), ['40.50 × 30.75 (40.5 × 31.0)']);
+    assert.deepEqual(await lines(1, 1), ['40.50 × 30.75 (40.5 × 30.75)']);
     assert.deepEqual(await lines(2, 1), ['40.50 × 27.50 (40.5 × 27.5)', 'Lanes 82.5 + 40.5 cm']);
     assert.deepEqual(await lines(2, 5), ['11.05 per m', '11.05 = 7.41 + 3.64 sheets per m', '+1.3 %']);
     const looks = async (what) => {

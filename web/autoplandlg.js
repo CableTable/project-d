@@ -9,7 +9,7 @@ import { freeRollLength, gridRollForSparrow, sparrowJob, sparrowRow } from './au
 import { polyArea, polyBox, MAX_PIECES } from './nest.js';
 import { MAX_LINE, MAX_COUNT, stepRepeat, usableArea } from './layout.js';
 import { placements } from './apply.js';
-import { planJumbo, sizeReading, splitReading } from './printsize.js';
+import { planJumbo, sizeReading, splitReading, cutOf } from './printsize.js';
 
 const WARN = 1e6;
 const RUNS = 'Runs until you press Stop. The best layouts so far stay.';      // the warning line of a No time limit Run
@@ -338,7 +338,7 @@ export function planCells(kind, plan, bestEqual, perSet = 1) {
   const gap = (extra) => (extra.length ? ` + ${extra.map((e) => n(e.mm)).join(', ')}` : '');
   const rate = roll ? rollRateShown(plan, perSet) : plan.parts;
   const parts = [roll ? `${n(rate)} per m` : `${rate} per jumbo`];
-  const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => sizeReading(s.w, s.h));
+  const printSizes = differ ? [plan.strips.map((s) => `${n(s.w)}x${n(s.h)} x${n(per(s))}`).join(' + ')] : lines((s) => sizeReading(s.w, s.h, '', cutOf(kind, plan, s)));
   if (!differ && plan.strips.length > 1) {
     const each = plan.strips.map((s) => round2(per(s)));
     parts.push(`${n(each.reduce((a, v) => a + v, 0))} = ${each.map(n).join(' + ')} sheets${roll ? ' per m' : ''}`);
@@ -713,7 +713,7 @@ export function openAutoPlan(cfg) {
         const area = set?.gripTop === undefined ? cfg.grippers : usableArea({ ...set, sheetW: wMm, sheetH: hMm });
         previewScene = { w: wMm, h: hMm, area, placed, outlines, jumbo };
         text = jumbo ? `Jumbo ${kind} ${n(jumbo.L)} × ${n(jumbo.W)} cm · ${jumbo.count} sheets`
-          : `${kind === 'this' ? `${size(w)} × ${size(ht)} cm` : sizeReading(w, ht, ' cm')} · ${ups} ups`;      // a fixed sheet has no rounding to read
+          : `${kind === 'this' ? `${size(w)} × ${size(ht)} cm` : sizeReading(w, ht, ' cm', plan && cutOf(kind, plan, plan.strips[0]))} · ${ups} ups`;      // a fixed sheet has no rounding to read
         const metrics = row || plan;
         text += ` · Utilisation ${percent(metrics.utilPct)}`;
         if (kind !== 'this') text += ` · ${unusedLabel(kind)} ${unusedText(kind, metrics)}`;
