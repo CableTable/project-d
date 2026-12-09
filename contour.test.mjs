@@ -494,4 +494,18 @@ test('offsetLoop: pieces eaten by a concave stretch are dropped as before (outpu
   r.loop.forEach((s, i) => assert.ok(Math.hypot(s.p0[0] - want[i][0], s.p0[1] - want[i][1]) < 1e-5, 'piece ' + i + ' starts where the old loop put it'));
 });
 
+test('TODO 423 fix: a loop with a closing gap keeps closing when a stray line or another shape starts at its loose corner', () => {
+  const sg = (a, b, c, d) => ({ p0: [a, b], p1: [c, d], b: 0 });
+  const sq = (x) => [sg(x, 0, x + 10, 0), sg(x + 10, 0, x + 10, 10), sg(x + 10, 10, x, 10), sg(x, 10, x, 0.05)];   // 0.05 gap at the start corner
+  const L = [sg(0, 0.05, -5, 0.05), sg(-5, 0.05, -5, 5)];                                                    // an L from the loose corner
+  let r = C.buildLoops([...sq(0), ...L], 0.1);
+  assert.equal(r.loops.length, 1, 'the square closes'); assert.equal(r.loops[0].length, 4);
+  assert.equal(r.open, 2, 'the L stays an open chain');
+  r = C.buildLoops([...sq(0), ...L], 0.001);
+  assert.equal(r.loops.length, 0, 'a gap over tol stays open');
+  r = C.buildLoops([...sq(0), sg(0, 0.05, -10, 0.05), sg(-10, 0.05, -10, -9.95), sg(-10, -9.95, 0, -9.95), sg(0, -9.95, 0, 0.05)], 0.1);
+  assert.equal(r.loops.length, 2, 'two squares touching at a corner stay two loops');
+  r.loops.forEach((l) => assert.ok(Math.abs(C.loopArea(l) - 100) < 0.6, 'area ' + C.loopArea(l)));
+});
+
 console.log(n + ' contour tests passed');

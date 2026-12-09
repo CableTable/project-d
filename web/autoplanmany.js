@@ -19,6 +19,7 @@ const fitsLimits = ({ printL, printW }) => (w, h) => printSizeFits(w, h, printL,
 /**
  * The print sizes to try, biggest first: [{ kind: 'sheet' | 'roll', w, h (cm) }]. Sheet: each side / 1..16. Roll: the width / 1..16, and as h
  * the longest it may be (a size limit, or the roll width when none allows more); the search cuts it to what the parts use.
+ * With no Print size L max a roll's length is free (plan()): h is then only how far more than one set is added.
  */
 export function divisions(input) {
   const { jumboL, jumboW, rollW, printL, printW } = input, fits = fitsLimits(input);
@@ -73,10 +74,10 @@ export function rankedCounts(input) {
  * Sets, one try on one usable area: each part's count in a set, then the set again while it all fits (at most maxSets).
  * parts: largest first. turn: { rotations, angles (a degree per part) or null }. A try cut() ends keeps the whole sets it has.
  */
-function packSets(parts, area, gap, maxSets, { rotations, angles, fixed, clearGap, seed, pack }, cut) {
+function packSets(parts, area, gap, maxSets, { rotations, angles, fixed, clearGap, seed, pack, win, cell, past }, cut) {
   const counts = parts.map((p) => p.perSet ?? 1), setSize = counts.reduce((sum, n) => sum + n, 0);
   const setArea = parts.reduce((sum, p, i) => sum + counts[i] * polyArea(p.poly), 0);
-  const most = Math.max(1, Math.min(Math.floor(area.w * area.h / setArea) + 1, Math.floor(MAX_PIECES / setSize), maxSets || Infinity));
+  const most = Math.max(1, Math.min(Math.floor(area.w * win / setArea) + 1, Math.floor(MAX_PIECES / setSize), maxSets || Infinity));
   // the packer numbers the pieces part by part (largest first); order takes them a set at a time (a seed: each set's pieces in a new order)
   const order = Array(most * setSize), rnd = seed && mulberry32(seed);
   for (let set = 0; set < most; set++) {
@@ -89,13 +90,14 @@ function packSets(parts, area, gap, maxSets, { rotations, angles, fixed, clearGa
     if (rnd) shuffle(ids, rnd);
     ids.forEach((id, j) => { order[set * setSize + j] = id; });
   }
-  const g = packSteps({ area, gap, clearGap, rotations, order, fixed, items: parts.map((p, i) => item(p, counts[i] * most)), ...pack,
+  const g = packSteps({ area, cell, gap, clearGap, rotations, order, fixed, items: parts.map((p, i) => item(p, counts[i] * most)), ...pack,
     ...(angles && { angles: angles.flatMap((deg, i) => Array(counts[i] * most).fill(deg)) }) });
   let placements = [], sets = 0;
   for (let r = g.next(); !r.done && !cut(); r = g.next()) {
     placements = r.value.placements;
     if (r.value.done % setSize) continue;
     if (placements.length < r.value.done) break;      // this set did not all fit
+    if (sets && placements.slice(-setSize).some(past)) break;      // free length: only the first set goes past the window
     sets++;
   }
   return { placements: placements.slice(0, sets * setSize), sets };
@@ -106,18 +108,19 @@ function packSets(parts, area, gap, maxSets, { rotations, angles, fixed, clearGa
  * many of the smallest as go with it. found(placements) for each combination that holds; most(): the best total so far.
  * shortcut: MAX_TRIES combinations and the size's ms budget, fewest big parts first (where the most parts are); raise them if a better mix is missed.
  */
-function packCombos(parts, area, gap, { rotations, angles, fixed, clearGap, seed, pack, tries = MAX_TRIES, cutHit }, cut, found, most) {
-  const last = parts.length - 1, areas = parts.map((p) => polyArea(p.poly)), room = area.w * area.h;
+function packCombos(parts, area, gap, { rotations, angles, fixed, clearGap, seed, pack, tries = MAX_TRIES, cutHit, win, cell, past }, cut, found, most) {
+  const last = parts.length - 1, areas = parts.map((p) => polyArea(p.poly)), room = area.w * win;
   const queue = [{ k: Array(last).fill(1), from: 0 }];
   for (let q = 0; q < queue.length && q < tries && !cut(); q++) {
     const { k, from } = queue[q];
-    const big = k.reduce((s, c) => s + c, 0), small = Math.min(MAX_PIECES - big, Math.floor((room - k.reduce((s, c, i) => s + c * areas[i], 0)) / areas[last]));
+    const big = k.reduce((s, c) => s + c, 0), spare = Math.floor((room - k.reduce((s, c, i) => s + c * areas[i], 0)) / areas[last]);
+    const small = Math.min(MAX_PIECES - big, q ? spare : Math.max(1, spare));      // q 0 is one of each: a free length takes it even past the window
     if (small < 1 || big + small < most()) continue;      // more big parts only lower this bound
     const counts = [...k, small];
     // a seed: the big pieces (the first `big`) in a new order, the small ones after them
     const order = seed && Array.from({ length: big + small }, (_, i) => i);
     if (seed) order.splice(0, big, ...shuffleCombo(order.slice(0, big), seed, q));
-    const g = packSteps({ area, gap, clearGap, rotations, fixed, items: parts.map((p, i) => item(p, counts[i])), ...pack, ...(seed && { order }),
+    const g = packSteps({ area, cell, gap, clearGap, rotations, fixed, items: parts.map((p, i) => item(p, counts[i])), ...pack, ...(seed && { order }),
       ...(angles && { angles: angles.flatMap((deg, i) => Array(counts[i]).fill(deg)) }) });
     let placements = [];
     for (let r = g.next(); !r.done; r = g.next()) {
@@ -125,6 +128,7 @@ function packCombos(parts, area, gap, { rotations, angles, fixed, clearGap, seed
       placements = r.value.placements;
       if (r.value.done <= big && placements.length < r.value.done) break;      // the big ones alone do not fit
     }
+    placements = placements.filter((p) => p.i === 0 || !past(p));      // free length: only one of each goes past the window
     if (placements.length <= big) continue;               // nor will they with more of any
     found(placements);
     for (let j = from; j < last; j++) queue.push({ k: k.map((c, i) => c + (i === j)), from: j });
@@ -158,7 +162,7 @@ function packGreedy(parts, indices, maxSets, job, cut) {
   for (let i = total - extra; i < total; i++) order.push(i);
   let placements = [], placed = 0;
   for (const step of packSteps({ ...job, items, order, rotations: GREEDY_TURNS, lowestTop: true, cut })) {
-    if (cut() || step.placements.length < step.done) break;
+    if (cut() || step.placements.length < step.done || (step.done > batch && job.past(step.placements.at(-1)))) break;
     placements = step.placements;
     placed = step.done;
   }
@@ -293,17 +297,28 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
   const { gap, grip, rotations, mode, parts } = input, better = packingOrder(mode);
   const area = input.sheet?.area || { x: grip, y: grip, w: size.w * 10 - 2 * grip, h: size.h * 10 - 2 * grip };
   if (!(area.w > 0 && area.h > 0)) return null;
+  // TODO 421: a roll with no Print size L max has a free length. The old length (win) is then only how far more is added: the first set
+  // (Fill: one of each) goes as long as it needs, at most its pieces end to end. The grid cell stays the window's, not the long area's.
+  const open = size.kind === 'roll' && !(input.printL?.max > 0) && fitsLimits(input)(size.w, Infinity);
+  const win = area.h, cell = cellFor(area), lid = area.y + win;
+  const inSet = (p) => (mode === 'sets' ? p.perSet ?? 1 : 1);
+  if (open) {
+    const taken = Math.max(0, ...(input.fixed || []).map((f) => polyBox(f)[3]));
+    area.h = Math.max(win, taken + parts.reduce((s, p) => { const [x0, y0, x1, y1] = polyBox(p.poly); return s + inSet(p) * (Math.hypot(x1 - x0, y1 - y0) + gap + cell); }, 0));
+  }
+  const past = open ? (pl) => polyBox(placedPoly(parts, pl))[3] > lid + 1e-6 : () => false;
   const largest = [...parts].sort((a, b) => largerFirst(polyArea(a.poly), polyArea(b.poly)));    // the packer's own order (a stable sort)
   const free = rotations === 'free', degs = free ? Array.from({ length: 180 }, (_, i) => i) : rotations;
   const goes = (p) => degs.some((d) => { const [x0, y0, x1, y1] = polyBox(polyAt(p.poly, d)); return x1 - x0 <= area.w + 1e-6 && y1 - y0 <= area.h + 1e-6; });
-  if (!parts.every(goes)) return null;
+  // TODO 422: one set (Fill: one of each) must also fit by its total area
+  if (parts.reduce((s, p) => s + inSet(p) * polyArea(p.poly), 0) > area.w * area.h + 1e-3 || !parts.every(goes)) return null;
 
   const row = (placements, sets = 0) => {
     const counts = parts.map((p) => placements.filter((pl) => pl.partId === p.id).length);
     let h = size.h;
     if (size.kind === 'roll' && placements.length) {
       const top = Math.max(...placements.map((pl) => polyBox(placedPoly(parts, pl))[3]));
-      h = Math.min(size.h, roundUpHalf((top + grip) / 10));
+      h = Math.min(open ? Infinity : size.h, roundUpHalf((top + grip) / 10));
     }
     const used = parts.reduce((s, p, i) => s + counts[i] * polyArea(p.poly), 0);
     const { kind, w } = size, total = placements.length;
@@ -329,7 +344,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
   const keep = (next) => { if (next.total && beats(next, best)) { best = next; dirty = true; found?.(best); } };
   // `more` (No time limit): { seed, pack, tries }. Returns the best row of this try alone, null when it has none.
   const attempt = (angles, cut, more) => {
-    const turn = { rotations: free ? 'all' : rotations, angles, fixed, clearGap, cutHit, ...more };
+    const turn = { rotations: free ? 'all' : rotations, angles, fixed, clearGap, cutHit, win, cell, past, ...more };
     let local = null;
     const got = (next) => { if (!next.total) return; if (!local || better(next, local) < 0) local = next; keep(next); };
     if (mode !== 'sets') packCombos(largest, area, gap, turn, cut, (placements) => got(row(placements)), () => (more ? local : best)?.total || 0);
@@ -356,7 +371,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
         const key = indices.join(',');
         if (seen.has(key)) continue;
         seen.add(key);
-        const r = packGreedy(largest, indices, maxSets, { area, gap, fixed, clearGap, variants }, greedyCut);
+        const r = packGreedy(largest, indices, maxSets, { area, cell, past, gap, fixed, clearGap, variants }, greedyCut);
         keep(row(r.placements, r.sets));
       }
       const cut = () => stopped() || now() >= until;
@@ -385,7 +400,7 @@ function* plan(input, size, { now, budget, end, hard, slice, round, variants, fo
     if (fine) best = fine; else quick();
     // Rounds: this runs until the slice (ms, set by the caller each round) is over, then settles (compacts the best found) and pauses.
     const cutSlice = () => hard() || ((shareSlice || !!best) && now() >= slice.end);
-    const pack = { drops: DROPS, beam: BEAM, variants: variants(cellFor(area)), cut: hard, beamCache, ...(fine && { fine: true }) };     // no beamCache for a fine job: its quarter-degree states are not stored
+    const pack = { drops: DROPS, beam: BEAM, variants: variants(cell), cut: hard, beamCache, ...(fine && { fine: true }) };     // no beamCache for a fine job: its quarter-degree states are not stored
     const settle = () => {
       if (!dirty || !best) return;
       dirty = false;
