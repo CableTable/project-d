@@ -857,7 +857,9 @@ export function openAutoPlan(cfg) {
     cancelAnimationFrame(frame);
     frame = 0;
     if (!last) { updatePreview(); return; }
-    const pct = last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100), endless = !!pool && last.round != null;
+    // TODO 427b: while a Sparrow run (the first or the near one) goes on in a time-limited run, the bar is the share of the cap used, not the finished grid's 100 %
+    const sparrowing = !!pool && !!sparrowWorker && !last.rows && !typed.noLimit;
+    const pct = sparrowing ? Math.min(99, Math.floor((Date.now() - startedAt) / CAP * 100)) : last.pct ?? (last.total ? Math.floor(last.done / last.total * 100) : 100), endless = !!pool && last.round != null;
     bar.classList.toggle('indet', endless);                     // No time limit: no end to show, no value
     bar.firstChild.style.width = pct + '%';
     if (endless) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', String(pct));
@@ -1203,6 +1205,7 @@ export function openAutoPlan(cfg) {
     const tick = () => {
       if (!pool) return;
       if (last?.round != null) showStatus(searching());
+      if (sparrowWorker) paint();                                 // the Sparrow share of the bar moves with the clock
       elapsed.textContent = `Running ${planClock(Date.now() - startedAt)}`;
       if (held?.show === show) cfg.onChip?.(planChipText(Date.now() - startedAt, last?.rows?.[0]));
     };

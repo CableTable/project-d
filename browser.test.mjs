@@ -14600,8 +14600,80 @@ try {
         await page.evaluate((value) => { if (value) document.documentElement.dataset.theme = value; else delete document.documentElement.dataset.theme; }, theme);
       }
       await shut();
+
+      // the first run is cut at 2/3 of the cap when the gate would fire then (long timers run at 400 ms here); the bar counts the Sparrow time
+      await page.evaluate(() => {
+        const real = window.setTimeout, delays = window.sparrowDelays = [];
+        window.sparrowSetTimeout = real;
+        window.setTimeout = (fn, ms, ...a) => { if (ms >= 10000) { delays.push(ms); return real(fn, 400, ...a); } return real(fn, ms, ...a); };
+      });
+      await open(); await t('ap-tolerance').fill('0.5');
+      const base = (await worker()).starts;
+      await run();
+      await send([0, 42, 84, 126]);                                     // progress only, no done: the gate fires at the cut
+      await becomes(async () => (await worker()).starts, base + 2, 'the cut starts the second run');
+      const { delays } = await page.evaluate(() => ({ delays: window.sparrowDelays }));
+      assert.ok(delays[0] > 79000 && delays[0] <= 80000, `the first run's cut is at 2/3 of the cap: ${delays}`);
+      assert.ok((await worker()).job.time_ms > 100000, 'the second run gets what is left of the cap');
+      assert.notEqual(await dlg.getByRole('progressbar').getAttribute('aria-valuenow'), '100', 'the bar is not full while the second run goes on');
+      await send([0, 41.6, 83.2, 125], 'nest_roll_done');
+      await near.waitFor();
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      assert.equal(await dlg.getByRole('progressbar').getAttribute('aria-valuenow'), '100');
+      await shut();
     } finally {
-      await page.evaluate(() => window.sparrowFake.restore());
+      await page.evaluate(() => { if (window.sparrowSetTimeout) window.setTimeout = window.sparrowSetTimeout; window.sparrowFake.restore(); });
+    }
+    await closeTabs(/./);
+  });
+
+  await step('TODO 427b: the real Sparrow worker runs a second time when the gate fires and gives the near row', async () => {
+    await closeTabs(/./);
+    // one 60 x 40.8 part: the real run lays it 40.8 mm along the roll, 50.8 mm with the grippers (the 5.5 cm step); 0.5 less each side gives 49.8 (5.0 cm)
+    const made = newLayout('Sparrow near real'), doc = newDoc(4);
+    addEntities(doc, roundRect(0, 0, 60, 40.8, 0));
+    made.parts.a = makePart('a', 'Near A', doc, 1);
+    Object.assign(made.s, { gridPart: 'a', rollW: 20, gripTop: 5, gripRight: 5, gripBottom: 5, gripLeft: 5, gapX: 3, gapY: 3 });
+    await t('picker').setInputFiles({ name: 'sparrow-near-real.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'sparrow-near-real.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog');
+    await page.evaluate(() => {
+      const WorkerClass = window.Worker;
+      const real = window.sparrowNearReal = { jobs: [], restore: () => { window.Worker = WorkerClass; } };
+      window.Worker = class {
+        constructor(url, opts) {
+          if (url === 'sparrow-worker.js') {
+            const w = new WorkerClass(url, opts), post = w.postMessage.bind(w);
+            // the real worker runs to its time limit: 4 s each, so the run is over in seconds
+            w.postMessage = (m) => { real.jobs.push(m.job); post({ ...m, job: { ...m.job, time_ms: 4000 } }); };
+            return w;
+          }
+        }
+        postMessage({ input }) {
+          queueMicrotask(() => {
+            const one = { side: null, perMetre: 13, unusedPct: 0, utilPct: 13, scrapPct: 87, strips: [
+              { w: 20, h: 100, along: 100, turned: false, gapX: 3, gapY: 3, grip: 5, cols: 1, rows: 1, n: 1, extraCols: [], extraRows: [] },
+            ] };
+            this.onmessage({ data: { type: 'best', done: 1, total: 1, sheet: [], roll: [one] } });
+            this.onmessage({ data: { type: 'done' } });
+          });
+        }
+        terminate() {}
+      };
+    });
+    try {
+      await typeCmd('autoplan'); await dlg.waitFor();
+      await t('ap-tolerance').fill('0.5');
+      await t('ap-run').click();
+      await t('ap-sparrow-near').waitFor({ timeout: 60000 });
+      await becomes(() => t('ap-status').textContent(), 'Done');
+      const jobs = await page.evaluate(() => window.sparrowNearReal.jobs.map((j) => [j.gap_mm, j.width_mm]));
+      assert.deepEqual(jobs, [[3, 190], [2.5, 191]], 'the gate fired: a second real run at the lowered gap and gripper');
+      await becomes(() => t('ap-sparrow-near').locator('.apnear').textContent(), 'Near · gap 2.50 mm, gripper 4.50 mm');
+      await t('ap-close').click(); await dlg.waitFor({ state: 'detached' });
+    } finally {
+      await page.evaluate(() => window.sparrowNearReal.restore());
     }
     await closeTabs(/./);
   });
