@@ -214,6 +214,7 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
   .show-usage { padding-bottom: calc(69px + env(safe-area-inset-bottom)); box-sizing: border-box; height: 100dvh; }
   /* the document never outgrows the screen whatever the font: the page block scrolls inside */
   .show-usage > .ud { display: flex; flex-direction: column; height: 100%; }
+  .show-usage { padding-top: 12px; } /* 4 px back for the 44 px targets, so the outlook stays above the tab bar */
   .show-usage > .ud > main { flex: 1; min-height: 0; overflow-y: auto; }
   .page-tabs { gap: 4px; padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .page-tabs button { min-height: 44px; padding: 0 2px; font-size: 12px; }
@@ -221,7 +222,7 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
   /* targets 44 px: the small buttons and fields grow; Sign out grows its hit box into the margin so the status line keeps its height */
   button, select, input[type=search], input[type=text], summary { min-height: 44px; }
   #signout { margin-block: -12px; }
-  .ud-head { gap: 14px; } /* room for Sign out's 44 px box above and below its line */
+  .ud-head { gap: 12px; } /* clears Sign out's 44 px box above and below its line */
 }
 @media (width < 40rem) {
   #outlook-list li { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 6px; }
