@@ -11169,6 +11169,8 @@ try {
       assert.ok([rgb(s.accent), rgb(s.focus)].includes(s.colour), `outline ${s.colour} is the accent ${s.accent} or --focus ${s.focus}`);
     }
     assert.equal(tool.colour, rgb(tool.focus), 'a control with no rule of its own gets the global --focus ring');
+    assert.equal(tab.colour, rgb('#4cb8f0'), 'a ribbon button ring (.ribbon button:focus-visible) is --focus in dark theme');
+    assert.notEqual(tab.colour, rgb('#0696d7'), 'not the 2.97:1 accent');
     await p.screenshot({ path: shotDir + '/435-focus-dark.png' });
     await p.context().close();
   });
