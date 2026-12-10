@@ -69,9 +69,11 @@ h1 { font-size: 24px; letter-spacing: -.03em; } h2 { font-size: 20px; } h3 { fon
 .ud-ask { display: grid; gap: 6px; justify-items: start; padding-bottom: 12px; border-bottom: 1px solid var(--color-border-line); overflow-wrap: anywhere; }
 .ud-ask code { font-size: 12px; white-space: pre-wrap; max-width: 100%; }
 .ud-out { margin: 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
-.ud-message select { font: inherit; font-size: 16px; color: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--color-border-line); background: var(--color-bg); min-width: 0; max-width: 100%; }
+.ud-message select, .ud-message input[type=number] { font: inherit; font-size: 16px; color: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--color-border-line); background: var(--color-bg); min-width: 0; max-width: 100%; }
+.ud-message input[type=number] { width: 6.5rem; }
 .ud-message form[hidden], .ud-message button[hidden] { display: none; }
-.ud-message .ud-answer { flex-wrap: wrap; }
+.ud-message .ud-answer { grid-template-columns: minmax(0, 1fr) auto; } /* Pace block: select and Hours on one row */
+.ud-message .ud-answer button { grid-column: 1 / -1; }
 .ud-message > button { justify-self: start; }
 .ud-strip { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .ud-work { display: grid; gap: 8px; }
@@ -223,7 +225,7 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
   .page-tabs button { min-height: 44px; padding: 0 2px; font-size: 12px; }
   .page-tabs button[aria-pressed=true] { background: var(--tab-bg); box-shadow: none; }
   /* targets 44 px: the small buttons and fields grow; Sign out grows its hit box into the margin so the status line keeps its height */
-  button, select, input[type=search], input[type=text], summary { min-height: 44px; }
+  button, select, input[type=search], input[type=text], input[type=number], summary { min-height: 44px; }
   #signout { margin-block: -12px; }
   .ud-head { gap: 12px; } /* clears Sign out's 44 px box above and below its line */
 }

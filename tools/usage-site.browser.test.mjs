@@ -587,8 +587,9 @@ test('TODO U4a2: Run list for Rook asks (id only sent) and Pace block switch (la
     const choose = page.getByRole('combobox', { name: 'Turn off for' });
     assert.equal(await label(), 'Not reported yet');
     const options = await choose.locator('option').allTextContents();
-    assert.equal(options.length, 3);
-    assert.match(options[2], /^Till Rook’s week reset \(\w{3} \d\d:\d\d IST\)$/);
+    assert.equal(options.length, 5);
+    assert.deepEqual(options.slice(0, 4), ['1 hour', '2 hours', '3 hours', '4 hours']);
+    assert.match(options[4], /^Till Rook’s week reset \(\w{3} \d\d:\d\d IST\)$/);
     await choose.selectOption('1h');
     await pace.getByRole('button', { name: 'Turn off' }).click();
     let last = (await sets()).at(-1);
@@ -598,6 +599,8 @@ test('TODO U4a2: Run list for Rook asks (id only sent) and Pace block switch (la
     await page.evaluate(() => window.__emit('control/paceok', { until: 1 }));
     assert.equal(await note(), 'sending');
     assert.equal(await pace.getByRole('button', { name: 'Turn off' }).isDisabled(), true);
+    const box = page.getByRole('spinbutton', { name: 'Hours' });
+    assert.equal(await box.isDisabled(), true, 'U4d: box off while sending');
     const until = now + 3600e3;
     await page.evaluate((until) => { window.__emit('control/paceok', undefined); window.__emit('status/pace', { until, at: Date.now() }); }, until);
     assert.match(await label(), /^Off till (?:\w{3} )?\d\d:\d\d IST$/);
@@ -613,8 +616,33 @@ test('TODO U4a2: Run list for Rook asks (id only sent) and Pace block switch (la
     await pace.getByRole('button', { name: 'Turn off' }).click();
     last = (await sets()).at(-1);
     assert.equal(Date.parse(last.value.until), reset, "till Rook's week reset");
+    // U4d: 2 h / 4 h choices, then a typed box that beats the select (the reset choice too)
+    const turnOff = pace.getByRole('button', { name: 'Turn off' }), error = pace.locator('.ud-hit');
+    for (const [pick, typed, hours] of [['2h', '', 2], ['4h', '', 4], ['4h', '1.5', 1.5], ['week', '24', 24], ['1h', '0.5', 0.5]]) {
+      await choose.selectOption(pick);
+      await box.fill(typed);
+      const before = (await sets()).length;
+      await turnOff.click();
+      const all = await sets();
+      assert.equal(all.length, before + 1);
+      assert.ok(Math.abs(Date.parse(all.at(-1).value.until) - (Date.now() + hours * 3600e3)) < 60e3, `${pick} + box "${typed}" is about now + ${hours} h`);
+      assert.equal(await box.inputValue(), '', 'box cleared after a send');
+    }
+    const sent = (await sets()).length;
+    for (const bad of ['0.3', '0', '-1', '24.5', 'e']) { // "e" = badInput: value reads '' but it is not an empty box
+      await box.fill('');
+      await box.pressSequentially(bad);
+      await turnOff.click();
+      assert.equal(await error.textContent(), 'Hours: 0.5 to 24, in half hours', bad);
+      assert.equal((await sets()).length, sent, `"${bad}" sends nothing`);
+    }
+    await box.press('Control+a');
+    await box.press('Backspace');
+    await turnOff.click();
+    assert.equal((await sets()).length, sent + 1, 'emptied box: the select again');
+    assert.equal(await error.textContent(), '');
     await page.evaluate(() => window.__emit('limits', { rows: [] }));
-    assert.equal(await choose.locator('option').count(), 2, 'no readable reset: that choice is hidden');
+    assert.equal(await choose.locator('option').count(), 4, 'no readable reset: that choice is hidden');
     assert.equal(await page.locator('#questions img').count(), 0);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
@@ -625,6 +653,11 @@ test('TODO U4a2: Run list for Rook asks (id only sent) and Pace block switch (la
       await fits(shot.page);
       await shot.page.locator('.ud-asks details').first().evaluate((d) => { d.open = true; });
       await shot.page.screenshot({ path: `${shotDir}/u4a2-${width}-${colorScheme}.png`, fullPage: true });
+      await shot.page.evaluate(() => window.__emit('status/pace', { until: null, at: Date.now() })); // U4d: the form shows only when On
+      await shot.page.locator('.ud-message', { has: shot.page.getByRole('heading', { name: 'Pace block' }) }).screenshot({ path: `${shotDir}/u4d-${width}-${colorScheme}.png` });
+      const [pick, hours] = await Promise.all([shot.page.getByRole('combobox', { name: 'Turn off for' }).boundingBox(), shot.page.getByRole('spinbutton', { name: 'Hours' }).boundingBox()]);
+      assert.ok(Math.abs(pick.y - hours.y) < 2 && hours.x > pick.x + pick.width, 'U4d: Hours sits beside the select');
+      await fits(shot.page);
       assert.deepEqual(shot.errors, []);
     } finally { await shot.context.close(); }
   }

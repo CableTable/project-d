@@ -578,8 +578,11 @@ let pace = null, paceSending = false;
 const paceBox = el('section', 'ud-message'), paceState = el('strong'), paceNote = el('span', 'ud-muted'), paceError = el('p', 'ud-hit');
 const paceForm = el('form', 'ud-answer'), paceSelect = el('select'), paceOff = el('button', null, 'Turn off'), paceOn = el('button', null, 'Turn on');
 const weekOption = new Option('', 'week');
-paceSelect.setAttribute('aria-label', 'Turn off for'); paceSelect.append(new Option('1 hour', '1h'), new Option('3 hours', '3h'));
-paceOn.type = 'button'; paceForm.append(paceSelect, paceOff);
+paceSelect.setAttribute('aria-label', 'Turn off for'); paceSelect.append(new Option('1 hour', '1h'), new Option('2 hours', '2h'), new Option('3 hours', '3h'), new Option('4 hours', '4h'));
+const paceHours = el('input');
+Object.assign(paceHours, { type: 'number', step: '0.5', min: '0.5', max: '24', placeholder: 'Hours' }); paceHours.setAttribute('aria-label', 'Hours');
+paceForm.noValidate = true; // the browser's own popup would hide paceError
+paceOn.type = 'button'; paceForm.append(paceSelect, paceHours, paceOff);
 const paceLine = el('p');
 paceLine.append(paceState, ' ', paceNote);
 paceBox.append(el('h3', null, 'Pace block'), paceLine, paceForm, paceOn, paceError);
@@ -593,7 +596,7 @@ function drawPace() {
   paceState.textContent = !pace ? 'Not reported yet' : off ? 'Off till ' + noComma((isTodayIst(new Date(until).toISOString()) ? HM : WEEKDAY_HM).format(until)) + ' IST' : 'On';
   paceNote.textContent = paceSending ? 'sending' : '';
   paceForm.hidden = off; paceOn.hidden = !off;
-  paceOff.disabled = paceOn.disabled = paceSelect.disabled = paceSending;
+  paceOff.disabled = paceOn.disabled = paceSelect.disabled = paceHours.disabled = paceSending;
   if (reset) {
     const text = 'Till Rook’s week reset (' + noComma(WEEKDAY_HM.format(reset)) + ' IST)';
     if (weekOption.textContent !== text) weekOption.textContent = text;
@@ -602,11 +605,13 @@ function drawPace() {
 }
 async function sendPace(until) {
   paceError.textContent = '';
-  try { await writeControl('paceok', { until }); } catch (e) { paceError.textContent = 'Not sent: ' + e.message; }
+  try { await writeControl('paceok', { until }); paceHours.value = ''; } catch (e) { paceError.textContent = 'Not sent: ' + e.message; }
 }
 paceForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  const until = paceSelect.value === 'week' ? rookWeekReset() : Date.now() + (paceSelect.value === '1h' ? 1 : 3) * 3600e3;
+  if (!paceHours.validity.valid) { paceError.textContent = 'Hours: 0.5 to 24, in half hours'; return; } // empty is valid; typed junk (badInput) is not
+  const typed = paceHours.value; // a filled box beats every select choice
+  const until = !typed && paceSelect.value === 'week' ? rookWeekReset() : Date.now() + parseFloat(typed || paceSelect.value) * 3600e3;
   if (until) sendPace(new Date(until));
 });
 paceOn.addEventListener('click', () => sendPace(null));
