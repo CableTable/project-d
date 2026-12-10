@@ -1,4 +1,5 @@
 import { h } from './dom.js';
+import { numStepper } from './numstep.js';
 import { idbStore } from './idbstore.js';
 import { parseHex, rgbHex, rgbHsb, hsbRgb, rgbCmyk, cmykRgb } from './colour.js';
 
@@ -11,7 +12,7 @@ export function pickColour(current, edited = false) {
   return new Promise((resolve) => {
     const previous = document.activeElement;
     let rgb = current.slice(), hsb = rgbHsb(rgb), saving = false, picking = false;
-    const fields = {};
+    const fields = {}, steppers = [];
     const finish = (value = null) => {
       document.removeEventListener('keydown', key, true);
       dialog.close(); dialog.remove();
@@ -40,6 +41,7 @@ export function pickColour(current, edited = false) {
       for (const [group, inputs] of Object.entries(fields)) if (group !== source) inputs.forEach((el, i) => {
         el.value = group === 'hex' ? values[group][i] : String(+values[group][i].toFixed(2)); mark(el, false);
       });
+      steppers.forEach((box) => box.paint());
       fresh.style.background = rgbHex(rgb);
       square.style.backgroundColor = rgbHex(hsbRgb([hsb[0], 100, 100]));
       cursor.style.left = hsb[1] + '%'; cursor.style.top = (100 - hsb[2]) + '%';
@@ -47,7 +49,7 @@ export function pickColour(current, edited = false) {
       valid();
     };
     const group = (id, labels, limits) => {
-      fields[id] = labels.map((label, i) => h('input', { class: 'fld mono', type: 'text', inputmode: 'decimal',
+      fields[id] = labels.map((label, i) => h('input', { id: `colour-${id}-${i}`, class: 'fld nbox mono', type: 'text', inputmode: 'decimal',
         'aria-label': `${id.toUpperCase()} ${label}`, 'data-testid': `colour-${id}-${i}`, autocomplete: 'off', spellcheck: 'false',
         oninput: () => {
           const values = fields[id].map((el, j) => {
@@ -61,8 +63,11 @@ export function pickColour(current, edited = false) {
           sync(id);
         }
       }));
-      return h('fieldset', {}, h('legend', {}, id.toUpperCase()), labels.map((label, i) =>
-        h('label', {}, h('span', {}, label), fields[id][i], h('span', { class: 'lbl' }, limits[i] === 100 ? '%' : limits[i] === 360 ? '°' : ''))));
+      return h('fieldset', {}, h('legend', {}, id.toUpperCase()), labels.map((label, i) => {
+        const box = numStepper(fields[id][i], `${id.toUpperCase()} ${label}`, () => ({ step: 1, lo: 0, hi: limits[i] }));       // 430b
+        steppers.push(box);
+        return h('div', { class: 'colour-row' }, h('label', { for: fields[id][i].id }, label), box, h('span', { class: 'lbl' }, limits[i] === 100 ? '%' : limits[i] === 360 ? '°' : ''));
+      }));
     };
     const cursor = h('i', { class: 'colour-cursor' });
     const square = h('div', { class: 'colour-square', 'data-testid': 'colour-square', 'aria-label': 'Saturation and brightness; also editable in HSB fields' }, cursor);

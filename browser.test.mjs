@@ -248,6 +248,7 @@ try {
     let got = await read();
     for (const end = Date.now() + 5000; JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end; got = await read()) await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(got, want, msg);
+    return got;
   };
   // TODO 424b: a step about D's own search switches Sparrow off: the real one holds a free-length roll's Run up to the 2 min cap
   const sparrowOff = (off = true) => page.evaluate((off) => {
@@ -2394,15 +2395,14 @@ try {
         await p.keyboard.press('Escape');
         await pick(); await note(1); await selected([1]);
         await pick(); await note(2); await selected([0]);
-        assert.equal(await p.locator('.status .cb-hint').textContent(), '2 of 2 objects here');
+        await becomes(() => p.getByTestId('cmd-message-text').textContent(), '2 of 2 objects here');
         await p.screenshot({ path: `${shotDir}/todo71c-cycle-${theme}.png` });
         await pick(); await note(1); await selected([1]);
       }
       await pick(180, 100); await note(1); await selected([1]);
       await pick(); await note(1); await selected([1]);
       await p.setViewportSize({ width: 1280, height: 900 });
-      assert.ok(await p.locator('.status .cb-hint.cycling').isVisible(), 'cycling status survives the narrow status bar');
-      await p.setViewportSize({ width: 1440, height: 900 });
+      assert.ok(await p.getByTestId('cmd-message-text').isVisible(), 'cycling message survives the narrow window');      await p.setViewportSize({ width: 1440, height: 900 });
       await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await p.keyboard.press('Escape'); await pick(); await note(1);
       await pick(150, 100, true); await note(2); await selected([0]);
@@ -2495,7 +2495,7 @@ try {
       const check = async (n, ids) => {
         await p.waitForFunction(({ n, ids }) => document.querySelector('[data-testid=cmd-prompt]').textContent === `${n} of 2 objects here` &&
           JSON.stringify([...document.querySelectorAll('.or.obj.sel')].map((el) => Number(el.dataset.place)).sort()) === JSON.stringify(ids), { n, ids }, { timeout: 5000 });
-        assert.equal(await p.locator('.status .cb-hint').textContent(), `${n} of 2 objects here`);
+        await becomes(() => p.getByTestId('cmd-message-text').textContent(), `${n} of 2 objects here`);
         assert.equal(await p.locator('[data-group=tools] .sel-box').count(), ids.length);
       };
       await pick(); await check(1, [1]);
@@ -4514,7 +4514,7 @@ try {
       await p.keyboard.press('Control+z'); assert.equal(await q('bal-count').textContent(), '1', 'Undo on sheet 3 preserves sheet 1 and cannot revive sheet 2');
       await p.keyboard.press('Control+y'); assert.equal(await q('bal-count').textContent(), '2');
       await p.waitForTimeout(400);
-      await q('cmd-message-text').waitFor({ state: 'hidden' });
+      await q('cmd-message-text').and(p.locator('[data-kind=message],[data-kind=error]')).waitFor({ state: 'hidden' });
       for (const theme of ['light', 'dark']) {
         await p.emulateMedia({ colorScheme: theme });
         await p.waitForTimeout(150);
@@ -20050,7 +20050,8 @@ try {
         assert.deepEqual(await history.getByTestId('cmd-history-line').filter({ hasText: `${tab} message` }).allTextContents(), messages);
         await p.keyboard.press('Escape');
         await history.waitFor({ state: 'hidden' });
-        await line.waitFor({ state: 'hidden', timeout: 4000 });
+        // 430b: on a drawing the empty-selection tip (the selection bar's old words) now stays on the line while idle
+        if (tab === 'drawing') await line.filter({ hasText: 'Nothing selected: right-click an edge → Select connected' }).waitFor({ timeout: 5000 }); else await line.waitFor({ state: 'hidden', timeout: 4000 });
 
         await p.keyboard.press('Control+a');
         const hint = tab === 'drawing' ? /^Grips: drag/ : 'Ctrl-drag = copy · Ctrl+Shift-drag = copy straight (along X or Y)';
@@ -45966,6 +45967,126 @@ try {
     assert.equal(last.type, 'nest_roll_done', JSON.stringify(last));
     assert.ok(msgs.length > 1 && msgs.slice(0, -1).every((m) => m.type === 'nest_roll_progress'), 'progress came before done');
     assert.deepEqual(last.result.placements.map((p) => p.id).sort(), ['a', 'b']);
+  });
+
+  await step('TODO 430a: dialogs 8 px, controls 4 px, three chrome greys, ribbon group titles 11 px, Options number box in the app field font', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+      p.on('pageerror', (e) => errors.push(String(e)));
+      await p.goto(URL_); await q('new-tab').waitFor();
+      await q('picker').setInputFiles('fixtures/outline.dxf');
+      await p.locator('.ribbon-gtitle').first().waitFor();
+      const bg = (sel) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+      const grey = [];
+      for (const [mode, app, panel, canvas] of [['light', 'rgb(217, 217, 217)', 'rgb(245, 245, 245)', '#e9e9e9'], ['dark', 'rgb(34, 41, 51)', 'rgb(59, 68, 83)', '#212830']]) {
+        await p.locator('[data-menu=View]').click();
+        await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: ' + mode + '\\b') }).click();
+        const v = await p.evaluate(() => { const css = getComputedStyle(document.documentElement); return ['--app', '--panel', '--panel-head', '--canvas'].map((n) => css.getPropertyValue(n).trim()); });
+        assert.equal(await bg('body'), app, mode + ' frame grey');
+        assert.equal(await bg('.ribbon-body'), panel, mode + ' ribbon / panel grey');
+        assert.equal(await bg('.panel-top'), app, mode + ': the panel header band is the frame grey (no fourth grey)');
+        assert.equal(v[3], canvas, mode + ' canvas grey (the model-space paper follows the Work area setting)');
+        grey.push(v.join(' '));
+        assert.equal(await p.locator('.ribbon-gtitle').first().evaluate((el) => getComputedStyle(el).fontSize), '11px', mode + ' ribbon group title');
+        await p.locator('[data-menu=Tools]').click(); await p.getByRole('menuitem', { name: 'Options…', exact: true }).click();
+        const dlg = p.getByRole('dialog', { name: 'Options', exact: true });
+        const radius = (loc) => loc.evaluate((el) => getComputedStyle(el).borderRadius);
+        assert.equal(await radius(dlg), '8px', mode + ' dialog corners');
+        assert.equal(await radius(dlg.getByRole('button', { name: 'Close', exact: true })), '4px', mode + ' button corners');
+        const box = dlg.getByTestId('opt-recent-count');
+        assert.equal(await box.evaluate((el) => el.classList.contains('fld') && getComputedStyle(el).fontSize), '12px', mode + ' Options number box');
+        assert.match(await box.evaluate((el) => getComputedStyle(el).fontFamily), /Consolas/, mode + ' Options number box font is the app field font, not Arial');
+        await p.screenshot({ path: `${shotDir}/todo430a-options-${mode}.png` });
+        await dlg.getByRole('button', { name: 'Close', exact: true }).click();
+      }
+      assert.notEqual(grey[0], grey[1]);
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 430b: one canvas message element (Drawings, Layouts, Compare); a stepper on the New layout, Dimension style, Colour picker and Options number boxes', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await context.addInitScript(() => { window.__jumboManual = true; }); await context.addInitScript(skipMaterialQuestion);
+    try {
+      const p = await context.newPage(), q = (id) => panelControl(p, p.getByTestId(id));
+      p.on('pageerror', (e) => errors.push(String(e)));
+      await p.goto(URL_); await q('new-tab').waitFor();
+      const line = p.getByTestId('cmd-message-text');
+      // the canvas message line is the only message element: the status bar and the selection bar carry none of the moved words
+      const oneLine = async (tab, text, kind) => {
+        await line.filter({ hasText: text }).waitFor({ timeout: 4000 });
+        assert.equal(await p.getByTestId('cmd-message').count(), 1, tab + ': one message strip');
+        assert.equal(await line.count(), 1, tab + ': one message element');
+        assert.equal(await line.getAttribute('data-kind'), kind, tab + ': kind');
+        await becomes(async () => /^Just start typing on the drawing/.test(await p.locator('.status .cb-hint').textContent()), true, tab + ': the status hint is its idle tip only');
+        await becomes(async () => /Select connected/.test(await p.getByTestId('selbar').textContent()), false, tab + ': the selection bar carries no tip');
+      };
+      const bad = async (tab) => {
+        await q('cmd-echo').click(); await q('cmd-input').fill('invalid430b' + tab); await q('cmd-input').press('Enter');
+        await oneLine(tab, 'Unknown command: invalid430b' + tab, 'error');
+      };
+      await q('picker').setInputFiles('fixtures/outline.dxf'); await waitTab(p, 'outline.dxf');
+      await oneLine('drawing', 'Nothing selected: right-click an edge → Select connected', 'hint');
+      await bad('drawing');
+      const plate = addEntities(newDoc(4), dxfPoly([[0, 0], [180, 0], [180, 90], [0, 90]], { closed: true }));
+      const lay = newLayout('Message 430b');
+      lay.parts.plate = makePart('plate', 'Plate', plate);
+      lay.placed = [{ partId: 'plate', x: 100, y: 100, rot: 0 }];
+      await q('picker').setInputFiles({ name: 'm430b-layout.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(layoutRaw(lay))) }); await waitTab(p, 'm430b-layout.dxf');
+      await p.keyboard.press('Escape'); await p.keyboard.press('Control+a');
+      await oneLine('layout', 'Ctrl-drag = copy', 'hint');
+      await bad('layout');
+      await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click();
+      await oneLine('compare', 'Compare: add up to 5 snapshots', 'message');
+      await bad('compare');
+
+      // a number box with its - / +: the + changes the value by one step (hold and Shift are numstep.js's, tested in its own steps)
+      const plus = async (input, step, dir = 1) => {
+        const box = input.locator('xpath=..');
+        assert.ok(await box.evaluate((el) => el.classList.contains('numstep')), 'a stepper round the box');
+        const before = Number(await input.inputValue() || 0);
+        await box.locator('button').nth(dir > 0 ? 1 : 0).click();
+        await becomes(async () => Number(await input.inputValue()), +(before + dir * step).toFixed(6), 'the button steps the box');
+      };
+      const shoot = async (name) => {
+        for (const mode of ['light', 'dark']) { await p.emulateMedia({ colorScheme: mode }); await p.screenshot({ path: `${shotDir}/todo430b-${name}-${mode}.png` }); }
+        await p.emulateMedia({ colorScheme: 'light' });
+        await p.setViewportSize({ width: 1024, height: 768 }); await p.screenshot({ path: `${shotDir}/todo430b-${name}-1024.png` });
+        await p.setViewportSize({ width: 1440, height: 900 });
+      };
+      // New layout
+      await p.locator('.dtab[data-kind=drawing]').first().click();
+      await p.locator('[data-menu=File]').click(); await p.getByRole('menuitem', { name: 'New layout', exact: true }).click();
+      await q('jumbo-dialog').waitFor();
+      for (const id of ['jumbo-l', 'jumbo-w', 'jumbo-roll']) await plus(q(id), 1);
+      await shoot('new-layout');
+      await q('jumbo-skip').click();
+      // Dimension style
+      await p.locator('[data-menu=Format]').click(); await p.getByRole('menuitem', { name: 'Dimension style…', exact: true }).click();
+      await q('dimstyle-dialog').waitFor();
+      for (const id of ['ds-arrow', 'ds-text', 'ds-gap']) await plus(q(id), 0.5);
+      await becomes(() => q('ds-caption').textContent(), 'arrow 3.00 · text 4.00 · gap 1.30 mm', 'the preview follows the steps');
+      await shoot('dimension-style');
+      await q('ds-cancel').click();
+      // Colour picker (a drawing tab with its objects selected)
+      await p.locator('.dtab[data-kind=drawing]').first().click();
+      await p.locator('.coords').click(); await p.keyboard.press('Control+a');
+      await q('prop-swatch').click(); await q('colour-dialog').waitFor();
+      for (const [id, n, hi] of [['hsb', 3, [360, 100, 100]], ['rgb', 3, [255, 255, 255]], ['cmyk', 4, [100, 100, 100, 100]]]) {
+        for (let i = 0; i < n; i++) {
+          const input = q(`colour-${id}-${i}`);
+          await plus(input, 1, Number(await input.inputValue()) + 1 > hi[i] ? -1 : 1);
+        }
+      }
+      await shoot('colour-picker');
+      await q('colour-cancel').click();
+      // Options
+      await p.locator('[data-menu=Tools]').click(); await p.getByRole('menuitem', { name: 'Options…', exact: true }).click();
+      const recent = q('opt-recent-count');
+      await recent.waitFor(); await plus(recent, 1);
+      await shoot('options');
+      await p.getByRole('dialog', { name: 'Options', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
+    } finally { await context.close(); }
   });
 
   const picked =pickSteps(steps, only, selectStep, until);

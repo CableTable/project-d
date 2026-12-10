@@ -20,7 +20,7 @@ export function buildCmdUI(hooks) {
   const lines = [], typed = [];                // the session's command lines { pre, ans, cls, run } (not saved), and what was typed at the bar
   let lastName = '', echoName = '', echoAns = [], hi = 0, sugg = [], recall = -1, ptr = null, anchor = { x: 0, y: 0 }, cur = anchor;
   let corner = null, nudge = null, messageTimer = 0;
-  const hints = { grip: '', match: '', hint: '' };
+  const hints = { cycle: '', grip: '', match: '', hint: '' };       // cycle: "2 of 3 objects here" (it was the status bar's, 430b)
 
   // The log the rest of the app writes to (tests and screen readers read these two).
   const hist = h('div', { class: 'sr-only', 'data-testid': 'cmd-hist' });
@@ -225,8 +225,9 @@ export function buildCmdUI(hooks) {
       paintMessage();
     },
     status: (text) => {
-      hint.classList.toggle('cycling', !!text);
-      hint.replaceChildren(...(text ? [text] : ['Just start typing on the drawing · ', h('kbd', null, 'F2'), ' history']));
+      if (hints.cycle === text) return;
+      hints.cycle = text;
+      paintMessage();
     },
     open, close, openNudge, toggleHistory, go, place, copyHistory,
     /** TODO 392b: the commands run this session, the latest first, each once (the right-click menu's Recent commands). */
