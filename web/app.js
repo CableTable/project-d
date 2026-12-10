@@ -1320,7 +1320,8 @@ function guardClose() {
 async function closeTab(d) {
   if (d.pdf?.busy) { note('Wait for the PDF to finish, then close'); return; }
   if (closeAsk || closing) return;
-  if (d.pdf?.pages > 1 && PS.hasChanges(d)) {
+  textCommit();                                                      // an open text edit counts as a change
+  if (PS.hasChanges(d)) {
     const answer = await askSaveChanges([d]);
     if (answer === 'cancel') return;
     if (answer === 'save') {
@@ -1330,7 +1331,7 @@ async function closeTab(d) {
         if (!(await saveDirtyPages(d))) return;
       } finally { closing = false; }
     }
-  } else if (d.dirty && !(await confirmAsk(d.name + ' has unsaved changes. Close it anyway?', 'Close without saving', 'warning', 'Keep it open'))) return;
+  }
   const i = state.docs.indexOf(d);
   if (i < 0) return;
   const planStopped = minimisedPlan()?.owner === d;
