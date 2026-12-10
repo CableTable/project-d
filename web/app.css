@@ -505,7 +505,6 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .status > :not(.font-note) { flex-shrink: 0; white-space: nowrap; }
 .status .cb-echo, .status .cb-hint { flex-shrink: 1; min-width: 0; }
 .status .cb-hint { overflow: hidden; text-overflow: ellipsis; }
-.status .cb-hint.cycling { display: inline; }
 .status .coords { min-width: 210px; }
 .status .gap { flex: 1; }
 /* Dismissing the note must not resize the canvas and refit the drawing during a pick. */
@@ -959,7 +958,7 @@ input.cursor-field[aria-invalid='true'] { border-color: #dc2626; outline: 1px so
 .cs[aria-pressed='true'] { border-color: var(--text); outline-color: var(--text); }
 .cs:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cswatch { width: 14px; height: 14px; border-radius: 4px; outline: 1px solid var(--line); flex-shrink: 0; }
-.colour-picker { width: min(658px, calc(100vw - 32px)); margin: auto; max-height: calc(100vh - 32px); overflow: auto; }
+.colour-picker { width: min(740px, calc(100vw - 32px)); margin: auto; max-height: calc(100vh - 32px); overflow: auto; }
 .colour-picker::backdrop { background: rgba(10, 14, 18, .45); }
 .colour-picker:not([open]) { display: none; }
 .colour-picker h2 { margin: 0; font-size: 16px; }
@@ -972,7 +971,7 @@ input.cursor-field[aria-invalid='true'] { border-color: #dc2626; outline: 1px so
 .colour-hue::-webkit-slider-thumb { appearance: none; width: 30px; height: 7px; border: 2px solid #fff; border-radius: 4px; background: transparent; box-shadow: 0 0 0 1px #000; }
 .colour-hex { display: flex; align-items: center; gap: 8px; margin: 14px 0; }
 .colour-hex input { width: 100%; }
-.colour-values { width: 310px; flex-shrink: 0; }
+.colour-values { width: 390px; flex-shrink: 0; }       /* 430b: room for the - / + of 10 boxes */
 .colour-summary { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .colour-previews { text-align: center; font-size: 12px; }
 .colour-preview { width: 70px; height: 36px; border: 1px solid var(--line); }
@@ -980,9 +979,11 @@ input.cursor-field[aria-invalid='true'] { border-color: #dc2626; outline: 1px so
 .colour-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .colour-fields fieldset { min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 4px; }
 .colour-fields legend { padding: 0 3px; font-size: 11px; color: var(--muted); }
-.colour-fields label { display: flex; align-items: center; gap: 3px; margin: 6px 0; font-size: 11px; }
-.colour-fields label > span:first-child { width: 10px; flex-shrink: 0; }
-.colour-fields input { width: 100%; min-width: 0; padding: 4px; font-size: 11px; }
+.colour-row { display: flex; align-items: center; gap: 3px; margin: 6px 0; font-size: 11px; }
+.colour-row > label { width: 10px; flex-shrink: 0; }
+.colour-row > .numstep { flex: 1; min-width: 0; grid-template-columns: 18px minmax(0, 1fr) 18px; }
+.colour-picker .colour-row .numstep > .btn { width: 18px; height: 26px; }
+.colour-picker .colour-row .numstep > .fld.nbox { height: 26px; font-size: 11px; }
 .colour-picker .fld.invalid { border-color: #df3345; box-shadow: inset 0 0 0 1px #df3345; }
 .colour-status { min-height: 16px; }
 button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
@@ -1434,6 +1435,8 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line
 .numstep > .fld.nbox { height: 34px; font-size: 13px; padding: 0 2px; text-align: center; border-inline: 1px solid var(--line2); box-shadow: none; }
 .numstep > :is(.btn, .fld):focus { outline: none; }
 .numstep > :is(.btn, .fld):disabled { color: var(--disabled); background: var(--panel); }
+.pop-dialog .numstep > .fld.nbox { font-size: 12px; }       /* the dialog field size (.fld), as the Auto plan boxes */
+.numstep > input[type=number]::-webkit-inner-spin-button { appearance: none; }       /* Options Recent files: the - / + replace the native arrows */
 .numstep > .fld.nbox[readonly] { background: var(--panel); opacity: 1; }
 /* Frame the controls on row 2, below the caption when present. */
 .numstep::after { content: ''; position: absolute; grid-area: 2 / 1 / 3 / -1; inset: 0; border: 1px solid var(--line2); border-radius: var(--r); pointer-events: none; }

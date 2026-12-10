@@ -12,7 +12,7 @@
 import { UNITS } from './units.js';
 
 export const STANDARD = { arrow: 2.5, textH: 3.5, gap: 0.8, dp: 2, units: 'follow', pos: 'above' };
-const BOX = { arrow: ['Arrow size', 0.1, 100], textH: ['Text height', 0.1, 100], gap: ['Gap', 0, 100] };
+export const BOX = { arrow: ['Arrow size', 0.1, 100], textH: ['Text height', 0.1, 100], gap: ['Gap', 0, 100] };
 
 export function checkStyle(f) {
   const style = {};

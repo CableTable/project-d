@@ -577,15 +577,16 @@ function showOptions() {
   const mode = select([['start', 'Start screen'], ['blank', 'Blank drawing']], startMode(), (value) => {
     try { localStorage.setItem('pd-start-mode', value); } catch { note('Could not remember At start'); }
   });
-  const count = h('input', { class: 'fld', type: 'number', min: 0, max: 50, step: 1, value: recentCount(), 'data-testid': 'opt-recent-count' });
-  count.addEventListener('change', () => { count.value = setRecentCount(count.value); });
+  const count = h('input', { id: 'opt-recent-count', class: 'fld nbox', type: 'number', min: 0, max: 50, step: 1, value: recentCount(), 'data-testid': 'opt-recent-count' });
+  const recent = numStepper(count, 'Recent files', () => ({ step: 1, lo: 0, hi: 50 }), { caption: h('label', { for: count.id }, 'Recent files:') });       // 430b
+  count.addEventListener('change', () => { count.value = setRecentCount(count.value); recent.paint(); });
   const quick = h('input', { type: 'checkbox', checked: quickRightClick(), onchange: () => {
     try { localStorage.setItem('pd-quick-right-click', quick.checked ? '1' : '0'); } catch { note('Could not remember quick right-click'); }
   } });
   const close = () => { back.remove(); document.removeEventListener('keydown', onKey, true); ui.menuBtns.find((b) => b.dataset.menu === 'Tools').focus(); };
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const back = h('div', { class: 'pop-back' }, h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Options' },
-    h('strong', null, 'Options'), labelled('At start:', mode), labelled('Recent files:', count),
+    h('strong', null, 'Options'), labelled('At start:', mode), recent,
     h('label', { class: 'lbl inline' }, quick, 'Quick right-click = Enter, hold = menu'),
     h('button', { class: 'btn', type: 'button', onclick: close }, 'Close')));
   document.body.append(back); document.addEventListener('keydown', onKey, true); mode.focus();
@@ -2941,8 +2942,10 @@ function askJumbo() {
   return new Promise((resolve) => {
     const was = document.activeElement;
     const mats = loadMaterials();       // null: storage blocked, the dialog works as before
-    const field = (id, label) => h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'data-testid': 'jumbo-' + id, 'aria-label': label });
+    const field = (id, label) => h('input', { id: 'jumbo-' + id, class: 'fld nbox', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'data-testid': 'jumbo-' + id, 'aria-label': label });
     const l = field('l', 'Jumbo sheet L, cm'), w = field('w', 'Jumbo sheet W, cm'), roll = field('roll', 'Jumbo roll width, cm');
+    const steppers = [[l, 'L'], [w, 'W'], [roll, 'Width']].map(([input, caption]) =>       // 430b: the - / + of every number box
+      numStepper(input, input.getAttribute('aria-label'), () => ({ step: 1, lo: 0, hi: MAX_JUMBO }), { caption: h('label', { for: input.id }, caption) }));
     const err = h('span', { class: 'lbl warn', role: 'alert', 'data-testid': 'jumbo-error' });
     const button = (id, text, cls = 'btn') => h('button', { class: cls, type: 'button', 'data-testid': 'jumbo-' + id }, text);
     const cancel = button('cancel', 'Cancel'), skip = button('skip', 'Skip'), okBtn = button('ok', 'Create', 'btn primary');
@@ -2957,6 +2960,7 @@ function askJumbo() {
     const pickMaterial = () => {
       const m = mats.list.find((o) => o.name === sel.value);
       for (const [input, v] of [[l, m?.l], [w, m?.w], [roll, m?.roll]]) input.value = v ? String(v) : '';
+      for (const s of steppers) s.paint();
       del.disabled = !m;
     };
     if (mats) { paintMaterials(mats.last); pickMaterial(); }
@@ -2973,9 +2977,9 @@ function askJumbo() {
       mats && h('div', { class: 'row mat-row' }, h('label', { class: 'field' }, 'Material', sel), del),
       h('span', { class: 'lbl' }, 'Give the jumbo that you cut the print sheets from. Fill in one or both, or Skip.'),
       h('span', null, 'Jumbo sheet, cm'),
-      h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'L', l), h('label', { class: 'field' }, 'W', w)),
+      h('div', { class: 'grid2' }, steppers[0], steppers[1]),
       h('span', null, 'Jumbo roll, cm'),
-      h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Width', roll)),
+      h('div', { class: 'grid2' }, steppers[2]),
       err, status, h('div', { class: 'row end' }, cancel, skip, okBtn));
     const back = h('div', { class: 'pop-back', 'data-testid': 'jumbo-back' }, dlg);
     const finish = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); was?.focus(); resolve(v); };
@@ -9309,8 +9313,10 @@ function showDimStyle() {
   hideMenu();
   const S = state.dimStyles;
   let name = S.cur, units = 'mm', pos = 'above', shown = S.presets[name];
-  const field = (tid, label) => h('input', { class: 'fld', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': label, 'data-testid': tid });
+  const field = (tid, label) => h('input', { id: tid, class: 'fld nbox', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': label, 'data-testid': tid });
   const iArrow = field('ds-arrow', 'Arrow size (mm)'), iText = field('ds-text', 'Text height (mm)'), iGap = field('ds-gap', 'Gap (mm)');
+  const stepped = (input, key) => numStepper(input, input.getAttribute('aria-label'), () => ({ step: 0.5, lo: DM.BOX[key][1], hi: DM.BOX[key][2] }), { caption: h('label', { for: input.id }, input.getAttribute('aria-label')) });       // 430b
+  const steppers = [stepped(iArrow, 'arrow'), stepped(iText, 'textH'), stepped(iGap, 'gap')];
   const iDp = h('select', { class: 'fld', 'aria-label': 'Decimals', 'data-testid': 'ds-dp' }, [0, 1, 2, 3, 4].map((n) => h('option', { value: String(n) }, n ? '0.' + '0'.repeat(n) : '0')));
   const sel = h('select', { class: 'fld', 'aria-label': 'Preset', 'data-testid': 'ds-preset', style: 'flex:1' });
   const saveBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ds-save' }, 'Save as preset…');
@@ -9332,6 +9338,7 @@ function showDimStyle() {
     svg.replaceChildren(...dsPreview(shown));
     cap.textContent = `arrow ${fix2(shown.arrow)} · text ${fix2(shown.textH)} · gap ${fix2(shown.gap)} mm`;
     uSeg.sync(); pSeg.sync(); delBtn.disabled = name === 'Standard';
+    for (const s of steppers) s.paint();
   };
   const fill = () => { sel.replaceChildren(...Object.keys(S.presets).map((n) => h('option', { value: n }, n))); sel.value = name; };
   const finish = () => { back.remove(); document.removeEventListener('keydown', onKey, true); state.dsOpen = false; renderCommand(); };
@@ -9365,7 +9372,7 @@ function showDimStyle() {
     h('div', { class: 'ds-head' }, h('span', null, h('strong', null, 'Dimension style'), h('span', { class: 'lbl' }, 'Format → Dimension style…')), close),
     h('div', { class: 'ds-body' },
       h('div', { class: 'ds-form' }, h('div', { class: 'field' }, 'Preset', h('div', { class: 'row' }, sel, saveBtn, delBtn)),
-        h('div', { class: 'ds-grid' }, lab('Arrow size (mm)', iArrow), lab('Text height (mm)', iText), lab('Decimals', iDp), lab('Gap (mm)', iGap),
+        h('div', { class: 'ds-grid' }, steppers[0], steppers[1], lab('Decimals', iDp), steppers[2],
           h('div', { class: 'field ds-units' }, 'Units', uSeg.box), h('div', { class: 'field' }, 'Text position', pSeg.box)), err),
       h('div', { class: 'ds-side' }, h('span', { class: 'ds-t' }, 'Live preview'), svg, cap, h('span', { class: 'lbl' }, 'Redraws as you type.'))),
     h('div', { class: 'ds-foot' }, h('span', { class: 'lbl' }, 'OK applies to new dimensions and to any selected.'),
@@ -14889,7 +14896,7 @@ function renderSelection(d) {
     h('span', { class: 'nm' }, 'Outline ' + (k + 1)), h('span', { class: 'lbl mono' }, `${fmtSize(o.w)} × ${fmtSize(o.h)}`),
     (d.savedAs || []).includes(sizeKey(o.w, o.h)) ? h('span', { class: 'chip' }, 'saved') : null)) : [h('span', { class: 'lbl' }, 'Reading the drawing…')]));
   if (outs && !outs.length) ui.outList.append(h('span', { class: 'lbl' }, ed6000(d) ? 'Too many pieces to list. Right-click an edge → Select connected.' : 'No outlines found. Click a shape in the drawing.'));
-  if (!n) { ui.selName.textContent = 'Nothing selected'; ui.selLayer.textContent = 'right-click an edge → Select connected'; ui.selArea.textContent = ''; return; }
+  if (!n) { ui.selName.textContent = 'Nothing selected'; ui.selLayer.textContent = ''; ui.selArea.textContent = ''; return; }
   const ed = d.ed && edIndex(d);
   if (!ed) { ui.selName.textContent = ui.selArea.textContent = '…'; ui.selLayer.textContent = layer; return; }      // warm builds the index after the paint and renders again
   const k = outs ? outs.findIndex((o) => o.set.size === n && [...d.sel].every((e) => o.set.has(e))) : -1;
@@ -15143,7 +15150,7 @@ function renderEdit() {
   ui.canvas.classList.toggle('texttool', on && state.tool === 'text');
   renderContour();
   if (on && state.tool !== 'contour') {
-    ui.cmdUI.setHint('hint', state.tool === 'select' && d.sel.size && !state.match ? 'Ctrl-drag = copy' : '');
+    ui.cmdUI.setHint('hint', state.tool === 'select' && !state.match ? (d.sel.size ? 'Ctrl-drag = copy' : 'Nothing selected: right-click an edge → Select connected') : '');       // the empty-selection tip was the selection bar's (430b)
   }
   if (state.tool === 'measure') ui.cmdUI.setHint('hint');
   ui.canvas.classList.toggle('pick', (on && (state.tool === 'select' || state.tool === 'contour' || state.tool === 'dimension' || !!state.draw || !!L)) || (!!measureTarget() && state.tool === 'measure'));
