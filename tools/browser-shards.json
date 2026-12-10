@@ -332,6 +332,7 @@
   "TODO 163a: Grip options on a Compare snapshot (routes to the source) and on a layout object": 12.57,
   "TODO 163b: hover a polyline vertex 300 ms -> exactly Stretch, Insert vertex, Remove vertex; a line segment mid Stretch, Insert vertex, Convert to Arc; an arc segment mid Stretch, Insert vertex, Convert to Line; Remove vertex is not offered on 2 vertices; a rectangle keeps its resizing sides; light and dark": 10.43,
   "TODO 163b: Insert vertex (live drag, after the hovered vertex, one Undo) and Remove vertex (at once, one Undo); Esc cancels an Insert vertex run": 8.47,
+  "TODO 436: a rectangle corner grip resizes (opposite corner stays, still a rectangle, one Undo \"Resize rectangle\"); its list is Resize, Stretch vertex, Insert vertex, Remove vertex; Stretch vertex moves one vertex; light and dark": 9,
   "TODO 163b: Convert to Arc through a point (ghost arc, a point on the chord refused), Convert to Line at once, Stretch on an arc segment keeps its ends, on a line segment moves both": 9.72,
   "TODO 163b: a segment mid hot with its own vertex (either order) moves each vertex once; Esc in a Convert to Arc run leaves the polyline as it was": 7.23,
   "TODO 163b: Ctrl in a polyline run: vertex Stretch <-> Insert vertex; line segment Stretch -> Insert vertex -> Convert to Arc; arc segment Stretch <-> Insert vertex; right-click lists the options, Remove vertex from it": 6.37,

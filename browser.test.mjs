@@ -22200,6 +22200,36 @@ try {
     await undo(); assert.equal((await g163bVerts(0)).length, 4, 'one Undo');
     await closeTabs(/./);
   });
+  await step('TODO 436: a rectangle corner grip resizes (opposite corner stays, still a rectangle, one Undo "Resize rectangle"); its list is Resize, Stretch vertex, Insert vertex, Remove vertex; Stretch vertex moves one vertex; light and dark', async () => {
+    const { list, hover, pickItem, hotWhen, undo, labels } = g163;
+    await menuItem('View', 'Theme: light');
+    mkdirSync(join(shotDir, '436'), { recursive: true });
+    await openGrips(g163bDoc(), 'g163b.dxf');
+    await pick(40, 150, 8);
+    for (const theme of ['light', 'dark']) {
+      await page.keyboard.press('Escape'); await menuItem('View', 'Theme: ' + theme); await pick(40, 150, 8);
+      await hover('3:v2'); assert.deepEqual(await list(), ['Resize', 'Stretch vertex', 'Insert vertex', 'Remove vertex']);
+      await frames(); await page.screenshot({ path: join(shotDir, '436', `corner-list-${theme}.png`) });
+      await page.keyboard.press('Escape'); await t('ctx-menu').waitFor({ state: 'detached' });
+    }
+    await menuItem('View', 'Theme: light');
+    await dragGripTo('3:v2', 80, 200);
+    assert.equal((await labels()).at(-1), 'Resize rectangle');
+    let v = await g163bVerts(3);
+    assert.ok(near(v[0][0], 20, 0.5) && near(v[0][1], 150, 0.5), `the opposite corner stays: ${v}`);
+    assert.ok(near(v[1][1], v[0][1], 0.5) && near(v[3][0], v[0][0], 0.5) && near(v[2][0], v[1][0], 0.5) && near(v[2][1], v[3][1], 0.5), `still a rectangle: ${v}`);
+    assert.ok(near(v[2][0], 80, 1) && near(v[2][1], 200, 1), `the dragged corner is at the pointer: ${v}`);
+    assert.equal(await gripCount(), 8, 'a rectangle again: 4 corners + 4 sides');
+    await undo(); assert.deepEqual((await g163bVerts(3)).map((p) => p.slice(0, 2)), [[20, 150], [60, 150], [60, 180], [20, 180]], 'one Undo');
+    await gripWhen(8);
+    await hover('3:v2'); await list(); await pickItem('Stretch vertex'); await hotWhen(1);
+    const to = await at(80, 200); await page.mouse.move(to.x, to.y); await frames(); await page.mouse.click(to.x, to.y); await hotWhen(0);
+    v = await g163bVerts(3);
+    assert.deepEqual([v[0], v[1], v[3]].map((p) => p.slice(0, 2)), [[20, 150], [60, 150], [20, 180]], 'the other corners stay');
+    assert.ok(near(v[2][0], 80, 1) && near(v[2][1], 200, 1), `one vertex moved: ${v}`);
+    assert.equal((await labels()).at(-1), 'Stretch polyline');
+    await closeTabs(/./);
+  });
   await step('TODO 163b: Convert to Arc through a point (ghost arc, a point on the chord refused), Convert to Line at once, Stretch on an arc segment keeps its ends, on a line segment moves both', async () => {
     const { list, hover, pickItem, hotWhen, hist, undo, labels } = g163;
     await openGrips(g163bDoc(), 'g163b.dxf');
@@ -37131,7 +37161,8 @@ try {
     const points = (p, q) => p.forEach((v, i) => assert.ok(Math.abs(v - q[i]) < 1e-5, `${p} != ${q}`));
     points(old.params.a, [40, 160]); points(old.params.b, [140, 160]);
     await click(90, 100); await gripWhen(8);
-    await dragGripTo('0:v2', 180, 200); await frames();
+    await g163.hover('0:v2'); await g163.list(); await g163.pickItem('Stretch vertex'); await g163.hotWhen(1);       // 436: a plain corner drag resizes a rectangle; the one-vertex move is Stretch vertex
+    const stretchTo = await at(180, 200); await page.mouse.move(stretchTo.x, stretchTo.y); await frames(); await page.mouse.click(stretchTo.x, stretchTo.y); await g163.hotWhen(0); await frames();
     const after = await savedDoc(), dim = readDim('PD_DIM_1', after.blocks.PD_DIM_1);
     const corner = GR.lwVertices(after.entities[0].r)[2];
     points(dim.params.a, [40, 160]); points(dim.params.b, [corner.x, corner.y]);

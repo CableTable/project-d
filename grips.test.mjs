@@ -161,8 +161,9 @@ test('an arc: the middle changes the bulge through 3 points; an end re-fits it; 
 
 test('a polyline: a vertex moves, the bulges stay, closed or open', () => {
   const p = rect(0, 0, 10, 5);
-  const m = GR.dragGrip(p, 'v2', [12, 8]);
+  const m = GR.dragGrip(p, 'v2', [12, 8]);       // 436: only the grip editor's drag (resize = true) resizes a rectangle; Stretch with several hot grips and node edit call it this way
   assert.equal(m.label, 'Stretch polyline');
+  assert.equal(GR.dragGrip(lwpoly([[0, 0], [10, 0], [12, 8], [0, 5]], { closed: true }), 'v2', [13, 9], false, true).label, 'Stretch polyline', 'a polyline that is no rectangle keeps vertex moves');
   assert.deepEqual(pts(GR.gripsOf(m.ent).filter((g) => g.kind === 'vertex')), [[0, 0], [10, 0], [12, 8], [0, 5]]);
   assert.equal(val(m.ent, 70), 1, 'still closed');
   const r = lwpoly([[0, 0, 0.5], [10, 0], [10, 5, -0.2]]);
@@ -170,6 +171,30 @@ test('a polyline: a vertex moves, the bulges stay, closed or open', () => {
   assert.deepEqual(k.ent.r.c.filter((c) => c === 42).length, 2); assert.deepEqual(k.ent.r.v.filter((_, i) => k.ent.r.c[i] === 42).map(Number), [0.5, -0.2]);
   assert.equal(GR.dragGrip(p, 'v9', [1, 1]), null);
   assert.equal(GR.dragGrip(p, 'v0', [0, 0]), null);
+});
+
+test('436 a rectangle corner grip resizes: the opposite corner stays, it stays a rectangle; Shift keeps proportions; Stretch vertex moves one vertex', () => {
+  const corners = (e) => pts(GR.gripsOf(e).filter((g) => g.kind === 'vertex'));
+  const isRect = (e) => GR.gripsOf(e).filter((g) => g.rect).length === 4;
+  const r = GR.dragGrip(rect(0, 0, 10, 5), 'v2', [14, 9], false, true);
+  assert.equal(r.label, 'Resize rectangle');
+  assert.equal(GR.dragGrip(rect(0, 0, 10, 5), 'v2', [14, 9]).label, 'Stretch polyline', 'without resize (several hot grips, node edit) a corner is a point');
+  assert.deepEqual(corners(r.ent), [[0, 0], [14, 0], [14, 9], [0, 9]]);
+  assert.ok(isRect(r.ent));
+  const w = GR.dragGrip(rect(0, 0, 10, 5), 'v0', [3, 2], false, true);        // a pointer off the axes counts along them
+  assert.deepEqual(corners(w.ent), [[3, 2], [10, 2], [10, 5], [3, 5]]);
+  const sh = GR.dragGrip(rect(0, 0, 10, 5), 'v2', [20, 5], true, true);   // 2:1 stays, the diagonal's share of the pointer
+  const c = corners(sh.ent); near(c[2][0] / c[2][1], 2); assert.deepEqual(c[0], [0, 0]); assert.ok(isRect(sh.ent));
+  const t = Math.PI / 6, rot = (p) => [p[0] * Math.cos(t) - p[1] * Math.sin(t), p[0] * Math.sin(t) + p[1] * Math.cos(t)];
+  const q = lwpoly([[0, 0], [10, 0], [10, 5], [0, 5]].reverse().map(rot), { closed: true }), qv = corners(q);     // clockwise and turned
+  const to = rot([14, 9]), qr = GR.dragGrip(q, 'v1', to, false, true);          // v1 is (10, 5) here
+  nearPt(corners(qr.ent)[1], to); nearPt(corners(qr.ent)[3], qv[3]); assert.ok(isRect(qr.ent));
+  assert.equal(GR.dragGrip(rect(0, 0, 10, 5), 'v2', [-3, 2], false, true), null, 'past the opposite corner: refused');
+  assert.equal(GR.dragGrip(rect(0, 0, 10, 5), 'v2', [10, 5], false, true), null, 'the same place: nothing');
+  const s = GR.dragOption(rect(0, 0, 10, 5), 'v2', 'Stretch vertex', [12, 8]);
+  assert.deepEqual(corners(s.ent), [[0, 0], [10, 0], [12, 8], [0, 5]]); assert.ok(!isRect(s.ent));
+  assert.deepEqual(GR.optionsOf(lwpoly([[0, 0], [10, 0], [12, 8], [0, 5]], { closed: true }), 'v2'), ['Stretch', 'Insert vertex', 'Remove vertex'], 'a plain polyline keeps its list');
+  assert.equal(GR.isRectCorner(rect(0, 0, 10, 5), 'v1'), true); assert.equal(GR.isRectCorner(rect(0, 0, 10, 5), 'e1'), false);
 });
 
 test('refPoint: where the rubber band starts', () => {
@@ -375,7 +400,7 @@ test('163a Grip options: the list per grip', () => {
   assert.deepEqual(ids(line(0, 0, 50, 0)), { a: ['Stretch', 'Lengthen'], m: [], b: ['Stretch', 'Lengthen'] });
   assert.deepEqual(ids(arc(0, 0, 10, 0, 90)), { a: ['Stretch', 'Lengthen'], m: ['Stretch', 'Radius'], b: ['Stretch', 'Lengthen'], c: [] });
   assert.deepEqual(ids(circle(0, 0, 5)), { c: [], q0: [], q1: [], q2: [], q3: [] });
-  assert.deepEqual(GR.optionsOf(rect(0, 0, 10, 5), 'v0'), ['Stretch', 'Insert vertex', 'Remove vertex']);       // 163b
+  assert.deepEqual(GR.optionsOf(rect(0, 0, 10, 5), 'v0'), ['Resize', 'Stretch vertex', 'Insert vertex', 'Remove vertex']);       // 163b; 436 a rectangle corner resizes first
   assert.equal(GR.optionPrompt(line(0, 0, 5, 0), 'Lengthen'), 'Specify end point:');
   assert.equal(GR.optionPrompt(arc(0, 0, 10, 0, 90), 'Lengthen'), 'Specify end point of arc:');
   assert.equal(GR.optionPrompt(arc(0, 0, 10, 0, 90), 'Radius'), 'Specify radius:');
@@ -863,6 +888,7 @@ test('164b2 hatch grips: an edge path of lines and arcs maps to vertices; an arc
 test('164b2 hatch vertex drag: one vertex moves, the pattern boundary follows, the label is the polyline\'s', () => {
   const r = GR.dragGrip(polyH(), 'v0_1', [120, 10]);
   assert.equal(r.label, 'Stretch polyline');
+  assert.equal(GR.optionsOf(polyH(), 'v0_1')[0], 'Stretch', '436: a rectangular boundary is no rectangle to resize');
   assert.deepEqual(hatchPts(r.ent).slice(0, 4), [[0, 0], [120, 10], [100, 40], [0, 40]]);
   assert.deepEqual(outline(r.ent).slice(0, 4), [[0, 0], [120, 10], [100, 40], [0, 40]], 'the drawn boundary (the pattern\'s fill area) is the new one');
   assert.equal(GR.dragGrip(polyH(), 'v0_1', [100, 0]), null, 'the same point: nothing');

@@ -5,7 +5,7 @@
 //
 //   gripsOf(ent, attMode)        → [{ id, kind: 'end' | 'mid' | 'centre' | 'quad' | 'vertex' | 'edge' | 'insert' | 'tri', x, y }]
 //                                  164a: an MTEXT also has width 'w', height 'h' and both 'wh' (kind 'tri', tri = the triangle's screen angle in degrees); a block insert one 'a<n>' per visible attribute (kid n)
-//   dragGrip(ent, id, to, shift) → { ent: the changed record, label } or null (nothing sensible: the point is the same, three points in a line)
+//   dragGrip(ent, id, to, shift, resize) → { ent: the changed record, label } or null (nothing sensible: the point is the same, three points in a line)
 //   optionsOf(ent, id)           → 163a Grip options: ['Stretch', 'Lengthen'] / ['Stretch', 'Radius'] / []; lengthen, setRadius, dragOption, typedOption do them
 //                                  163b polylines: vertex Stretch / Insert vertex / Remove vertex, segment mid Stretch / Insert vertex / Convert to Arc | Line (insertVertex, removeVertex, convertToArc, convertToLine)
 //                                  164b1 a hatch's centre: Stretch / Origin Point / Hatch Angle / Hatch Scale (hatchOrigin, hatchAngle, hatchScale)
@@ -333,9 +333,9 @@ export function axisOf(ent, id) {
  * The entity with grip `id` dragged to `to` ([x, y], drawing units), and the name of that undo step; null when it comes to nothing
  * (the same point, or three points in a line for an arc). A line's end moves that end; its middle moves it whole. A circle's centre moves it,
  * a quadrant sets the radius. An arc's ends and middle re-fit the arc through three points (its middle is the bulge); its centre moves it.
- * A polyline vertex moves that vertex (the bulges stay).
+ * A polyline vertex moves that vertex (the bulges stay); with `resize` a rectangle's corner resizes it instead (436, the grip editor's one-grip drag).
  */
-export function dragGrip(ent, id, to, shift = false) {
+export function dragGrip(ent, id, to, shift = false, resize = false) {
   const g = find(ent, id);
   if (!g || !to || !Number.isFinite(to[0]) || !Number.isFinite(to[1])) return null;
   if (ent.type === 'LEADER') {
@@ -406,9 +406,26 @@ export function dragGrip(ent, id, to, shift = false) {
     });
     return { ent: withValues(ent, edits), label: 'Resize rectangle' };
   }
-  const vs = lwVertices(r), v = vs[+id.slice(1)];
+  return resize && rectangleVertices(r) ? resizeCorner(ent, id, to, shift) : moveVertex(ent, id, to);       // 436: a lone grip drag (resize) on a rectangle's corner resizes; Stretch with several hot grips, node edit and 'Stretch vertex' (dragOption) move the vertex
+}
+/** A polyline vertex moved to `to` (the bulges stay). */
+function moveVertex(ent, id, to) {
+  const vs = lwVertices(ent.r), v = vs[+id.slice(1)];
   if (!v || dist([v.x, v.y], to) < 1e-12) return null;
   return { ent: withValues(ent, [[v.kx, to[0]], [v.ky, to[1]]]), label: 'Stretch polyline' };
+}
+/** 436: a rectangle's corner dragged to `to`: the opposite corner stays, the two sides at the dragged one move. Shift keeps the proportions (the diagonal's share of the pointer). */
+function resizeCorner(ent, id, to, shift) {
+  const vs = rectangleVertices(ent.r), i = +id.slice(1), c = vs[i], o = vs[(i + 2) % 4], a = vs[(i + 1) % 4], b = vs[(i + 3) % 4];
+  const la = Math.hypot(a.x - o.x, a.y - o.y), lb = Math.hypot(b.x - o.x, b.y - o.y);
+  const ea = [(a.x - o.x) / la, (a.y - o.y) / la], eb = [(b.x - o.x) / lb, (b.y - o.y) / lb], dx = to[0] - o.x, dy = to[1] - o.y;
+  let wa = dx * ea[0] + dy * ea[1], wb = dx * eb[0] + dy * eb[1];
+  if (shift) { const s = (wa * la + wb * lb) / (la * la + lb * lb); wa = s * la; wb = s * lb; }
+  if (wa <= 1e-9 || wb <= 1e-9) return null;                 // past the opposite corner: nothing of it left
+  const p = (x, y) => [o.x + wa * ea[0] * x + wb * eb[0] * y, o.y + wa * ea[1] * x + wb * eb[1] * y], nc = p(1, 1);
+  if (dist([c.x, c.y], nc) < 1e-12 && Math.abs(wa - la) < 1e-12 && Math.abs(wb - lb) < 1e-12) return null;
+  const at1 = p(1, 0), at3 = p(0, 1);
+  return { ent: withValues(ent, [[c.kx, nc[0]], [c.ky, nc[1]], [a.kx, at1[0]], [a.ky, at1[1]], [b.kx, at3[0]], [b.ky, at3[1]]]), label: 'Resize rectangle' };
 }
 
 /** 163a Grip options: what the list on a grip offers (first = Stretch, the plain grip run); [] when the grip has no list (line middle, circle, arc centre ...). */
@@ -420,7 +437,7 @@ export function optionsOf(ent, id) {
   if ((ent.type === 'LINE' || ent.type === 'ARC') && (id === 'a' || id === 'b')) return ['Stretch', 'Lengthen'];
   if (ent.type === 'LWPOLYLINE' && find(ent, id)) {       // 163b: a vertex Stretch / Insert vertex / Remove vertex; a segment mid Stretch / Insert vertex / Convert to Arc (a line) or Line (an arc)
     const vs = lwVertices(ent.r), i = +id.slice(1);
-    if (id[0] === 'v') return ['Stretch', 'Insert vertex', ...(vs.length - 1 >= minVertices(ent.r) ? ['Remove vertex'] : [])];
+    if (id[0] === 'v') return [...(rectangleVertices(ent.r) ? ['Resize', 'Stretch vertex'] : ['Stretch']), 'Insert vertex', ...(vs.length - 1 >= minVertices(ent.r) ? ['Remove vertex'] : [])];
     return ['Stretch', 'Insert vertex', vs[i].b ? 'Convert to Line' : 'Convert to Arc'];
   }
   return ent.type === 'ARC' && id === 'm' ? ['Stretch', 'Radius'] : [];
@@ -430,6 +447,8 @@ const minVertices = (r) => ((get(r, 70) ?? 0) & 1 ? 3 : 2);       // fewer would
 export const IMMEDIATE = new Set(['Remove vertex', 'Convert to Line']);
 /** Is grip `id` a rectangle's side (it resizes the rectangle) rather than a polyline segment's middle? */
 export const isRectEdge = (ent, id) => !!find(ent, id)?.rect;
+/** 436: is grip `id` a rectangle's corner (it resizes the rectangle)? */
+export const isRectCorner = (ent, id) => ent.type === 'LWPOLYLINE' && id[0] === 'v' && !!find(ent, id) && !!rectangleVertices(ent.r);
 /** Signed side movement: positive is outwards, negative towards the opposite side. */
 export function rectEdgePoint(ent, id, distance) {
   const g = find(ent, id), vs = g?.rect && rectangleVertices(ent.r);
@@ -692,7 +711,7 @@ export const dragOption = (ent, id, name, to) => {
   const q = pathGrip(ent, id);
   if (q) return pathBack(ent, q, dragOption(q.poly, q.vid, name, to));
   if (isHatch(ent)) { const c = find(ent, 'c'); return name === 'Origin Point' ? hatchOrigin(ent, to) : name === 'Hatch Angle' ? hatchAngle(ent, angleOf([c.x, c.y], to)) : hatchScale(ent, dist([c.x, c.y], to)); }
-  return name === 'Radius' ? setRadius(ent, dist(arcOf(ent.r).c, to)) : name === 'Insert vertex' ? insertVertex(ent, +id.slice(1), to) : name === 'Convert to Arc' ? convertToArc(ent, +id.slice(1), to) : lengthen(ent, id, { to });
+  return name === 'Radius' ? setRadius(ent, dist(arcOf(ent.r).c, to)) : name === 'Stretch vertex' ? moveVertex(ent, id, to) : name === 'Insert vertex' ? insertVertex(ent, +id.slice(1), to) : name === 'Convert to Arc' ? convertToArc(ent, +id.slice(1), to) : lengthen(ent, id, { to });
 };
 /** The option `name` with a typed number: Radius the radius, Lengthen on a line the distance added (both drawing units), on an arc the end angle in degrees; a hatch's Angle (degrees) and Scale are totals. */
 export const typedOption = (ent, id, name, v) => (name === 'Radius' ? setRadius(ent, v) : name === 'Hatch Angle' ? hatchAngle(ent, v) : name === 'Hatch Scale' ? hatchScale(ent, v) : lengthen(ent, id, ent.type === 'ARC' ? { deg: v } : { add: v }));

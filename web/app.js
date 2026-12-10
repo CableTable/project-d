@@ -7334,7 +7334,7 @@ function renderCommandBase() {
   if (state.grip && (ed || lay)) {
     const gg = state.grip, M = gg.opt ? gg.opts[gg.opt].toUpperCase() : GM.MODES[gg.mode], acad = gg.hot || gg.mode > 0 || gg.copy;       // a hot grip or a cycled mode shows AutoCAD's header and prompt (155e1)
     ui.hist.textContent = `Command: ${acad ? M : GR.commandOf(gg.ent, gg.id)}   ${acad ? GM.header(M, gg.copy) + '   ' : ''}${gg.hot ? 'Hot grip: click the new place' : 'Dragging a grip'}` + (state.msg ? '   ' + state.msg : '');
-    ui.prompt.textContent = gg.baseAsk ? 'Specify base point:' : gg.ref ? refPrompt({ ref: gg.ref, kind: M.toLowerCase() }) : gg.opt ? GR.optionPrompt(gg.ent, gg.opts[gg.opt]) : GR.isRectEdge(gg.ent, gg.id) && !gg.mode ? 'Drag or click the new edge position. Shift keeps proportions. Esc cancels:' : acad ? GM.prompt(M) :'Specify the new point: click, or type x,y, @dx,dy or a length. Esc cancels:';
+    ui.prompt.textContent = gg.baseAsk ? 'Specify base point:' : gg.ref ? refPrompt({ ref: gg.ref, kind: M.toLowerCase() }) : gg.opt ? GR.optionPrompt(gg.ent, gg.opts[gg.opt]) : GR.isRectEdge(gg.ent, gg.id) && !gg.mode ? 'Drag or click the new edge position. Shift keeps proportions. Esc cancels:' : GR.isRectCorner(gg.ent, gg.id) && !gg.mode && !gg.hots ? 'Drag or click the new corner position, or type x,y or @dx,dy. Shift keeps proportions. Esc cancels:' : acad ? GM.prompt(M) :'Specify the new point: click, or type x,y, @dx,dy or a length. Esc cancels:';
     return;
   }
   if (state.tool === 'text' && (ed || lay)) { ui.hist.textContent = textStatus() + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = textPrompt().prompt; return; }
@@ -12886,7 +12886,7 @@ function gripAim(g, q, shift = false) {
   if (g.mode) { g.val = gripRefVal(g, GM.valueAt(GM.MODES[g.mode], g.base, q)); gripModeRun(g); return; }
   if (g.hots) { gripStretchHots(g, q, shift); return; }
   const to = [g.pos[0] + q[0] - g.base[0], g.pos[1] + q[1] - g.base[1]];       // a Base point sets where the offset starts
-  const r = g.opt ? GR.dragOption(g.ent, g.id, g.opts[g.opt], to) : GR.dragGrip(g.ent, g.id, to, shift);
+  const r = g.opt ? GR.dragOption(g.ent, g.id, g.opts[g.opt], to) : GR.dragGrip(g.ent, g.id, to, shift, true);
   g.next = r ? r.ent : null; g.label = r ? r.label : null;
   // a text, hatch or block has no outline to draw: the canvas shows it moved, as when a selection is dragged (155e4); a layout paints it from its objects' drawing (g.d.fl)
   const fl = r && GR.movesWhole(g.ent, g.id) && !g.opt && g.d.fl;       // a hatch's Grip option (164b1) redraws the pattern instead (below)
@@ -13482,6 +13482,12 @@ function gripEvaluate(g, inp, raw) {
 /** Typed in an option (163a): Radius the radius, Lengthen on a line the distance ADDED, on an arc the end's new angle in degrees (AutoCAD); mm for the first two. */
 function gripOptionTyped(g, inp, raw) {
   const name = g.opts[g.opt], deg = name === 'Lengthen' && g.ent.type === 'ARC';
+  if (name === 'Stretch vertex') {                                                                     // 436: a point, as the click
+    const mm = DR.typedPoint(inp, g.base.map((v) => v * g.d.factor));
+    if (!mm) return 'Type the point as x,y or @dx,dy, or click it. Specify end point:';
+    gripAim(g, mm.map((v) => v / g.d.factor));
+    return g.next ? null : 'That is where the vertex is already. Specify end point:';
+  }
   if (name === 'Insert vertex' || name === 'Convert to Arc' || name === 'Origin Point') {             // 163b: a point, as the click
     const mm = DR.typedPoint(inp, g.base.map((v) => v * g.d.factor));
     if (!mm) return `Type the point as x,y or @dx,dy, or click it. ${GR.optionPrompt(g.ent, name)}`;
