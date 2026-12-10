@@ -9788,7 +9788,7 @@ try {
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
     assert.ok((await page.locator('.layer .nm').allTextContents()).includes('Background'));
     await t('ptab-drawing').click();
-    await page.locator('.tabs .dtab.on .x').click();
+    await page.locator('.tabs .dtab.on .x').click(); await t('close-discard').click();     // the imported background is an unsaved change
     await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
     await page.locator('[data-tool=step]').click();
   });
@@ -10561,7 +10561,7 @@ try {
     assert.deepEqual(labels(readDxf(dl.text)), ['160.0  (ΔX 160.0, ΔY 0.0)', '72.1  (ΔX 60.0, ΔY 40.0)'], 'undone');
     await t('decimals').selectOption('2');
     assert.equal(await page.evaluate(() => localStorage.getItem('pd-decimals')), '2');
-    await page.locator('.tabs .dtab.on .x').click();
+    await page.locator('.tabs .dtab.on .x').click(); await t('close-discard').click();     // the decimals change after the last save
     await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
     await page.locator('[data-tool=step]').click();
   });
@@ -10629,8 +10629,8 @@ try {
     await page.screenshot({ path: shotDir + '/todo131-measure-tag-layout.png' });
     await page.locator('.tabs .dtab', { hasText: 'outline.dxf' }).last().click();   // the one this step opened (an earlier step may leave another)
     await tag.waitFor({ state: 'hidden', timeout: 5000 });                // a tab switch hides it
-    await page.locator('.tabs .dtab.on .x').click();
-    await page.locator('.tabs .dtab', { hasText: 'measure-tag-layout.dxf' }).locator('.x').click();
+    await page.locator('.tabs .dtab.on .x').click(); await t('close-discard').click();     // a Measure edit is not saved
+    await page.locator('.tabs .dtab', { hasText: 'measure-tag-layout.dxf' }).locator('.x').click();     // opened clean: closes without asking
     if (await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).count()) await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
     await page.locator('[data-tool=step]').click();
     await t('panel-library').click();                                    // opening the layout file put its part "Plate" in the Parts library: take it out again
@@ -46135,7 +46135,8 @@ try {
     try {
       const p = await context.newPage(), q = (id) => p.getByTestId(id);
       p.on('pageerror', (e) => errors.push(String(e)));
-      p.on('dialog', () => assert.fail('no native box: the in-app Save / Don\'t save / Cancel asks'));
+      const nativeBoxes = [];                                              // a throw inside the handler would not fail the step
+      p.on('dialog', (d) => { nativeBoxes.push(d.message()); d.dismiss().catch(() => {}); });
       const tabCount = () => p.locator('.tabs .dtab:not([aria-label])').count();
       const x = () => p.locator('.tabs .dtab.on .x').click();
       const asks = async (what) => {
@@ -46201,6 +46202,7 @@ try {
       assert.equal(entities, 1, 'the open text was committed');
       await asks('text edit'); await q('close-discard').click();
       await p.waitForFunction((c) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === c, i - 1);
+      assert.deepEqual(nativeBoxes, [], 'no native box: the in-app Save / Don\'t save / Cancel asks');
     } finally { await context.close(); }
   });
 
