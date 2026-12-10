@@ -5503,6 +5503,38 @@ try {
     assert.equal((await readout()).count, N0);
   }, { needs: ['preset, gripper sides and top-left align: the count and the first position follow'] });
 
+  await step('TODO 432: Esc and a click elsewhere clear the picked extra gap', async () => {
+    if (only) await setSheet(1000, 700);
+    const pick = () => page.locator('[data-gap=r3]').click({ force: true, position: { x: 30, y: 5 } });
+    const none = async (why) => {
+      assert.equal(await page.locator('.gap-sel').count(), 0, why + ': no shading');
+      assert.equal(await t('gap-list').locator('.gaprow').count(), 0, why + ': no empty row left in the panel');
+    };
+    await pick();
+    assert.equal(await page.locator('.gap-sel').count(), 1, 'picked');
+    await page.keyboard.press('Escape');                                                   // focus is in the gap's field
+    await none('Esc in the field');
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('input')), false, 'the field let go');
+    await pick(); await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Escape');                                                   // focus on the page
+    await none('Esc');
+    await pick();
+    const at = await page.evaluate(() => { const pt = new DOMPoint(3, 350).matrixTransform(document.querySelector('.canvas > svg').getScreenCTM()); return { x: pt.x, y: pt.y }; });
+    await page.mouse.click(at.x, at.y);                                                    // empty sheet: opens the selection rectangle
+    await none('a click on empty canvas');
+    await page.keyboard.press('Escape');
+    await pick();
+    await page.locator('[data-group=parts] [data-i="24"] .part-hit').click({ force: true });
+    await none('a click on a part');
+    const want = stepRepeat(base).positions[24];
+    assert.equal(await t('py').inputValue(), (700 - want.y - 80).toFixed(2), 'the part is selected');
+    await pick(); await page.evaluate(() => document.activeElement.blur());
+    assert.ok(await page.locator('.sel-box').count() > 0, 'the part stays selected while a gap is picked');
+    await page.keyboard.press('Escape');                                                   // a part and a gap: one Esc drops both
+    await none('Esc with a part selected');
+    assert.equal(await page.locator('.sel-box').count(), 0, 'the part is deselected too');
+  }, { needs: ['extra gap: a gap that no longer exists after a sheet change goes quietly; × removes one'] });
+
   await step('crop / reg checkboxes and layer toggles', async () => {
     const marks = page.locator('[data-group=marks] circle');
     assert.equal(await marks.count(), 0, 'marks are off by default');

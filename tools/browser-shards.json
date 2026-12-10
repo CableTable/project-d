@@ -68,6 +68,7 @@
   "extra gap: click a gap, type mm; the grid shifts, the count follows, the panel lists it with a ×": 0.43,
   "extra gap: what Save writes uses the shifted positions (the first Save of a new layout is a Save As)": 0.17,
   "extra gap: a gap that no longer exists after a sheet change goes quietly; × removes one": 0.15,
+  "TODO 432: Esc and a click elsewhere clear the picked extra gap": 0.6,
   "crop / reg checkboxes and layer toggles": 0.36,
   "wheel zoom, pan and cursor coordinates": 0.27,
   "tools: every rail tool is built (none greyed); Auto plan opens its dialog and does not become the tool; Select/Step work": 0.1,

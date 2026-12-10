@@ -3865,7 +3865,7 @@ function layoutBoxSelect(r, e, area = null) {
   if (!lay) return;
   if (!area && !r.moved) {
     // an empty click with the Select (or Shape: its nodes go with it) tool clears; Ctrl/Cmd keeps; Stretch / Step / Contour picks stay
-    if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { selectMany([]); update(); note('Selection cleared'); } else if (state.gapSel?.gid && !selIdxs().length) { state.gapSel = null; update(); } }
+    if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { state.gapSel = null; selectMany([]); update(); note('Selection cleared'); } else if (state.gapSel && !selIdxs().length) { state.gapSel = null; update(); } }       // update() prunes the picked gap's empty row (TODO 432)
     else if (selIdxs().length > 1 && !r.shift) { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); }
     return;
   }
@@ -4304,6 +4304,7 @@ function placedDown(e, cycled = false) {
       const grp = groupIdxs(i), meta = stretchSelection(curDoc().stretchSelection, true, grp);
       selectMany([...cur, ...grp], i, meta); update(); return true;
     }
+    if (state.gapSel) { state.gapSel = null; update(); }                       // a press on a part drops the picked extra gap, live grid too (TODO 432)
     const add = !cycled && e.shiftKey && !e.ctrlKey && !e.metaKey;            // Shift-click adds a part or takes it out (a Shift-drag still moves them straight)
     const grp = groupIdxs(i);
     let toggle = null, was = A.oneItem(placedNow, cur) >= 0 && A.oneItem(placedNow, grp) >= 0 && grp.every((k) => cur.includes(k));       // one part, or a part and its contour: one item
@@ -7094,7 +7095,7 @@ function attachCanvasEvents() {
       if (curLay() && (state.tool === 'select' || state.tool === 'shape' || state.tool === 'step' || state.tool === 'contour' || (layModLive() && state.mod.stage === 'pick'))) {
         const area = e.pointerType === 'mouse' && selectionAreaDoc();
         if (placedDown(e)) { if (state.tool === 'shape' && pdrag?.kind === 'move') pdrag = null; capture(c, e); }       // TODO 139a: the Shape tool picks objects, it does not move them
-        else if (area && !layEntityAt(e)) startArea(e);
+        else if (area && !layEntityAt(e)) { if (state.gapSel) { state.gapSel = null; update(); } startArea(e); }       // an empty press (it opens the selection rectangle) drops the picked extra gap (TODO 432)
         else if (!gh) { lrub = { x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, moved: false }; capture(c, e); }
       } else if (layModLive()) { lmod = { x: e.clientX, y: e.clientY, shift: e.shiftKey, moved: false }; lengthenDown(mdoc(curDoc()), lmod); capture(c, e); }
     }
@@ -13736,6 +13737,7 @@ function editKey(e) {
     if (state.eatteditAsk) { e.preventDefault(); state.eatteditAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.attdispAsk) { e.preventDefault(); state.attdispAsk = null; ui.cmdUI.escape(); renderCommand(); return; }
     if (state.orthoAsk) { e.preventDefault(); state.orthoAsk = false; ui.cmdUI.escape(); renderCommand(); return; }
+    if (state.gapSel && e.target?.closest?.('[data-gap-field]')) { e.preventDefault(); e.target.blur(); state.gapSel = null; update(); return; }       // Esc in the picked gap's field: it lets go and the pick goes (TODO 432)
     if (e.target !== ui.cmd && e.target !== ui.dynamicPromptInput && e.target !== ui.jumboSwitch && !Object.values(ui.cursorFields).includes(e.target) && e.target && e.target.closest && e.target.closest('input, textarea, select')) return;       // Esc in a field only cancels the typing (the command bar's own input handles its Esc)
     if (cancelSelectionArea()) { e.preventDefault(); return; }
     if (ui.preflight && !ui.preflight.hidden && !activeCmd() && !ui.cmdUI.isOpen()) { closePreflight(); e.preventDefault(); return; }
@@ -13749,7 +13751,7 @@ function editKey(e) {
     else if (layModLive()) modEsc(curDoc());
     else if (state.tool === 'shape' && !state.grip) { setTool('select'); note('Shape tool ended'); }       // TODO 139a
     else if (!state.grip && gripDoc() && hotsOf(gripDoc())) { state.hots = null; note('Hot grips cleared'); paintOverlay(); }
-    else if (curLay() && multiSel() && !state.grip && !state.setlen && state.tool !== 'measure') { if (wholeGroup()) { selectMany([]); update(); note('Selection cleared'); } else { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); } }
+    else if (curLay() && multiSel() && !state.grip && !state.setlen && state.tool !== 'measure') { state.gapSel = null; if (wholeGroup()) { selectMany([]); update(); note('Selection cleared'); } else { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); } }
     else if (curLay() && state.mode === 'rotate') { state.mode = 'select'; state.rotCopy = false; update(); note('Rotate done'); }
     else if (state.colourTool) { state.colourTool = null; note('Colour tool ended'); renderEdit(); renderRibbon(); paintOverlay(); }
     else if (state.match) endMatch();
@@ -13775,7 +13777,8 @@ function editKey(e) {
     else if (state.tool === 'contour' && !(d && d.sel.size)) setTool('select');
     else if (state.balSel != null && balDoc()) balSelect(balDoc(), null);       // balDoc(): a layout too (editable() is null there)
     else if (d && d.sel.size) setSel(d, new Set());
-    else if (curLay() && selIdxs().length) { selectMany([]); update(); }
+    else if (curLay() && selIdxs().length) { state.gapSel = null; selectMany([]); update(); }
+    else if (curLay() && state.gapSel) { state.gapSel = null; update(); note('Extra gap deselected'); }       // TODO 432
     return;
   }
   const key = SC.eventKey(e), ext = extraCommand(e);       // an extra key acts as its command's main key would at this place (save / save as: see the Ctrl+S listener)
