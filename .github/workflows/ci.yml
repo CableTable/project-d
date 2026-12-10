@@ -103,6 +103,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }} # the release job publishes under this tag, not a second pick
     env:
       # LibreDWG newest nightly tag 0.14.8838 (2026-11-05).
       LIBREDWG_COMMIT: 4f2aef33865e0d5bf3774acc439953fba15dea3e
@@ -121,6 +123,7 @@ jobs:
       - run: npm ci
       # A push to main gets the release tag (as the release job picks it); a PR build gets dev-<short sha>. Both tauri builds embed web/.
       - name: Bake the app version into web/version.js
+        id: version
         shell: bash
         run: |
           tag=""
@@ -130,7 +133,8 @@ jobs:
               tag=$(node tools/release-notes.mjs tag "$RUNNER_TEMP/tags.txt")
             fi
           fi
-          node tools/release-notes.mjs version web/version.js "$tag" "${{ github.event.pull_request.head.sha || github.sha }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          node tools/release-notes.mjs version web/version.js "$tag""${{ github.event.pull_request.head.sha || github.sha }}"
       - name: Measure the exe before embedding the DWG helper
         shell: pwsh
         run: |
@@ -298,8 +302,7 @@ jobs:
           path: dist
       - name: Publish the release
         run: |
-          git tag --list > "$RUNNER_TEMP/tags.txt"
-          tag=$(node tools/release-notes.mjs tag "$RUNNER_TEMP/tags.txt")
+          tag="${{ needs.build.outputs.tag }}"
           # The notes list the `TODO <id>` commits since the latest release (a failed lookup lists none).
           prev=$(gh release view --repo "${{ github.repository }}" --json tagName --jq .tagName || true)
           : > "$RUNNER_TEMP/subjects.txt"

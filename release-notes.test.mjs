@@ -78,6 +78,7 @@ test('appVersion (TODO 433): the release tag, "dev-<short sha>" for a PR build, 
 
 test('CLI `version` bakes the file the web imports', () => {
   const out = join(mkdtempSync(join(tmpdir(), 'pd-ver-')), 'version.js');
-  execFileSync(process.execPath, ['tools/release-notes.mjs', 'version', out, '', 'abcdef0123']);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k) && k !== 'FORCE_COLOR' && k !== 'NODE_TEST_CONTEXT'));
+  execFileSync(process.execPath, ['tools/release-notes.mjs', 'version', out, '', 'abcdef0123'], { env });
   assert.equal(readFileSync(out, 'utf8'), 'export const VERSION = "dev-abcdef0";\n');
 });
