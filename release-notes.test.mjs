@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addedLines, releaseTag } from './tools/release-notes.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { addedLines, appVersion, releaseTag } from './tools/release-notes.mjs';
 
 const TODO = [
   '- [x] 300. **Big drawing opens** (done: `abc`)',
@@ -63,4 +67,18 @@ test('releaseTag: the IST date, .2 and .3 when that day has a tag', () => {
   assert.equal(releaseTag(['v2026.11.16', 'v2026.11.15'], now), 'v2026.11.16.2');
   assert.equal(releaseTag(['v2026.11.16', 'v2026.11.16.2'], now), 'v2026.11.16.3');
   assert.equal(releaseTag([], new Date('2026-11-16T18:00:00Z')), 'v2026.11.16'); // 23:30 IST, still the 16th
+});
+
+test('appVersion (TODO 433): the release tag, "dev-<short sha>" for a PR build, "dev" locally', () => {
+  assert.equal(appVersion('v2026.12.10.2', '0123456789abcdef'), 'v2026.12.10.2');
+  assert.equal(appVersion('', '0123456789abcdef'), 'dev-0123456');
+  assert.equal(appVersion('', ''), 'dev');
+  assert.equal(appVersion(undefined, undefined), 'dev');
+});
+
+test('CLI `version` bakes the file the web imports', () => {
+  const out = join(mkdtempSync(join(tmpdir(), 'pd-ver-')), 'version.js');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k) && k !== 'FORCE_COLOR' && k !== 'NODE_TEST_CONTEXT'));
+  execFileSync(process.execPath, ['tools/release-notes.mjs', 'version', out, '', 'abcdef0123'], { env });
+  assert.equal(readFileSync(out, 'utf8'), 'export const VERSION = "dev-abcdef0";\n');
 });

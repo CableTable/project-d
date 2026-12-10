@@ -68,6 +68,7 @@
   "extra gap: click a gap, type mm; the grid shifts, the count follows, the panel lists it with a ×": 0.43,
   "extra gap: what Save writes uses the shifted positions (the first Save of a new layout is a Save As)": 0.17,
   "extra gap: a gap that no longer exists after a sheet change goes quietly; × removes one": 0.15,
+  "TODO 432: Esc and a click elsewhere clear the picked extra gap": 0.6,
   "crop / reg checkboxes and layer toggles": 0.36,
   "wheel zoom, pan and cursor coordinates": 0.27,
   "tools: every rail tool is built (none greyed); Auto plan opens its dialog and does not become the tool; Select/Step work": 0.1,
@@ -189,6 +190,7 @@
   "Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts": 1.85,
   "dark theme changes the body background": 0.18,
   "prefers-color-scheme: dark is followed": 0.1,
+  "TODO 435: keyboard focus ring uses the accent colour in dark theme, not black": 1,
   "Parts library with no storage (private mode, blocked): a part is still kept in memory and the app says so; nothing breaks": 0.45,
   "review: status bar: GRID toggles the display; the layer shown is the selection's; no fixed Scale 1:1": 2.87,
   "review: ORTHO is a sticky Shift in Measure, Dimension and Set length; Shift still works": 0.41,
@@ -879,5 +881,7 @@
   "TODO 418: his node-reduced DXF outlines open their nodes on double-click": 4,
   "TODO 424a: the real Sparrow worker nests a 2-part job under the app CSP": 1.5,
   "TODO 424b: the real Sparrow worker gives Auto plan a shorter roll row that applies": 6,
-  "TODO 430a: dialogs 8 px, controls 4 px, three chrome greys, ribbon group titles 11 px, Options number box in the app field font": 4
+  "TODO 430a: dialogs 8 px, controls 4 px, three chrome greys, ribbon group titles 11 px, Options number box in the app field font": 4,
+  "TODO 433: Help > About shows \"Version dev\" locally and the window title starts \"Project D\"": 0.5,
+  "TODO 434: closing an edited Drawing tab and an edited Layout tab shows Save / Don't save / Cancel; Enter saves, Esc keeps it open; a single-page PDF tab with edits and a tab with an open text edit ask too": 6
 }

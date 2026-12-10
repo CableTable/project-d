@@ -874,7 +874,7 @@ try {
       const edited = await p.evaluate(() => window.t268.compares());
       assert.notDeepEqual(edited[1].items[0].box, links[1].items[0].box, 'copy follows source edits live');
       assert.deepEqual(edited[0].items, edited[1].items, 'both Compare tabs follow the same source');
-      p.once('dialog', (d) => d.accept()); await tab('a.dxf').locator('.x').click();
+      await tab('a.dxf').locator('.x').click(); await q('close-discard').click();
       const detached = await p.evaluate(() => window.t268.compares());
       assert.deepEqual(detached[0].items, detached[1].items); assert.equal(detached[1].items[0].tabId, null);
       assert.equal(detached[1].sources.length, links[1].sources.length - 1);
@@ -4632,14 +4632,15 @@ try {
       await p.locator('.dtab.on .dot').waitFor();
       const count = await tabs.count();
       const cancelledClose = async (close) => {
-        const asked = new Promise((resolve) => p.once('dialog', async (d) => { const message = d.message(); await d.dismiss(); resolve(message); }));
-        await close(); return asked;
+        await close(); await p.locator('[data-testid=close-dialog]').waitFor();
+        const message = await p.locator('[data-testid=close-dialog]').textContent();
+        await p.locator('[data-testid=close-cancel]').click(); return message;
       };
       const message = await cancelledClose(() => p.keyboard.press('Control+w'));
-      assert.match(message, /outline\.dxf has unsaved changes/);
+      assert.match(message, /outline\.dxf/);
       assert.equal(await tabs.count(), count); assert.equal(await active(), 'outline.dxf', 'Cancel keeps changed tab');
       assert.equal(await cancelledClose(() => p.locator('.dtab.on .x').click()), message, 'X and Ctrl+W use the same prompt');
-      p.once('dialog', (d) => d.accept()); await p.keyboard.press('Control+w');
+      await p.keyboard.press('Control+w'); await p.locator('[data-testid=close-dialog]').waitFor(); await p.locator('[data-testid=close-discard]').click();
       await p.waitForFunction((n) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === n, count - 1);
       for (let i = 0; i < count - 1; i++) await p.keyboard.press('Control+w');
       assert.equal(await tabs.count(), 0); assert.equal(await p.locator('[data-testid=start-screen]').isVisible(), true, 'last close shows Start only');
@@ -4657,7 +4658,7 @@ try {
       await p.locator('[data-tool=text]').click(); await p.mouse.click(500, 400);
       await p.locator('[data-testid=text-editor]').waitFor(); await p.keyboard.type('Keep this text');
       assert.equal(await p.locator('.dtab.on .dot').count(), 0, 'typing has not committed yet');
-      assert.match(await cancelledClose(() => p.keyboard.press('Control+w')), /unsaved changes/);
+      assert.match(await cancelledClose(() => p.keyboard.press('Control+w')), /Save changes/i);
       assert.equal(await tabs.count(), 2); assert.equal(await active(), textTab, 'Cancel keeps the text tab');
       assert.equal(await p.locator('[data-testid=text-edit-box]').isVisible(), false);
       assert.equal(Number((await p.locator('[data-testid=entities]').textContent()).replace(/\D+/g, '')), 1);
@@ -5502,6 +5503,38 @@ try {
     assert.equal(await page.locator('.gap-sel').count(), 0);
     assert.equal((await readout()).count, N0);
   }, { needs: ['preset, gripper sides and top-left align: the count and the first position follow'] });
+
+  await step('TODO 432: Esc and a click elsewhere clear the picked extra gap', async () => {
+    if (only) await setSheet(1000, 700);
+    const pick = () => page.locator('[data-gap=r3]').click({ force: true, position: { x: 30, y: 5 } });
+    const none = async (why) => {
+      assert.equal(await page.locator('.gap-sel').count(), 0, why + ': no shading');
+      assert.equal(await t('gap-list').locator('.gaprow').count(), 0, why + ': no empty row left in the panel');
+    };
+    await pick();
+    assert.equal(await page.locator('.gap-sel').count(), 1, 'picked');
+    await page.keyboard.press('Escape');                                                   // focus is in the gap's field
+    await none('Esc in the field');
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('input')), false, 'the field let go');
+    await pick(); await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Escape');                                                   // focus on the page
+    await none('Esc');
+    await pick();
+    const at = await page.evaluate(() => { const pt = new DOMPoint(3, 350).matrixTransform(document.querySelector('.canvas > svg').getScreenCTM()); return { x: pt.x, y: pt.y }; });
+    await page.mouse.click(at.x, at.y);                                                    // empty sheet: opens the selection rectangle
+    await none('a click on empty canvas');
+    await page.keyboard.press('Escape');
+    await pick();
+    await page.locator('[data-group=parts] [data-i="24"] .part-hit').click({ force: true });
+    await none('a click on a part');
+    const want = stepRepeat(base).positions[24];
+    assert.equal(await t('py').inputValue(), (700 - want.y - 80).toFixed(2), 'the part is selected');
+    await pick(); await page.evaluate(() => document.activeElement.blur());
+    assert.ok(await page.locator('.sel-box').count() > 0, 'the part stays selected while a gap is picked');
+    await page.keyboard.press('Escape');                                                   // a part and a gap: one Esc drops both
+    await none('Esc with a part selected');
+    assert.equal(await page.locator('.sel-box').count(), 0, 'the part is deselected too');
+  }, { needs: ['extra gap: a gap that no longer exists after a sheet change goes quietly; × removes one'] });
 
   await step('crop / reg checkboxes and layer toggles', async () => {
     const marks = page.locator('[data-group=marks] circle');
@@ -7430,15 +7463,14 @@ try {
     await page.waitForFunction(() => /•/.test(document.querySelector('.tabs .dtab.on').textContent));
     const n = (await tabs()).length;
     const closeBtn = () => page.locator('.tabs .dtab.on .x');
-    page.once('dialog', (d) => d.dismiss());
     await closeBtn().click();
-    await page.waitForTimeout(100);
+    await t('close-dialog').waitFor();
+    await t('close-cancel').click();
     assert.equal((await tabs()).length, n);
-    let asked = '';
-    page.once('dialog', (d) => { asked = d.message(); d.accept(); });
     await closeBtn().click();
+    await t('close-dialog').waitFor();
+    await t('close-discard').click();
     await page.waitForFunction((k) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === k, n - 1);
-    assert.match(asked, /has unsaved changes/);
     await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
   });
 
@@ -8818,7 +8850,7 @@ try {
       assert.deepEqual(await hiddenRows().locator('.nm').allTextContents(), ['Notes']);
       // the source tab closed: Contour stays on and its tooltip says what to open
       await dock('drawing'); const closedName = await q('cmp-name-2').textContent();
-      p.once('dialog', (d) => d.accept()); await tab('two-156c2.dxf').locator('.x').click();      // the edited source asks before it closes
+      await tab('two-156c2.dxf').locator('.x').click(); await q('close-discard').click();      // the edited source asks before it closes
       await tab('two-156c2.dxf').waitFor({ state: 'detached' });
       const contourBtn = p.locator('[data-tool=contour]');
       assert.equal(await contourBtn.isDisabled(), false);
@@ -9756,7 +9788,7 @@ try {
     await t('ptab-objects').click();                                     // the layer rows are drawn when this tab opens
     assert.ok((await page.locator('.layer .nm').allTextContents()).includes('Background'));
     await t('ptab-drawing').click();
-    await page.locator('.tabs .dtab.on .x').click();
+    await page.locator('.tabs .dtab.on .x').click(); await t('close-discard').click();     // the imported background is an unsaved change
     await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
     await page.locator('[data-tool=step]').click();
   });
@@ -10529,7 +10561,7 @@ try {
     assert.deepEqual(labels(readDxf(dl.text)), ['160.0  (ΔX 160.0, ΔY 0.0)', '72.1  (ΔX 60.0, ΔY 40.0)'], 'undone');
     await t('decimals').selectOption('2');
     assert.equal(await page.evaluate(() => localStorage.getItem('pd-decimals')), '2');
-    await page.locator('.tabs .dtab.on .x').click();
+    await page.locator('.tabs .dtab.on .x').click(); await t('close-discard').click();     // the decimals change after the last save
     await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
     await page.locator('[data-tool=step]').click();
   });
@@ -10597,8 +10629,8 @@ try {
     await page.screenshot({ path: shotDir + '/todo131-measure-tag-layout.png' });
     await page.locator('.tabs .dtab', { hasText: 'outline.dxf' }).last().click();   // the one this step opened (an earlier step may leave another)
     await tag.waitFor({ state: 'hidden', timeout: 5000 });                // a tab switch hides it
-    await page.locator('.tabs .dtab.on .x').click();
-    await page.locator('.tabs .dtab', { hasText: 'measure-tag-layout.dxf' }).locator('.x').click();
+    await page.locator('.tabs .dtab.on .x').click(); await t('close-discard').click();     // a Measure edit is not saved
+    await page.locator('.tabs .dtab', { hasText: 'measure-tag-layout.dxf' }).locator('.x').click();     // opened clean: closes without asking
     if (await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).count()) await page.locator('.tabs .dtab', { hasText: 'sample-copy.dxf' }).click();
     await page.locator('[data-tool=step]').click();
     await t('panel-library').click();                                    // opening the layout file put its part "Plate" in the Parts library: take it out again
@@ -11113,6 +11145,34 @@ try {
     const p2 = await (await browser.newContext({ colorScheme: 'dark' })).newPage();
     await p2.goto(URL_);
     assert.equal(await p2.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(34, 41, 51)');
+  });
+
+  await step('TODO 435: keyboard focus ring uses the accent colour in dark theme, not black', async () => {
+    const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();     // own page: a layout is open (the sheet fields are a panel input), whatever earlier steps left
+    await p.goto(URL_);
+    await p.getByTestId('new-layout').click();
+    await p.locator('[data-menu=View]').click();
+    await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: dark\\b') }).click();
+    const ring = () => p.evaluate(() => {
+      const e = document.activeElement, r = getComputedStyle(document.documentElement), n = e.closest('.numstep');
+      const s = getComputedStyle(n && e.tagName === 'INPUT' ? n : e, n && e.tagName === 'INPUT' ? '::after' : null);     // a number box draws its ring on its frame (.numstep:focus-within::after)
+      return { tag: e.tagName, tab: e.hasAttribute('data-ribbon-tab'), tool: e.classList.contains('tool'), colour: s.outlineColor, style: s.outlineStyle, accent: r.getPropertyValue('--accent').trim(), focus: r.getPropertyValue('--focus').trim() };
+    });
+    const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`; };
+    const tabTo = async (want) => { for (let i = 0; i < 120; i++) { await p.keyboard.press('Tab'); const s = await ring(); if (want(s)) return s; } throw new Error('Tab never reached the control'); };
+    await p.locator('[data-menu=View]').focus();
+    const tab = await tabTo((s) => s.tab);
+    const tool = await tabTo((s) => s.tool);
+    const input = await tabTo((s) => s.tag === 'INPUT');     // the sheet-size boxes in the right panel
+    for (const s of [tab, tool, input]) {
+      assert.notEqual(s.colour, 'rgb(0, 0, 0)'); assert.notEqual(s.style, 'none');
+      assert.ok([rgb(s.accent), rgb(s.focus)].includes(s.colour), `outline ${s.colour} is the accent ${s.accent} or --focus ${s.focus}`);
+    }
+    assert.equal(tool.colour, rgb(tool.focus), 'a control with no rule of its own gets the global --focus ring');
+    assert.equal(tab.colour, rgb('#4cb8f0'), 'a ribbon button ring (.ribbon button:focus-visible) is --focus in dark theme');
+    assert.notEqual(tab.colour, rgb('#0696d7'), 'not the 2.97:1 accent');
+    await p.screenshot({ path: shotDir + '/435-focus-dark.png' });
+    await p.context().close();
   });
 
   await step('Parts library with no storage (private mode, blocked): a part is still kept in memory and the app says so; nothing breaks', async () => {
@@ -17006,7 +17066,7 @@ try {
     await tp('add-to-layout').click();
     const two = await waitCopies(2);
     assert.deepEqual(two.map((x) => x.kind).sort(), ['drawing', 'layout']);
-    await p.locator('.tabs .dtab', { hasText: 'outline layout' }).first().locator('.x').click();      // closed on purpose: its copy goes
+    await p.locator('.tabs .dtab', { hasText: 'outline layout' }).first().locator('.x').click(); await p.locator('[data-testid=close-discard]').click();      // closed on purpose: its copy goes
     await waitCopies(1);
     await p.locator('.tabs .dtab', { hasText: 'outline.dxf' }).first().click();
     await tp('add-to-layout').click();                                                      // a new layout tab again
@@ -17331,7 +17391,7 @@ try {
       await p.waitForSelector('[data-testid=count]', { state: 'attached' });
       for (const n of ['A.dxf', 'B.dxf', 'C.dxf']) await edit(n);
       await waitTabs(['A.dxf:0', 'B.dxf:1', 'C.dxf:2']);
-      for (const n of ['A.dxf', 'B.dxf']) await p.locator(`.tabs [aria-label="Close ${n}"]`).click();
+      for (const n of ['A.dxf', 'B.dxf']) { await p.locator(`.tabs [aria-label="Close ${n}"]`).click(); await q('close-discard').click(); }
       for (const n of ['D.dxf', 'E.dxf']) await edit(n);
       await waitTabs(['C.dxf:0', 'D.dxf:1', 'E.dxf:2']);
       await p.reload(); await q('recover-dialog').waitFor();
@@ -23699,7 +23759,7 @@ try {
       await shots('compare');
       // a snapshot with no source drawing: a plain swatch, no rename
       await dock('drawing');
-      p.once('dialog', (d) => d.accept()); await tab('one-8a').locator('.x').click(); await tab('one-8a').waitFor({ state: 'detached' });
+      await tab('one-8a').locator('.x').click(); await q('close-discard').click(); await tab('one-8a').waitFor({ state: 'detached' });
       await tab('Compare').click(); await dock('drawing'); await q('cmp-name-2').click(); await dock('objects');
       assert.equal(await p.locator('[data-file-layer] [data-testid=layer-colour]').count(), 0, 'no source: a plain swatch');
       await row('Notes').locator('.nm').dblclick();
@@ -23801,7 +23861,7 @@ try {
       await shots('compare');
       // a snapshot with no source drawing: the button says to open it
       await dock('drawing');
-      p.once('dialog', (d) => d.accept()); await tab('one-8b').locator('.x').click(); await tab('one-8b').waitFor({ state: 'detached' });
+      await tab('one-8b').locator('.x').click(); await q('close-discard').click(); await tab('one-8b').waitFor({ state: 'detached' });
       await tab('Compare').click(); await dock('drawing'); await q('cmp-name-2').click(); await dock('objects');
       await row('Notes').waitFor(); await why('Notes', '');
       await del('Notes').click(); await heard(/^Open one-8b\.dxf to delete a layer$/);
@@ -36890,7 +36950,7 @@ try {
         await p.keyboard.press('Control+z');
         await p.waitForFunction(() => document.querySelector('[data-testid=gap-count]').textContent === '51 (count only)');
         assert.equal(await p.evaluate(() => window.__gapRings), 0);
-        p.once('dialog', d => d.accept()); await p.locator('.tabs .dtab.on .x').click();
+        await p.locator('.tabs .dtab.on .x').click(); await p.locator('[data-testid=close-discard]').click();
         await p.waitForFunction(() => window.__gapRings === 50);
       }
     } finally { await isolated.close(); }
@@ -45618,9 +45678,10 @@ try {
         asked.length = 0; answer = 'dismiss';
         await menuOn(gone); await item('Delete').click();
         if (dirty) {
-          await becomes(() => asked.length, 1, kind + ': Delete asks about unsaved changes');
-          assert.match(asked[0], /unsaved changes/); assert.equal(await gone.count(), 1, 'cancelled: the tab stays');
-          answer = 'accept'; await menuOn(gone); await item('Delete').click();
+          await q('close-dialog').waitFor();
+          await q('close-cancel').click(); assert.equal(await gone.count(), 1, 'cancelled: the tab stays');
+          await menuOn(gone); await item('Delete').click();
+          await q('close-dialog').waitFor(); await q('close-discard').click();
         }
         await becomes(() => gone.count(), 0, kind + ': Delete closes the tab');
         if (!dirty) assert.equal(asked.length, 0, 'a clean tab closes without asking');
@@ -46086,6 +46147,90 @@ try {
       await recent.waitFor(); await plus(recent, 1);
       await shoot('options');
       await p.getByRole('dialog', { name: 'Options', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
+    } finally { await context.close(); }
+  });
+
+  await step('TODO 433: Help > About shows "Version dev" locally and the window title starts "Project D"', async () => {
+    await page.locator('[data-menu=Help]').click(); await page.getByRole('menuitem', { name: 'About Project D…', exact: true }).click();
+    assert.equal(await page.locator('[data-testid=about-version]').textContent(), 'Version dev');
+    assert.equal(await page.title(), 'Project D dev');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-testid=about-dialog]').count(), 0);
+  });
+
+  await step('TODO 434: closing an edited Drawing tab and an edited Layout tab shows Save / Don\'t save / Cancel; Enter saves, Esc keeps it open; a single-page PDF tab with edits and a tab with an open text edit ask too', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id);
+      p.on('pageerror', (e) => errors.push(String(e)));
+      const nativeBoxes = [];                                              // a throw inside the handler would not fail the step
+      p.on('dialog', (d) => { nativeBoxes.push(d.message()); d.dismiss().catch(() => {}); });
+      const tabCount = () => p.locator('.tabs .dtab:not([aria-label])').count();
+      const x = () => p.locator('.tabs .dtab.on .x').click();
+      const asks = async (what) => {
+        if (what === 'text edit') await p.keyboard.press('Control+w'); else await x();   // a click on × would blur the editor and redraw the tab between press and release
+        await q('close-dialog').waitFor();
+        assert.equal(await q('close-save').evaluate((el) => el === document.activeElement), true, what + ': Save has the focus');
+        assert.deepEqual(await q('close-dialog').locator('button').allTextContents(), ['Cancel', 'Don\'t save', 'Save']);
+      };
+      const keeps = async (what, n) => {
+        await p.keyboard.press('Escape'); await q('close-dialog').waitFor({ state: 'detached' });
+        assert.equal(await tabCount(), n, what + ': Esc keeps the tab open');
+      };
+      await p.goto(URL_ + '?autosave=86400000'); await q('count').waitFor({ state: 'attached' });
+      // a Drawing tab with an edit: Esc keeps it, Enter saves (a download here) and closes it
+      await q('picker').setInputFiles('fixtures/outline.dxf');
+      await waitTab(p, 'outline.dxf');
+      await p.keyboard.press('Escape'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+      await p.locator('.dtab.on .dot').waitFor();
+      const n = await tabCount();
+      await asks('drawing'); await p.screenshot({ path: `${shotDir}/todo434-light.png` });
+      await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(150); await p.screenshot({ path: `${shotDir}/todo434-dark.png` }); await p.emulateMedia({ colorScheme: 'light' });
+      await p.setViewportSize({ width: 1024, height: 800 }); await p.waitForTimeout(150); await p.screenshot({ path: `${shotDir}/todo434-1024.png` }); await p.setViewportSize({ width: 1440, height: 900 });
+      await keeps('drawing', n);
+      await asks('drawing');
+      const saved = p.waitForEvent('download'); await p.keyboard.press('Enter');
+      assert.equal((await saved).suggestedFilename(), 'outline.dxf', 'Enter saved the drawing');
+      await p.waitForFunction((k) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === k, n - 1);
+      // a Layout tab with an edit
+      await q('new-layout').click();
+      await p.waitForFunction(() => /^Layout/.test(document.querySelector('.tabs .dtab.on .tname').textContent));
+      await panelControl(p, p.locator('[data-key=gapX]')).fill('6');
+      await p.locator('.dtab.on .dot').waitFor();
+      const m = await tabCount();
+      await asks('layout'); await keeps('layout', m);
+      await asks('layout');
+      const savedLayout = p.waitForEvent('download'); await p.keyboard.press('Enter'); await savedLayout;
+      await p.waitForFunction((k) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === k, m - 1);
+      // Don't save closes without a download
+      await q('picker').setInputFiles('fixtures/outline.dxf');
+      await waitTab(p, 'outline.dxf');
+      await p.keyboard.press('Escape'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+      await p.locator('.dtab.on .dot').waitFor();
+      const k = await tabCount();
+      await asks('drawing'); await q('close-discard').click();
+      await p.waitForFunction((c) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === c, k - 1);
+      // a single-page PDF tab with an edit
+      await q('picker').setInputFiles(picturesPdf());
+      await waitTab(p, 'pictures.dxf');
+      await q('drawing-unit').click(); await p.locator('[data-unit="ft-in"]').click();
+      await p.locator('.dtab.on .dot').waitFor();
+      const j = await tabCount();
+      await asks('single-page PDF'); await keeps('single-page PDF', j);
+      await asks('single-page PDF'); await q('close-discard').click();
+      await p.waitForFunction((c) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === c, j - 1);
+      // a tab with an open text edit (nothing committed yet)
+      if (!(await tabCount())) await q('start-new').click(); else await q('new-tab').click();
+      await p.locator('[data-tool=text]').click(); await p.mouse.click(500, 400);
+      await q('text-editor').waitFor(); await p.keyboard.type('Keep this text');
+      assert.equal(await p.locator('.dtab.on .dot').count(), 0, 'typing has not committed yet');
+      const i = await tabCount();
+      await asks('text edit'); await keeps('text edit', i);
+      const entities = Number((await q('entities').textContent()).replace(/\D+/g, ''));
+      assert.equal(entities, 1, 'the open text was committed');
+      await asks('text edit'); await q('close-discard').click();
+      await p.waitForFunction((c) => document.querySelectorAll('.tabs .dtab:not([aria-label])').length === c, i - 1);
+      assert.deepEqual(nativeBoxes, [], 'no native box: the in-app Save / Don\'t save / Cancel asks');
     } finally { await context.close(); }
   });
 
