@@ -3869,7 +3869,7 @@ function layoutBoxSelect(r, e, area = null) {
   if (!lay) return;
   if (!area && !r.moved) {
     // an empty click with the Select (or Shape: its nodes go with it) tool clears; Ctrl/Cmd keeps; Stretch / Step / Contour picks stay
-    if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { state.gapSel = null; selectMany([]); update(); note('Selection cleared'); } else if (state.gapSel && !selIdxs().length) { state.gapSel = null; update(); } }       // update() prunes the picked gap's empty row (TODO 432)
+    if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { state.gapSel = null; selectMany([]); update(); if (state.tool === 'shape') { setTool('select'); note('Shape tool ended'); } else note('Selection cleared'); } else if (state.gapSel && !selIdxs().length) { state.gapSel = null; update(); } }       // update() prunes the picked gap's empty row (TODO 432)
     else if (selIdxs().length > 1 && !r.shift) { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); }
     return;
   }
@@ -7254,7 +7254,7 @@ function attachCanvasEvents() {
     if (areaPointer === null && curLay() && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); }
   });
   let dblSeen;
-  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen) openPressedOutline(e); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick
+  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen && !balDbl(e) && !shapeDblClick(e)) openPressedOutline(e); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick. TODO 437a: the dblclick handler's order (its text edit opens on this press's mousedown above)
   c.addEventListener('dblclick', (e) => {
     dblSeen = true;
     if (!areaUp) {
@@ -8548,7 +8548,7 @@ function clickSelect(d, p, shift) {
     else note(`Layer ${d.raw.entities[e].layer} is locked. Unlock it in the Objects tab to select this`);
     return;
   }
-  if (e < 0) { if (!shift && d.sel.size) setSel(d, new Set()); return; }
+  if (e < 0) { if (!shift && d.sel.size) { setSel(d, new Set()); if (state.tool === 'shape') { setTool('select'); note('Shape tool ended'); } } return; }       // TODO 437a: a click on empty space ends Shape (Esc keeps the selection)
   if (!shift && state.tool === 'select' && d.sel.has(e) && !groupOf(d.raw.groups, e)) {
     const box = OB.boxOf(d.fl, [...d.sel]);
     if (box) {
@@ -13204,18 +13204,23 @@ function openOutlineNodes(e, prior) {
   if (state.tool !== 'select' || state.setlen || state.match || state.colourTool || textEditing()) return;
   const lay = curLay() && curDoc(), d = lay ? layObjDoc(lay) : editable();
   if (!d) return;
-  const outlineAt = (p) => Ed.hitEntity(edIndex(d), ...toDrawing(d, p.clientX, p.clientY), pickTol(d), true);
+  const outlineAt = (p, outline = true) => Ed.hitEntity(edIndex(d), ...toDrawing(d, p.clientX, p.clientY), pickTol(d), outline);
+  const pressed = e;
   let i = outlineAt(e);
   if (i < 0 && prior) { e = prior; i = outlineAt(e); }
+  const inside = i < 0;
+  if (inside) { e = pressed; i = outlineAt(e, false); }       // TODO 437a: the inside of a filled part opens its nodes too
   const ent = d.raw.entities[i];
-  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || lockedEnt(d, i) || !SHP.nodesOf(ent).length) return;
+  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || !SHP.nodesOf(ent).length) return;
+  if (lockedEnt(d, i)) { note(lay ? 'A locked object. Unlock it to edit its nodes' : `Layer ${ent.layer} is locked. Unlock it in the Objects tab to edit its nodes`); return; }
   if (lay) {
     const slot = d.at.get(ent), k = placedNow.findIndex((q) => q.src === 'loose' && q.i === slot);
     const hit = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-i]')).find(Boolean);
-    if (k < 0 || (hit && +hit.dataset.i !== k)) return;
+    if (k < 0 || (hit && +hit.dataset.i !== k) || (inside && groupIdxs(k).length > 1)) return;       // a group: today's way only (437a Q7)
     state.mode = 'select'; state.rotCopy = false;
     selectMany(groupIdxs(k), k); update();
-  } else setSel(d, new Set([i]));
+  } else if (inside && groupOf(d.raw.groups, i)) return;
+  else setSel(d, new Set([i]));
   setTool('shape');
 }
 /** TODO 139b1: a double-click with the Shape tool on a selected object's outline (not on a node) adds a node there (shape.js addNode), one Undo step; the new node is the one selected. */

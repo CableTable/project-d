@@ -21226,7 +21226,7 @@ try {
     assert.ok(moved[1][0] - first[1][0] > 1 && near(moved[1][0] - first[1][0], moved[2][0] - first[2][0], 1e-6) && near(moved[1][1], first[1][1], 1e-6) && near(moved[0][0], first[0][0], 1e-6), 'Shift+drag moved v1 and v2 together: ' + JSON.stringify(moved));
     await undo(); assert.deepEqual(await verts(), first);
     // Delete with no node selected still deletes the selected object
-    await click(100, 90); await frames();       // empty: the selection clears
+    await click(100, 90); await frames(); await typeCmd('shape');       // empty: the selection clears and Shape ends (TODO 437a): start it again
     await click(80, 110); await frames(); await gripWhen(2); await hotWhen(0);
     await del();
     assert.equal((await savedDoc()).entities.length, 1, 'no node selected: the object is deleted');
@@ -21699,7 +21699,7 @@ try {
     await openNodes(50, 100, 2); await leave(); await gripWhen(3);
     await openNodes(140, 120, 2); await leave(); await gripWhen(4);
     await dbl(154, 64); assert.ok(await tool('select').count(), 'circle stays in Select'); await esc(); await gripWhen(5);
-    await dbl(215, 100); assert.ok(await tool('select').count(), 'filled interior does not open Shape');
+    await dbl(215, 100); assert.ok(await tool('shape').count(), 'filled interior opens Shape (TODO 437a)'); await leave();
     await dbl(300, 30); assert.ok(await tool('select').count(), 'rectangle block stays in Select'); await esc(); await gripWhen(1);
 
     await typeCmd('compare'); await openNodes(215, 30, 3);
@@ -21796,6 +21796,62 @@ try {
       await opens('Layout, second press just off outline', mid, drift);
       await closeTabs(/./);
     }
+  });
+
+  await step('TODO 437a: double-click a part opens its nodes (Shape), Esc or an empty click goes back to Select, text and locked parts keep their own', async () => {
+    const dbl = async (x, y) => { const p = await at(x, y); await page.mouse.dblclick(p.x, p.y); await frames(); };
+    const tool = (name) => page.locator(`[data-tool=${name}].on`);
+    const esc = async () => { await page.keyboard.press('Escape'); await frames(); };
+    const empty = async (x, y) => { await click(x, y); await frames(); };
+    const raw = newDoc(4);
+    addLayer(raw, 'Locked');
+    addEntities(raw, dxfPoly([[20, 30], [80, 30], [80, 70], [20, 70]], { closed: true, fill: 'aci:3' }), dxfText(150, 100, 8, 'TXT437'), dxfLine(20, 100, 80, 100, { layer: 'Locked' }));
+    await openGrips(writeDxf(raw), 'shape-437a.dxf');
+    for (const theme of ['dark', 'light']) {
+      await menuItem('View', 'Theme: ' + theme);
+      await dbl(50, 50);       // inside the filled part, off its outline
+      assert.ok(await tool('shape').count(), theme + ': double-click opens Shape');
+      await gripWhen(4);
+      await page.screenshot({ path: join(shotDir, `437a-shape-${theme}.png`) });
+      await esc();
+      assert.ok(await tool('select').count(), theme + ': Esc returns to Select');
+      assert.ok(await gripCount() > 0, theme + ': the part is still selected');
+      await dbl(50, 50); await gripWhen(4);
+      await empty(115, 55);
+      assert.ok(await tool('select').count(), theme + ': a click on empty space returns to Select');
+      await gripWhen(0);
+    }
+    await dbl(154, 104);
+    await t('text-editor').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-testid=text-editor]')?.value === 'TXT437');       // a text double-click still edits the text
+    assert.ok(await tool('select').count(), 'text: Select stays');
+    await page.keyboard.press('Escape'); await frames();
+    await t('ptab-objects').click();
+    await page.locator('.or.layer[data-layer=Locked] [data-act=lock]').click();
+    await t('ptab-drawing').click();
+    await dbl(50, 100);
+    assert.ok(await tool('select').count(), 'a locked layer opens no nodes');
+    await said(/Layer Locked is locked\. Unlock it in the Objects tab to edit its nodes/);
+    await closeTabs(/./);
+
+    await freshLayoutWithPlate();
+    await typeCmd('polyline'); for (const p of ['50,600', '150,600', '150,680']) await typeCmd(p);
+    await typeCmd(''); await page.locator('[data-tool=select]').click();
+    await dbl(100, 600);
+    assert.ok(await tool('shape').count(), 'Layout: double-click opens Shape');
+    await gripWhen(3);
+    await esc();
+    assert.ok(await tool('select').count(), 'Layout: Esc returns to Select');
+    await gripWhen(5);
+    await dbl(100, 600); await gripWhen(3);
+    await empty(300, 640);
+    assert.ok(await tool('select').count(), 'Layout: a click on empty space returns to Select');
+    await dbl(100, 600); await gripWhen(3); await esc();
+    await typeCmd('lock'); await frames();
+    await dbl(100, 600);
+    assert.ok(await tool('select').count(), 'Layout: a locked object opens no nodes');
+    await said(/A locked object\. Unlock it to edit its nodes/);
+    await closeTabs(/./);
   });
 
   await step('TODO 416b: Reduce nodes previews tolerance, cancels with Esc and commits one Undo on each tab', async () => {
