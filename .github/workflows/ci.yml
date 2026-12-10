@@ -134,7 +134,7 @@ jobs:
             fi
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          node tools/release-notes.mjs version web/version.js "$tag""${{ github.event.pull_request.head.sha || github.sha }}"
+          node tools/release-notes.mjs version web/version.js "$tag" "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: Measure the exe before embedding the DWG helper
         shell: pwsh
         run: |
