@@ -4514,7 +4514,7 @@ try {
       await p.keyboard.press('Control+z'); assert.equal(await q('bal-count').textContent(), '1', 'Undo on sheet 3 preserves sheet 1 and cannot revive sheet 2');
       await p.keyboard.press('Control+y'); assert.equal(await q('bal-count').textContent(), '2');
       await p.waitForTimeout(400);
-      await q('cmd-message-text').waitFor({ state: 'hidden' });
+      await q('cmd-message-text').and(p.locator('[data-kind=message],[data-kind=error]')).waitFor({ state: 'hidden' });
       for (const theme of ['light', 'dark']) {
         await p.emulateMedia({ colorScheme: theme });
         await p.waitForTimeout(150);
