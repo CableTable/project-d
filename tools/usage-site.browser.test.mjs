@@ -1686,7 +1686,7 @@ test('TODO 431a: focus ring 3:1, no mid-word break, Refresh outlined, Send fille
   const checkTargets = (list, label) => {
     for (const n of list) {
       assert.ok(n.h >= 43.99, `${label}: ${n.name} is ${n.w}x${n.h}`);
-      if (!n.day) assert.ok(n.w >= 43.99, `${label}: ${n.name} is ${n.w}x${n.h}`); // day buttons: width follows the 32 px spacing in app.js drawBreaks (431b)
+      assert.ok(n.w >= 43.99, `${label}: ${n.name} is ${n.w}x${n.h}`); // day buttons too since 431b (7 days fit 44 px at 390)
     }
     const shown = list.filter((n) => n.shown);
     for (const [i, a] of shown.entries()) for (const b of shown.slice(i + 1)) {
@@ -1773,6 +1773,109 @@ test('TODO 431a: focus ring 3:1, no mid-word break, Refresh outlined, Send fille
         await fits(page);
         await page.screenshot({ path: `${shotDir}/431a-signed-out${suffix}.png`, fullPage: true });
       }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test('TODO 431b: SVG icons, Running under the title, History Session header, Todo status mark, 44 px break-day buttons with no overlap; screenshots', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-431b';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const now = Date.now(), H = 3600e3, iso = (ms) => new Date(ms).toISOString();
+  const sixth = Math.floor((now + 5.5 * H) / (24 * H)) * 24 * H - 5.5 * H + 6 * 24 * H; // IST midnight six days on
+  const row = (agent, window, used_pct) => ({ agent, window, used_pct: String(used_pct), cap_pct: '', starts: iso(now - 84 * H), resets: iso(now + (window === 'week' ? 84 : 3) * H), as_of: iso(now) });
+  const item = (num, title, status, done = false) => ({ num, title, size: 'S', done, text: '(S): x.', substeps: [], ...(status ? { status } : {}) });
+  const docs = {
+    limits: { rows: [row('Rook', '5h', 100), row('Rook', 'week', 40), row('Bishop', '5h', 10), row('Bishop', 'week', 10), row('King', '5h', 10), row('King', 'week', 10)] }, // Rook is capped: the triangle; the others: the dot
+    queue: { updated: iso(now), nextFrom: 'todo', next: ['356'], rows: [{ kind: 'build', id: 'king/280', out: 'b-280.jsonl', state: 'running', extra: '' }] },
+    // Seven days, short and long breaks, so the phone chart has the narrowest bars next to the widest.
+    breaks: { rows: [
+      { account: 'Rook', from: iso(now + 1 * H), to: iso(now + 38 * H), why: 'weekly cap' }, { account: 'Rook', from: iso(now + 100 * H), to: iso(now + 102 * H) },
+      { account: 'Bishop', from: iso(now + 2 * H), to: iso(now + 3 * H) }, { account: 'Bishop', from: iso(now + 5 * H), to: iso(now + 6 * H) },
+      { account: 'King', from: iso(now + 30 * H), to: iso(now + 31 * H) }, { account: 'King', from: iso(sixth + 2 * H), to: iso(sixth + 18 * H) }, // the last break ends on the 7th IST date: 7 day buttons
+    ] },
+    todo: { sections: [{ title: 'Whole TODO', items: [item(355, 'A running item', 'running'), item(356, 'A planned item', 'planned'), item(357, 'A held item', 'held'), item(358, 'An open item'), item(354, 'A done item', 'done', true)] }] },
+    tickets: { rows: [{ id: 'T1', status: 'open', title: 'Open one', tags: ['bug'] }] },
+    forhim: { open: [{ n: 15, text: 'Ship the build now?', replies: ['go', 'skip'] }], closed: [] },
+    tokens: { rows: [{ t: now - H, Rook: 4000, Bishop: 2000, King: 3000, Knight: 1000 }] },
+    runs: { rows: [{ id: 'run1', agent: 'King', session: '68', task: 'Layer list actions', kind: 'build', model: 'Fixture', new_tokens: '10', total_tokens: '20', verdict: 'OK' }] },
+    status: { lastUpdate: now - 60_000, lastError: '', lastErrorAt: 0 },
+  };
+  // Boxes of everything that must not overlap: no two of them may share area.
+  const boxes = (page, selector) => page.locator(selector).evaluateAll((all) => all.map((n) => { const r = n.getBoundingClientRect(); return { name: n.dataset.breakDay || n.id || n.dataset.account || n.localName, x: r.x, y: r.y, w: r.width, h: r.height }; }));
+  const noOverlap = (list, label) => {
+    for (const [i, a] of list.entries()) for (const b of list.slice(i + 1)) {
+      assert.ok(a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5 || a.y + a.h <= b.y + 0.5 || b.y + b.h <= a.y + 0.5, `${label}: ${a.name} ${JSON.stringify(a)} overlaps ${b.name} ${JSON.stringify(b)}`);
+    }
+  };
+  const shapes = (page, selector) => page.locator(selector).evaluateAll((all) => all.map((svg) => svg.querySelector('path').getAttribute('d')));
+  for (const colorScheme of ['light', 'dark']) for (const width of [1440, 390]) {
+    const { context, page, errors } = await openPage(browser, docs, { width, colorScheme });
+    try {
+      const label = `${width} ${colorScheme}`, phone = width === 390;
+      const shot = (name) => page.screenshot({ path: `${shotDir}/431b-${name}-${width}-${colorScheme}.png`, fullPage: true });
+      await page.locator('[data-tab=usage]').click(); // a phone opens on Questions while one is open
+      // No text-glyph icon is left anywhere in the page (hidden dialogs included), and the < > buttons hold an SVG.
+      const text = await page.evaluate(() => document.body.textContent);
+      assert.deepEqual(text.match(/[↗›‹●▲▼◀▶↻<>]/g), null, `${label}: glyph icons`);
+      assert.equal(await page.locator('#answer-bar svg.ud-icon').count(), 1);
+      assert.equal(await page.locator('.ud-usage-links svg.ud-icon, #queue-link svg.ud-icon').count(), 3);
+      for (const id of ['breaks-previous', 'breaks-next']) assert.equal(await page.locator(`#${id} svg.ud-icon`).count(), 1, id);
+      // The worst-status rows keep two distinct shapes: Rook (capped) the triangle, the rest the dot.
+      const [rookShape, ...others] = [...await shapes(page, '#outlook-list li[data-account=Rook] .ud-status-dot svg'), ...await shapes(page, '#outlook-list li[data-account=Bishop] .ud-status-dot svg'), ...await shapes(page, '#outlook-list li[data-account=King] .ud-status-dot svg')];
+      assert.equal(new Set(others).size, 1); assert.notEqual(rookShape, others[0], `${label}: worst status shape differs`);
+      // "Running" is below the job title, not above it.
+      const running = await page.evaluate(() => {
+        const title = document.getElementById('running-title'), kicker = title.nextElementSibling;
+        return { text: kicker.textContent.trim(), titleBottom: title.getBoundingClientRect().bottom, kickerTop: kicker.getBoundingClientRect().top, first: title.previousElementSibling === null };
+      });
+      assert.equal(running.text, 'Running'); assert.equal(running.first, true, 'nothing above the job title in the card');
+      assert.ok(running.kickerTop >= running.titleBottom - 0.5, `${label}: Running under the title`);
+      // Breaks week: 7 day buttons 44 px wide, apart, and no bar touches another bar or a button.
+      await page.locator('#breaks-chart svg').waitFor();
+      const days = await boxes(page, '#breaks-chart [data-break-day]');
+      assert.equal(days.length, 7);
+      for (const d of days) { assert.ok(Math.abs(d.w - 44) < 0.5 && d.h >= 43.99, `${label}: day ${d.name} is ${d.w}x${d.h}`); }
+      noOverlap([...days, ...await boxes(page, '#breaks-chart .break-bar rect')], label + ' week');
+      await shot('usage');
+      await page.locator('#breaks').screenshot({ path: `${shotDir}/431b-breaks-week-${width}-${colorScheme}.png` }); // on a phone the page scrolls inside main, so shoot the card itself
+      if (phone) { // a week reaching an 8th IST date cannot fit 8 x 44 px in the card: the buttons shrink, never overlap
+        await page.evaluate((to) => window.__emit('breaks', { rows: [...window.__docs.breaks.rows, { account: 'Rook', from: new Date(to - 3600e3).toISOString(), to: new Date(to).toISOString() }] }), now + 7 * 24 * H);
+        await page.waitForFunction(() => document.querySelectorAll('#breaks-chart [data-break-day]').length === 8);
+        noOverlap(await boxes(page, '#breaks-chart [data-break-day]'), label + ' 8 days');
+        await page.evaluate(() => window.__emit('breaks', window.__docs.breaks));
+        await page.waitForFunction(() => document.querySelectorAll('#breaks-chart [data-break-day]').length === 7);
+      }
+      // Day view: Week, previous and next and the date do not overlap, and the lanes' bars do not either.
+      await page.locator('#breaks-chart [data-break-day]').nth(1).click();
+      await page.locator('#breaks-nav').waitFor();
+      const nav = await boxes(page, '#breaks-nav > *');
+      noOverlap(nav, label + ' day nav');
+      if (phone) for (const n of nav.filter((b) => b.name !== 'breaks-date')) assert.ok(n.h >= 43.99 && n.w >= 43.99, `${label}: ${n.name} is ${n.w}x${n.h}`);
+      noOverlap(await boxes(page, '#breaks-chart .break-bar rect'), label + ' day bars');
+      await shot('breaks-day');
+      await page.locator('#breaks-week').click();
+      // History: the first column reads "Session"; the phone rows carry no field labels.
+      await openDetail(page, 'usage-history');
+      if (!phone) assert.deepEqual(await page.locator('.run-table th').allTextContents(), ['Session', 'Agent', 'Task', 'New', 'Total', 'Verdict']);
+      else assert.deepEqual(await page.locator('.run-table td').evaluateAll((all) => [...new Set(all.map((td) => getComputedStyle(td, '::before').content))]), ['none']);
+      assert.equal(await page.locator('.run-table th:first-child').textContent(), 'Session');
+      await shot('history');
+      await closeDetail(page, 'usage-history');
+      // Todo: every row, open or closed, has a mark ahead of its word; the shapes tell running / held / open / done apart.
+      await page.locator('[data-tab=todo]').click();
+      assert.equal(await page.locator('#todo .ud-st svg.ud-icon').count(), 4);
+      assert.deepEqual(await page.locator('#todo .ud-st').evaluateAll((all) => all.map((n) => n.firstElementChild?.localName + ':' + n.textContent)), ['svg:running', 'svg:planned', 'svg:held', 'svg:open']);
+      const todoShapes = await shapes(page, '#todo .ud-st svg');
+      assert.equal(todoShapes[0], todoShapes[1], 'running and planned are both neutral dots');
+      assert.equal(new Set([todoShapes[1], todoShapes[2], todoShapes[3]]).size, 3, `${label}: planned, held and open marks differ`);
+      assert.equal(await page.locator('#todo .ud-st svg').first().evaluate((n) => getComputedStyle(n).fill), await page.locator('#todo .ud-st').first().evaluate((n) => getComputedStyle(n).color), 'the mark takes the status colour');
+      await shot('todo');
+      await page.locator('#todo-closed').click();
+      assert.equal(await page.locator('#todo .ud-st svg.ud-icon').count(), 1);
+      await fits(page);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }

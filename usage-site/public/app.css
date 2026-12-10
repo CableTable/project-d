@@ -25,6 +25,9 @@ button, input { font: inherit; color: inherit; }
 button { max-width: 100%; overflow-wrap: normal; padding: 8px 14px; border: 1px solid var(--color-border-line); border-radius: 8px; background: var(--color-panel); cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; } /* 3:1 on the page and panel colours, light and dark */
+.ud-icon { width: 1em; height: 1em; flex: none; vertical-align: -.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ud-icon.solid { fill: currentColor; stroke: none; }
+.ud-st .ud-icon { margin-right: 4px; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 24px; letter-spacing: -.03em; } h2 { font-size: 20px; } h3 { font-size: 16px; }
 .ud { max-width: 72rem; margin-inline: auto; display: grid; gap: 16px; }
@@ -112,7 +115,7 @@ select { font: inherit; font-size: 14px; color: inherit; padding: 4px 8px; borde
 #breaks-nav button:disabled { cursor: default; }
 #breaks-date { text-align: center; font-size: 14px; }
 .break-days { position: relative; height: 44px; margin-bottom: 6px; }
-.break-days button { position: absolute; transform: translateX(-50%); width: 30px; min-height: 44px; padding: 4px 0; font-size: 12px; color: var(--accent-text); }
+.break-days button { position: absolute; transform: translateX(-50%); min-height: 44px; padding: 4px 0; font-size: 12px; color: var(--accent-text); }
 .break-day-column, .break-bar { cursor: pointer; }
 .break-day-column:hover { fill: var(--tab-bg); }
 #breaks-chart svg > line, #breaks-chart svg > text { pointer-events: none; }
@@ -234,7 +237,6 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
   .run-table thead { display: none; }
   .run-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-block: 12px; border-bottom: 1px solid var(--color-border-line); }
   .run-table td { display: block; border: 0; padding: 0; }
-  .run-table td::before { content: attr(data-label); display: block; color: var(--color-fg-muted); font-size: 12px; margin-bottom: 3px; }
   .run-table td:nth-child(3), .run-table td:nth-child(4) { grid-column: 1 / -1; }
   .run-table .num { text-align: left; }
 }

@@ -61,6 +61,13 @@ function svg(tag, attrs, parent, text) {
   if (text != null) node.textContent = text;
   parent?.append(node); return node;
 }
+// Icons: inline SVG on a 16 px grid in the text colour. Triangle and dot are solid so a status reads by shape, not colour alone.
+const ICON_PATH = { dot: 'M8 3a5 5 0 1 1 0 10A5 5 0 0 1 8 3z', triangle: 'M8 2.5 14.5 13.5h-13z', ring: 'M8 3.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z', check: 'M3 8.5l3.5 3.5L13 4.5' };
+const icon = (name) => {
+  const node = svg('svg', { class: name === 'dot' || name === 'triangle' ? 'ud-icon solid' : 'ud-icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' });
+  svg('path', { d: ICON_PATH[name] }, node);
+  return node;
+};
 const until = (secs) => { const m = Math.max(0, Math.round((secs * 1000 - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' m' : m + ' m'; };
 const accountName = (name) => label(String(name).replace(/^pip$/i, 'Pip').replace(/^rowan$/i, 'Rowan')).toLowerCase();
 const hitLabel = (window, hit, reset, now) => {
@@ -145,9 +152,10 @@ function drawLimits(limits) {
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
   outlook.replaceChildren(...summaries.map(({ a, meters, rank, hit, reset, estimate, window }) => {
-    const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot', rank === 0 ? '▲' : '●');
+    const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot');
     row.dataset.account = a;
     dot.setAttribute('aria-hidden', 'true');
+    dot.append(icon(rank === 0 ? 'triangle' : 'dot'));
     const name = el('span', 'ud-outlook-name'), line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
     if (estimate != null) outcome.title = noComma(IST.format(estimate));
     line.append(el('strong', null, a), ' · ', outcome);
@@ -222,14 +230,17 @@ function drawBreaks(now) {
   if (!dayView) {
     const days = el('div', 'break-days');
     breaksBox.prepend(days);
-    let nextCenter = 16;
+    // 44 px buttons, 2 px apart; on a card too narrow for that (under ~345 px for 7 days) they shrink instead of overlapping.
+    const pitch = Math.min(46, (W - 44) / Math.max(1, (lastDay - today) / BREAK_DAY)), buttonWidth = Math.min(44, pitch - 2), half = buttonWidth / 2;
+    let nextCenter = half;
     for (let day = today; day <= lastDay; day += BREAK_DAY) {
       const columnStart = x(day), columnEnd = x(day + BREAK_DAY);
       // A partial first or last column still needs room for its weekday button.
-      const maxCenter = W - 16 - 32 * (lastDay - day) / BREAK_DAY;
+      const maxCenter = W - half - pitch * (lastDay - day) / BREAK_DAY;
       const center = Math.min(maxCenter, Math.max(nextCenter, (columnStart + columnEnd) / 2));
-      nextCenter = center + 32;
+      nextCenter = center + pitch;
       const button = el('button', null, WEEKDAY.format(day));
+      button.style.width = `${buttonWidth}px`;
       button.type = 'button';
       button.dataset.breakDay = day;
       button.style.left = `${100 * center / W}%`;
@@ -325,7 +336,6 @@ function drawRuns(runs) {
       const nt = el('td', 'num');
       if (r.new_tokens !== '' && r.new_tokens != null) { const b = el('span', 'bar ' + r.agent.toLowerCase()); b.style.width = Math.max(2, (Number(r.new_tokens) / max) * 60) + 'px'; nt.append(b, document.createTextNode(compact(Number(r.new_tokens)))); } else nt.textContent = '—';
       tr.append(nt, el('td', 'num hide-narrow', compact(Number(r.total_tokens))), el('td', 'hide-narrow', r.verdict || ''));
-      [...tr.children].forEach((td, i) => { td.dataset.label = ['Session', 'Agent', 'Task', 'New tokens', 'Total', 'Verdict'][i]; });
       tb.append(tr);
     });
 }
@@ -338,7 +348,9 @@ function drawByAgent(rows) {
 // One Todo / Tickets row: id, title, status.
 function listRow(id, title, status, cls) {
   const row = el('li', 'ud-row');
-  row.append(el('span', 'ud-muted', id), el('span', null, title), el('span', 'ud-st ' + cls, status));
+  const state = el('span', 'ud-st ' + cls, status); // mark + word: the mark takes the status text's colour
+  state.prepend(icon({ ok: 'check', bad: 'triangle', info: 'dot' }[cls] || 'ring'));
+  row.append(el('span', 'ud-muted', id), el('span', null, title), state);
   return row;
 }
 const TODO_STATUS = { done: 'ok', running: 'info', planned: 'info', held: 'bad' };
