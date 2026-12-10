@@ -46121,6 +46121,14 @@ try {
     } finally { await context.close(); }
   });
 
+  await step('TODO 433: Help > About shows "Version dev" locally and the window title starts "Project D"', async () => {
+    await page.locator('[data-menu=Help]').click(); await page.getByRole('menuitem', { name: 'About Project D…', exact: true }).click();
+    assert.equal(await page.locator('[data-testid=about-version]').textContent(), 'Version dev');
+    assert.equal(await page.title(), 'Project D dev');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-testid=about-dialog]').count(), 0);
+  });
+
   const picked =pickSteps(steps, only, selectStep, until);
   const repeat = Number(process.env.BROWSER_REPEAT ?? 1);
   assert.ok(Number.isSafeInteger(repeat) && repeat > 0 && (repeat === 1 || (only && picked.length === 1)), 'BROWSER_REPEAT requires a positive count and a filter selecting one step');

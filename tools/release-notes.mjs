@@ -1,7 +1,7 @@
 // For the CI `release` job (TODO 287a): the date tag of the exe release and the "added" lines of its notes.
 // CLI: node tools/release-notes.mjs tag <tags.txt>             -> vYYYY.MM.DD (IST), vYYYY.MM.DD.2 ... when that day's tag exists
 //      node tools/release-notes.mjs notes <subjects.txt> <TODO.md> -> one "<id> <title>" line per TODO id in the commit subjects
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -14,6 +14,9 @@ export function releaseTag(tags, now = new Date()) {
   for (let n = 2; tags.includes(tag); n++) tag = `${base}.${n}`;
   return tag;
 }
+
+// The version the exe shows (TODO 433): a release build its tag, a PR build "dev-<short sha>", a local run "dev".
+export const appVersion = (tag, sha) => tag || (sha ? `dev-${sha.slice(0, 7)}` : 'dev');
 
 // subjects: `git log --format=%s <previous>..<sha>`, newest first; todoText: TODO.md.
 // A subject `TODO <id>...`, `<id>: ...`, `<id> fix2: ...` or `... (TODO <id>)` credits the exe that holds the code;
@@ -40,5 +43,10 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const [cmd, a, b] = process.argv.slice(2);
   if (cmd === 'tag') console.log(releaseTag(lines(a)));
   else if (cmd === 'notes') console.log(addedLines(lines(a), readFileSync(b, 'utf8')).join('\n'));
-  else { console.error('usage: node tools/release-notes.mjs tag <tags.txt> | notes <subjects.txt> <TODO.md>'); process.exit(1); }
+  else if (cmd === 'version') { // <out.js> <tag or ""> <sha or "">: bakes the version into the file the web imports
+    const v = appVersion(b, process.argv[5]);
+    writeFileSync(a, `export const VERSION = ${JSON.stringify(v)};\n`);
+    console.log(`Baked version ${v} into ${a}`);
+  }
+  else { console.error('usage: node tools/release-notes.mjs tag <tags.txt> | notes <subjects.txt> <TODO.md> | version <out.js> <tag> <sha>'); process.exit(1); }
 }

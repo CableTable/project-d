@@ -1,6 +1,7 @@
 // Project D — screen A: the sheet, step and repeat, layers. Layout maths is in layout.js (pure).
 import { h, icon as domIcon, svgIcon as icon } from './dom.js';
 import { numStepper } from './numstep.js';
+import { VERSION } from './version.js';
 import { attachCrosshair } from './crosshair.js';
 import { pickColour, swatches } from './colourpicker.js';
 import { recentColours, stripGroups } from './swatchstrip.js';
@@ -1306,6 +1307,8 @@ async function mayClose() {
 /** Wires the window's close (the exe) and a page unload (a browser) to mayClose. */
 function guardClose() {
   const t = window.__TAURI__, w = t && t.window && t.window.getCurrentWindow ? t.window.getCurrentWindow() : null;
+  document.title = `Project D ${VERSION}`;                          // the browser tab; the exe's own title bar is set below
+  w?.setTitle?.(document.title).catch(() => {});
   if (w && w.onCloseRequested) w.onCloseRequested(async (event) => { event.preventDefault(); if (await mayClose()) { minimisedPlan()?.stop(); await w.destroy(); } });   // a minimised Auto plan just stops
   window.addEventListener('beforeunload', (e) => { if (dirtyDocs().length) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => {                      // in the exe a reload would drop every tab with no question
@@ -3401,7 +3404,7 @@ function showAbout() {
   const close = h('button', { class: 'btn', type: 'button', 'data-testid': 'about-close' }, 'Close');
   close.addEventListener('click', finish);
   const dlg = h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'About Project D', 'data-testid': 'about-dialog' },
-    h('strong', null, 'Project D'), h('span', { class: 'lbl' }, 'Drawings (DXF, DWG, PDF) and layouts, in one portable program.'),
+    h('strong', null, 'Project D'), h('span', { class: 'lbl', 'data-testid': 'about-version' }, `Version ${VERSION}`), h('span', { class: 'lbl' }, 'Drawings (DXF, DWG, PDF) and layouts, in one portable program.'),
     h('span', { class: 'lbl', 'data-testid': 'about-dwg' }, 'DWG via LibreDWG (GPL-3.0-or-later), source: ', h('a', { href: LIBREDWG_URL, target: '_blank', rel: 'noopener' }, LIBREDWG_URL)),
     h('div', { class: 'row end' }, close));
   const back = h('div', { class: 'pop-back', 'data-testid': 'about-back' }, dlg);
