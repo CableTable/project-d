@@ -11147,6 +11147,32 @@ try {
     assert.equal(await p2.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(34, 41, 51)');
   });
 
+  await step('TODO 435: keyboard focus ring uses the accent colour in dark theme, not black', async () => {
+    const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();     // own page: a layout is open (the sheet fields are a panel input), whatever earlier steps left
+    await p.goto(URL_);
+    await p.getByTestId('new-layout').click();
+    await p.locator('[data-menu=View]').click();
+    await p.getByRole('menuitemcheckbox', { name: new RegExp('Theme: dark\\b') }).click();
+    const ring = () => p.evaluate(() => {
+      const e = document.activeElement, r = getComputedStyle(document.documentElement), n = e.closest('.numstep');
+      const s = getComputedStyle(n && e.tagName === 'INPUT' ? n : e, n && e.tagName === 'INPUT' ? '::after' : null);     // a number box draws its ring on its frame (.numstep:focus-within::after)
+      return { tag: e.tagName, tab: e.hasAttribute('data-ribbon-tab'), tool: e.classList.contains('tool'), colour: s.outlineColor, style: s.outlineStyle, accent: r.getPropertyValue('--accent').trim(), focus: r.getPropertyValue('--focus').trim() };
+    });
+    const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`; };
+    const tabTo = async (want) => { for (let i = 0; i < 120; i++) { await p.keyboard.press('Tab'); const s = await ring(); if (want(s)) return s; } throw new Error('Tab never reached the control'); };
+    await p.locator('[data-menu=View]').focus();
+    const tab = await tabTo((s) => s.tab);
+    const tool = await tabTo((s) => s.tool);
+    const input = await tabTo((s) => s.tag === 'INPUT');     // the sheet-size boxes in the right panel
+    for (const s of [tab, tool, input]) {
+      assert.notEqual(s.colour, 'rgb(0, 0, 0)'); assert.notEqual(s.style, 'none');
+      assert.ok([rgb(s.accent), rgb(s.focus)].includes(s.colour), `outline ${s.colour} is the accent ${s.accent} or --focus ${s.focus}`);
+    }
+    assert.equal(tool.colour, rgb(tool.focus), 'a control with no rule of its own gets the global --focus ring');
+    await p.screenshot({ path: shotDir + '/435-focus-dark.png' });
+    await p.context().close();
+  });
+
   await step('Parts library with no storage (private mode, blocked): a part is still kept in memory and the app says so; nothing breaks', async () => {
     const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const p2 = await ctx2.newPage();

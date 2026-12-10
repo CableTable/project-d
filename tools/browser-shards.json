@@ -190,6 +190,7 @@
   "Save a layout: a download with one INSERT per placed part and the settings in a hidden block; reopening it gives a layout tab with the same panel values and parts": 1.85,
   "dark theme changes the body background": 0.18,
   "prefers-color-scheme: dark is followed": 0.1,
+  "TODO 435: keyboard focus ring uses the accent colour in dark theme, not black": 1,
   "Parts library with no storage (private mode, blocked): a part is still kept in memory and the app says so; nothing breaks": 0.45,
   "review: status bar: GRID toggles the display; the layer shown is the selection's; no fixed Scale 1:1": 2.87,
   "review: ORTHO is a sticky Shift in Measure, Dimension and Set length; Shift still works": 0.41,
