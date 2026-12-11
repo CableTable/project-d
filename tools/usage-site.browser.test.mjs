@@ -127,6 +127,69 @@ const outlook = (page) => page.locator('#outlook-list .ud-outlook-name > span:la
 const openDetail = (page, id) => page.locator(`[data-dialog="${id}"]`).click();
 const closeDetail = (page, id) => page.locator(`#${id}`).getByRole('button', { name: 'Close' }).click();
 
+test('TODO 440b: pace waits, Rook wakes and the Work now kicker', async (t) => {
+  const shotDir = process.env.SHOTS_DIR || 'shots-440b';
+  mkdirSync(shotDir, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  t.after(() => browser.close());
+  const why = '<img src=x>';
+  const docs = {
+    waits: { rows: [
+      { account: 'rook', kind: 'wake', to: '2026-12-11T18:03:00+05:30', why },
+      { account: 'king', kind: 'pace', to: '2026-12-11T18:00:00+05:30', why: 'Ahead of pace' },
+      { account: 'bishop', kind: 'pace', to: '2026-12-11T17:00:00+05:30', why: 'Past wait' },
+    ] },
+    breaks: { rows: [{ account: 'King', from: '2026-12-11T17:15:00+05:30', to: '2026-12-11T17:45:00+05:30' }] },
+    limits: { rows: [{ agent: 'King', window: 'week', used_pct: '10' }] },
+  };
+  const { page, context, errors } = await openPage(browser, docs);
+  t.after(() => context.close());
+  await page.clock.install({ time: new Date('2026-12-11T17:30:00+05:30') });
+  await page.reload();
+  const kicker = page.locator('.ud-running .ud-kicker'), title = page.locator('#running-title'), detail = page.locator('#running-detail');
+  const chart = page.locator('#breaks-chart'), waitBars = chart.locator('.break-wait.break-bar');
+  const status = async (state, heading) => {
+    assert.equal((await kicker.textContent()).trim(), state);
+    assert.equal(await title.textContent(), heading);
+  };
+  await status('Waiting', 'Waiting till 18:00');
+  assert.deepEqual(await detail.locator('span').allTextContents(), ['King back on pace 18:00', `Rook wakes 18:03: ${why}`]);
+  assert.match(await page.locator('#outlook-list [data-account=King]').textContent(), /pace till 18:00/);
+  assert.doesNotMatch(await page.locator('#outlook-list [data-account=Bishop]').textContent(), /pace till/);
+  const kingLimits = page.locator('#agents .ud-limit-detail').nth(2);
+  assert.equal(await kingLimits.locator('.ud-hit').textContent(), 'break till Fri 17:45');
+  assert.equal(await kingLimits.getByText('pace till 18:00', { exact: true }).count(), 1);
+  assert.deepEqual(await waitBars.evaluateAll((bars) => bars.map((bar) => bar.dataset.account)), ['King', 'Rook']);
+  assert.equal(await chart.locator('.legend').getByText('pace (auto)', { exact: true }).isVisible(), true);
+  const [manual, automatic] = await chart.locator('.break-bar rect').evaluateAll((bars) => bars.map((bar) => Number(getComputedStyle(bar).opacity)));
+  assert.ok(automatic < manual, 'wait bars are lighter than manual breaks');
+  await waitBars.filter({ has: page.locator('title', { hasText: 'Wake at' }) }).press('Enter');
+  assert.match(await page.locator('#breaks-detail').textContent(), /<img src=x>$/);
+  assert.equal(await page.locator('#work img, #breaks img').count(), 0);
+  for (const [width, colorScheme] of [[390, 'light'], [1280, 'dark']]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    await fits(page);
+    const path = `${shotDir}/440b-${width}-${colorScheme}.png`;
+    await page.locator('#breaks').screenshot({ path });
+    assert.ok(readFileSync(path).length > 0);
+    t.diagnostic(path);
+  }
+
+  await page.evaluate(() => window.__emit('queue', { rows: [{ kind: 'build', id: 'king/440b', out: 'b-440b.jsonl', state: 'running' }] }));
+  await status('Running', 'King building 440b');
+  assert.doesNotMatch(await detail.textContent(), /Rook wakes/);
+  await page.evaluate(() => { window.__emit('queue', { rows: [] }); window.__emit('breaks', { rows: [] }); });
+  await status('Waiting', 'Waiting till 18:00');
+  assert.equal(await waitBars.count(), 2, 'waits keep the chart visible without manual breaks');
+  await page.clock.fastForward(34 * 60_000);
+  await status('Idle', 'Nothing running');
+  assert.equal(await detail.textContent(), '');
+  assert.doesNotMatch(await page.locator('#outlook-list').textContent(), /pace till/);
+  assert.equal(await chart.textContent(), 'No breaks planned');
+  assert.deepEqual(errors, []);
+});
+
 test('TODO 412b: one header, type scale, radii and agent hues on every tab', async (t) => {
   const shotDir = process.env.SHOTS_DIR || 'shots-412b';
   mkdirSync(shotDir, { recursive: true });

@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js';
 import { getFirestore, doc, collection, addDoc, onSnapshot, setDoc, serverTimestamp, getDocFromServer } from 'https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js';
-import { activeBreaks, fiveHourForecast, isClosed, isTodayIst, newestTime, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-window.js';
+import { activeBreaks, activeWaits, fiveHourForecast, isClosed, isTodayIst, newestTime, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-window.js';
 import { firebaseConfig } from './firebase-config.js';
 import { dailyTokens, niceStep } from './token-chart.js';
 
@@ -21,7 +21,7 @@ const compact = (n) => Intl.NumberFormat('en', { notation: 'compact', maximumFra
 const num = (x) => (x === '' || x == null || !Number.isFinite(Number(x)) ? null : Number(x));
 
 let data = { limits: [], runs: [], tickets: [], tokens: [], queue: [] };
-let queueNext = [], queueNextWords = [], queueNextFrom = '', queueUpdated = '', docs = {}; // docs: the `breaks`, `forhim` and `ci` docs, as uploaded
+let queueNext = [], queueNextWords = [], queueNextFrom = '', queueUpdated = '', docs = {}; // docs: `breaks`, `waits`, `forhim` and `ci`, as uploaded
 let workFoldOpen = false; // the Work card's "N earlier today" fold, kept across redraws
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = label(text); return e; };
 const mark = (e, src, field, where) => { e.dataset.source = src; e.dataset.field = field; if (where) e.dataset.where = where; return e; };
@@ -70,6 +70,7 @@ const icon = (name) => {
 };
 const until = (secs) => { const m = Math.max(0, Math.round((secs * 1000 - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' m' : m + ' m'; };
 const accountName = (name) => label(String(name).replace(/^pip$/i, 'Pip').replace(/^rowan$/i, 'Rowan')).toLowerCase();
+const displayAccount = (name) => ACCOUNTS.find((a) => accountName(a) === accountName(name)) ?? name;
 const hitLabel = (window, hit, reset, now) => {
   const outcome = (window === '5h' ? '5 h' : 'Week') + ' hits 100%';
   if (hit <= now) return reset > now ? outcome + ' before reset' : outcome;
@@ -97,6 +98,7 @@ function limitMeter(window, used, color) {
 
 function drawLimits(limits) {
   const now = Date.now(), breaks = activeBreaks(docs.breaks, now);
+  const waits = activeWaits(docs.waits, now);
   const box = document.getElementById('agents'), outlook = document.getElementById('outlook-list');
   const summaries = [];
   box.replaceChildren();
@@ -119,10 +121,17 @@ function drawLimits(limits) {
     // Colour = the outlook's own rule (`forecasts` above): 5 h hit or a hit time already past red, a future weekly hit amber, otherwise green.
     const tone = (window) => ['var(--color-bad)', 'var(--color-warn)'][forecasts.find((f) => f.window === window)?.rank] ?? 'var(--color-ok)';
     const meters = [];
-    summaries.push({ a, meters, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
+    const wait = waits.find((w) => w.kind === 'pace' && accountName(w.account) === name);
+    const paceTill = wait ? 'pace till ' + HM.format(wait.to) : '';
+    summaries.push({ a, meters, paceTill, rank: h5 || week ? 2 : 3, hit: Infinity, ...forecasts[0] });
     detail.append(lines);
     lines.append(el('h3', null, a));
-    if (!h5 && !week) { lines.append(el('p', 'ud-muted', 'no data')); box.append(detail); continue; }
+    if (!h5 && !week) {
+      lines.append(el('p', 'ud-muted', 'no data'));
+      if (paceTill) lines.append(el('p', 'ud-muted', paceTill));
+      box.append(detail);
+      continue;
+    }
     for (const [window, row, fc] of windows) {
       const [readingPct, resets] = row ? windowReading(a, row) : [];
       const used = Number.isFinite(readingPct) && row.used_pct !== '' && row.used_pct != null ? readingPct : null;
@@ -145,13 +154,14 @@ function drawLimits(limits) {
     const cap = num(week?.cap_pct), off = breaks.find((b) => accountName(b.account) === name);
     if (week) lines.append(mark(el('p', 'ud-muted', cap == null ? 'No cap today' : 'Today’s cap ' + cap + '%'), 'limits', 'cap_pct', wh(a, 'week')));
     if (off) lines.append(el('p', 'ud-hit', 'break till ' + noComma(WEEKDAY_HM.format(off.to))));
+    if (paceTill) lines.append(el('p', 'ud-muted', paceTill));
     const meterGroup = el('div', 'ud-limit-meters');
     meterGroup.append(...meters);
     detail.append(meterGroup);
     box.append(detail);
   }
   summaries.sort((a, b) => a.rank - b.rank || a.hit - b.hit);
-  outlook.replaceChildren(...summaries.map(({ a, meters, rank, hit, reset, estimate, window }) => {
+  outlook.replaceChildren(...summaries.map(({ a, meters, paceTill, rank, hit, reset, estimate, window }) => {
     const row = el('li', ['bad', 'warn', 'ok', 'muted'][rank]), dot = el('span', 'ud-status-dot');
     row.dataset.account = a;
     dot.setAttribute('aria-hidden', 'true');
@@ -159,11 +169,12 @@ function drawLimits(limits) {
     const name = el('span', 'ud-outlook-name'), line = el('span'), outcome = el('span', 'ud-outcome', window ? hitLabel(window, hit, reset, now) : rank === 2 ? 'On pace' : 'no data');
     if (estimate != null) outcome.title = noComma(IST.format(estimate));
     line.append(el('strong', null, a), ' · ', outcome);
+    if (paceTill) line.append(el('span', 'ud-muted', ' · ' + paceTill));
     name.append(dot, line);
     row.append(name, ...meters.map((meter) => meter.cloneNode(true)));
     return row;
   }));
-  drawBreaks(now);
+  drawBreaks(now, waits);
 }
 
 const BREAK_HOUR = 3600e3, BREAK_DAY = 24 * BREAK_HOUR, IST_OFFSET = 5.5 * BREAK_HOUR;
@@ -194,14 +205,16 @@ document.addEventListener('click', (event) => {
   if (!breaksDetail.hidden && !event.target.closest('.break-bar')) showBreakDetail('');
 });
 
-function drawBreaks(now) {
+function drawBreaks(now, waits = activeWaits(docs.waits, now)) {
   const week = upcomingBreaks(docs.breaks, now), today = istMidnight(now);
-  const weekEnd = Math.min(now + 7 * BREAK_DAY, Math.max(now + BREAK_DAY, ...week.map((b) => b.to)));
+  const waitBars = waits.map((w) => ({ ...w, account: displayAccount(w.account), from: now }));
+  const weekEnd = Math.min(now + 7 * BREAK_DAY, Math.max(now + BREAK_DAY, ...week.map((b) => b.to), ...waitBars.map((w) => w.to)));
   const lastDay = istMidnight(weekEnd - 1);
   const dayView = breakDay != null;
   if (dayView) breakDay = Math.max(today, Math.min(breakDay, lastDay));
   const start = dayView ? breakDay : now, end = dayView ? breakDay + BREAK_DAY : weekEnd;
   const list = dayView ? upcomingBreaks(docs.breaks, start, end) : week;
+  list.push(...waitBars.filter((w) => w.from < end && w.to > start));
   const date = dayView ? noComma(WORK_DATE.format(start)) : '';
   breaksNav.hidden = !dayView;
   if (breaksDate.textContent !== date) breaksDate.textContent = date;
@@ -222,7 +235,16 @@ function drawBreaks(now) {
     ...ACCOUNTS.filter((a) => a !== 'Knight' || list.some((b) => accountName(b.account) === 'knight')),
     ...new Set(list.map((b) => b.account).filter((n) => !ACCOUNTS.some((a) => accountName(a) === accountName(n)))),
   ];
-  const W = Math.max(dayView ? 310 : 260, breaksBox.clientWidth), left = 52, right = W - (dayView ? 18 : 8), top = 26, rowH = dayView ? 38 : 28;
+  const waitLanes = new Map(), nextWaitLane = new Map();
+  if (!dayView) for (const b of list) {
+    const account = accountName(b.account);
+    if (!b.kind) { nextWaitLane.set(account, 22); continue; }
+    const lane = nextWaitLane.get(account) ?? 5;
+    waitLanes.set(b, lane);
+    nextWaitLane.set(account, lane + 12);
+  }
+  const W = Math.max(dayView ? 310 : 260, breaksBox.clientWidth), left = 52, right = W - (dayView ? 18 : 8), top = 26;
+  const rowH = dayView ? 38 : Math.max(28, ...nextWaitLane.values());
   const H = top + Math.max(1, accounts.length) * rowH + 4;
   const x = (t) => left + (Math.min(Math.max(t, start), end) - start) / (end - start) * (right - left);
   const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': dayView ? `${date}, breaks in IST` : 'Breaks per account, from now, in IST' }, breaksBox);
@@ -278,15 +300,17 @@ function drawBreaks(now) {
 
   let detailVisible = false;
   list.forEach((b, i) => {
-    // Each break gets its own lane in the day view so short labels can stay readable.
+    // Separate lanes keep day labels readable and overlapping waits clickable in the week view.
     const row = dayView ? i : accounts.findIndex((n) => accountName(n) === accountName(b.account));
-    const x0 = Math.min(x(b.from), right - 3), width = Math.max(3, x(b.to) - x0), y = top + row * rowH + 4;
+    const waitLane = waitLanes.get(b) ?? 0;
+    const x0 = Math.min(x(b.from), right - 3), width = Math.max(3, x(b.to) - x0), y = top + row * rowH + 4 + waitLane;
     const color = AGENT_COLOR[ACCOUNTS.find((a) => accountName(a) === accountName(b.account))] || 'var(--color-fg-muted)';
-    const text = noComma(WEEKDAY_HM.format(b.from)) + ' - ' + noComma(WEEKDAY_HM.format(b.to));
+    const to = noComma(WEEKDAY_HM.format(b.to));
+    const text = b.kind ? (b.kind === 'pace' ? 'Pace till ' : 'Wake at ') + to : noComma(WEEKDAY_HM.format(b.from)) + ' - ' + to;
     const title = text + ' IST' + (b.why ? ' · ' + b.why : ''), detail = b.account + ' · ' + title;
-    const key = JSON.stringify([b.account, b.from]);
-    const bar = svg('g', { class: 'break-bar', 'data-account': b.account, 'data-break-key': key, role: 'button', tabindex: 0, 'aria-label': detail }, chart);
-    svg('rect', { x: x0, y, width, height: 20, rx: 4, fill: color }, bar);
+    const key = JSON.stringify(b.kind ? [b.account, b.kind, b.to] : [b.account, b.from]);
+    const bar = svg('g', { class: b.kind ? 'break-bar break-wait' : 'break-bar', 'data-account': b.account, 'data-break-key': key, role: 'button', tabindex: 0, 'aria-label': detail }, chart);
+    svg('rect', { x: x0, y, width, height: waitLane ? 10 : 20, rx: 4, fill: color }, bar);
     svg('title', {}, bar, title);
     const toggle = () => showBreakDetail(breaksDetail.textContent === detail ? '' : detail);
     bar.addEventListener('click', toggle);
@@ -297,14 +321,25 @@ function drawBreaks(now) {
     });
     detailVisible ||= breaksDetail.textContent === detail;
     if (dayView) {
-      const range = dayTime(Math.max(b.from, start)) + '-' + dayTime(Math.min(b.to, end));
-      const short = width < 74;
+      const endTime = dayTime(Math.min(b.to, end));
+      const range = b.kind ? endTime : dayTime(Math.max(b.from, start)) + '-' + endTime;
+      const short = b.kind || width < 74;
       svg('text', { class: short ? 'break-text break-short' : 'break-text', x: short ? Math.min(x0, right - 62) : x0 + width / 2, y: y + (short ? 32 : 14), 'text-anchor': short ? 'start' : 'middle' }, bar, range);
-    } else if (width > 110) {
+    } else if (!b.kind && width > 110) {
       svg('text', { class: 'break-text', x: x0 + 6, y: y + 14 }, bar, text);
     }
     if (key === focusedBar) bar.focus({ preventScroll: true });
   });
+  if (list.some((b) => b.kind)) {
+    const legend = el('div', 'legend');
+    for (const text of ['break', 'pace (auto)']) {
+      const item = el('span'), swatch = el('i', text === 'break' ? null : 'break-wait');
+      swatch.style.backgroundColor = 'var(--color-fg-muted)';
+      item.append(swatch, text);
+      legend.append(item);
+    }
+    breaksBox.append(legend);
+  }
   if (!detailVisible) showBreakDetail('');
   if (dayView && !list.length) breaksBox.append(el('p', 'ud-muted', 'No breaks this day'));
 }
@@ -618,7 +653,34 @@ paceOn.addEventListener('click', () => sendPace(null));
 document.getElementById('questions').append(runBox, paceBox);
 drawRunAsks(); drawPace();
 
+function drawRunning() {
+  const jobs = data.queue.filter((row) => row.state === 'running');
+  const first = jobs.length ? queueParts(jobs.at(-1)) : null;
+  const waits = first ? [] : activeWaits(docs.waits);
+  const kicker = document.getElementById('running-kicker'), detail = document.getElementById('running-detail');
+  const state = first ? 'Running' : waits.length ? 'Waiting' : 'Idle';
+  kicker.dataset.state = state;
+  kicker.lastElementChild.textContent = state;
+  const title = first ? todoTitle(first.base, false).slice(3) : '';
+  document.getElementById('running-title').textContent = first
+    ? sentence(label(cutSha(title || first.text)))
+    : waits.length ? 'Waiting till ' + HM.format(waits[0].to) : 'Nothing running';
+  if (waits.length) {
+    detail.replaceChildren(...waits.map(({ account, kind, to, why }) => {
+      const line = el('span'), time = HM.format(to);
+      line.textContent = kind === 'pace' ? `${displayAccount(account)} back on pace ${time}` : `Rook wakes ${time}: ${why}`;
+      return line;
+    }));
+    return;
+  }
+  const jobDetail = first && title ? first.text.replace(/^(\S+) (\w)/, (match, account, letter) =>
+    account === first.who ? account + ' · ' + letter.toUpperCase() : match) : '';
+  const more = jobs.length > 1 ? '+' + (jobs.length - 1) + ' running' : '';
+  detail.textContent = label(cutSha([jobDetail, more].filter(Boolean).join(' · ')));
+}
+
 function renderWork() {
+  drawRunning();
   const queue = document.getElementById('work-list'), today = document.getElementById('done-list');
   const old = today.querySelector('details.ud-fold'); if (old) workFoldOpen = old.open;
   queue.replaceChildren(); today.replaceChildren();
@@ -637,13 +699,7 @@ function renderWork() {
   };
   const now = rows.filter(running), next = queueNext.map(String), done = rows.filter((row) => !running(row) && isTodayIst(row.ended));
   const nextTitle = (id, i) => todoTitle(id).slice(3) || cutWords(String(queueNextWords[i] || '').trim());
-  const first = now.length ? queueParts(now[0]) : null, nextSummary = document.getElementById('next-summary');
-  const title = first ? todoTitle(first.base, false).slice(3) : '';
-  document.getElementById('running-title').textContent = first ? sentence(label(cutSha(title || first.text))) : 'Nothing running';
-  const jobDetail = first && title ? first.text.replace(/^(\S+) (\w)/, (match, account, letter) =>
-    account === first.who ? account + ' · ' + letter.toUpperCase() : match) : '';
-  const more = now.length > 1 ? '+' + (now.length - 1) + ' running' : '';
-  document.getElementById('running-detail').textContent = label(cutSha([jobDetail, more].filter(Boolean).join(' · ')));
+  const nextSummary = document.getElementById('next-summary');
   document.getElementById('queue-link').firstChild.textContent = 'Full queue' + (next.length ? ' · ' + next.length + ' next ' : ' ');
   nextSummary.replaceChildren(...(next.length
     ? [el('span', 'ud-muted', cutSha(next[0])), el('strong', null, cutSha(nextTitle(next[0], 0)))]
@@ -753,7 +809,7 @@ function showStatus() {
   else if (pending?.requestedAt != null && errorAt > pending.requestedAt) finishUpdate('');
 }
 setInterval(showStatus, 10_000);
-setInterval(() => { drawDispatch(); drawLimits(data.limits); drawPace(); }, 60_000); // a break ends on its own
+setInterval(() => { drawRunning(); drawDispatch(); drawLimits(data.limits); drawPace(); }, 60_000); // breaks and waits end on their own
 
 if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
   message.textContent = 'Setup needed: fill the placeholders in firebase-config.js.';
@@ -795,7 +851,7 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
     draw(); finishUpdate(user ? 'Loading…' : 'Sign in to see usage.');
     dashboard.hidden = pageTabs.hidden = true; signin.hidden = !!user; signout.hidden = !user; showStatus();
     if (!user) return;
-    for (const name of ['limits', 'runs', 'todo', 'tickets', 'queue', 'tokens', 'rook', 'release', 'breaks', 'forhim', 'ci', 'status']) {
+    for (const name of ['limits', 'runs', 'todo', 'tickets', 'queue', 'tokens', 'rook', 'release', 'breaks', 'waits', 'forhim', 'ci', 'status']) {
       subscriptions.push(onSnapshot(doc(db, 'usage', name), { includeMetadataChanges: true }, (snapshot) => {
         if (snapshot.metadata.fromCache) return;
         allowed = true; dashboard.hidden = pageTabs.hidden = false;
@@ -806,11 +862,12 @@ if (Object.values(firebaseConfig).some((v) => v.includes('<'))) {
         else if (name === 'todo') drawTodo(value.sections || []);
         else if (name === 'rook') drawRookStuck(value);
         else if (name === 'release') drawRelease(value);
-        else if (['breaks', 'forhim', 'ci'].includes(name)) docs[name] = value;
+        else if (['breaks', 'waits', 'forhim', 'ci'].includes(name)) docs[name] = value;
         else data[name] = (value.rows || []).map((r) => (r.agent === 'Pip' ? { ...r, agent: 'Bishop' } : r)); // rows uploaded before the rename
         if (name === 'tickets') drawTickets();
         if (name === 'queue') { queueNext = Array.isArray(value.next) ? value.next : []; queueNextWords = Array.isArray(value.nextWords) ? value.nextWords : []; queueNextFrom = value.nextFrom; queueUpdated = value.updated; }
         if (name === 'queue' || name === 'todo') renderWork(); // a TODO upload can fill in titles
+        if (name === 'waits') drawRunning();
         if (name === 'forhim') {
           drawQuestions();
           // He answers from the phone: with a question to answer, Questions comes up first (not remembered as his tab); a count-only doc has none.

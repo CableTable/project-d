@@ -4,6 +4,8 @@ Project D's own words, based on the project docs and names in `web/`; `DECISIONS
 
 **Browser shard**: One contiguous run of browser-suite steps, balanced by measured time and run independently with its own server port, browser, page and screenshot subfolder. Four shards run together locally and in CI. Where: `browser.test.mjs`, `tools/browser-shards.json`.
 
+**Pace wait**: The time until an account that is ahead of pace can resume. The usage page shows it in Work now, Limit outlook and Breaks. A **Rook wake** is a scheduled time for Rook to resume work on a named item. Both come from `usage/waits`.
+
 ## App
 
 **PDF-compatible Illustrator file**: An `.ai` saved with Illustrator's Create PDF Compatible File option. Open imports its PDF artwork as a drawing, with one layer per outline colour; Save writes a DXF. Where: `DECISIONS.md`, Illustrator and PDF colours (TODO 300).
