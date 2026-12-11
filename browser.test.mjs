@@ -5411,8 +5411,8 @@ try {
     const f = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     const prompt = () => t('cmd-prompt').textContent();
     const values = () => Promise.all(['sheetW', 'gripLeft', 'sheetH'].map((k) => f(k).inputValue()));
-    await layoutTab(); await t('ptab-drawing').click();
-    // 438d1: the strip is the Sheet section, the first on the Properties tab (no longer pinned above the tabs)
+    await layoutTab(); await t('ptab-step').click();
+    // 438d1: the strip is the Sheet section, the first in the panel on every layout tab (no longer pinned above the tabs)
     const box = await t('size-strip').boundingBox(), tabs = await page.locator('.panel .panel-top').boundingBox();
     assert.ok(await t('size-strip').isVisible() && box.y >= tabs.y + tabs.height - 1, 'strip on screen, inside the panel under the docker tabs');
     // TODO 364a: the strip holds the sheet size; the grippers are on the Print layout tab, next to the gaps
@@ -11708,12 +11708,13 @@ try {
     try {
       const scroll = page.locator('.panel-scroll'), panel = page.locator('aside.panel');
       const read = () => scroll.evaluate((n) => {
-        const secs = [...n.querySelectorAll('[data-docker=drawing] > section:not([hidden])')];
+        const secs = [...n.querySelectorAll(':scope > section:not([hidden]), [data-docker=drawing] > section:not([hidden])')];
         return { heads: secs.map((s) => s.querySelector('h2.sec').textContent), scrolls: n.scrollHeight > n.clientHeight + 1, bottom: secs.at(-1).getBoundingClientRect().bottom, box: n.getBoundingClientRect().bottom };
       });
+      await page.waitForFunction(() => Math.abs(document.querySelector('aside.panel').getBoundingClientRect().width - 410) < 6);
       const r = await read();
       assert.deepEqual(r.heads, ['Sheet', 'Selected part', 'Arrange', 'Plan', 'Properties'], 'the panel order (Select is the folded section inside Properties)');
-      assert.equal(await panelControl(page, t('prop-qselect')).count(), 1, 'Select is the last section');
+      assert.equal(await scroll.evaluate((n) => [...n.querySelectorAll('[data-docker=drawing] > section:not([hidden])')].at(-1).querySelector('[data-testid=prop-qselect]') !== null), true, 'Select (Quick select) is inside the last section');
       assert.equal(r.scrolls, false, `no scroll: ${JSON.stringify(r)}`);
       assert.ok(r.bottom <= r.box + 0.5, `the last section is inside the panel: ${JSON.stringify(r)}`);
       mkdirSync('shots-438d1', { recursive: true });

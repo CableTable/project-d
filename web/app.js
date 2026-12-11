@@ -2731,11 +2731,11 @@ function buildPanel() {
     h('div', { class: 'btnrow wrap' },
       h('button', { class: 'btn sm', type: 'button', 'data-testid': 'plan-autoplan', title: 'Search ups, gaps and grippers for the best print sizes', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
       h('button', { class: 'btn sm', type: 'button', 'data-testid': 'plan-step', title: 'Step and repeat: the grid settings on the Print layout tab', onclick: () => DO.step() }, 'Step and repeat')));
-  ui.dockerPanes.drawing.append(ui.sheetPanel, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.planSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
+  ui.dockerPanes.drawing.append(ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.planSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
   ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, ui.gapSec, buildSizeSection(), ui.stepFoot);
-  ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
+  ui.panelScroll.replaceChildren(ui.sheetPanel, ...Object.values(ui.dockerPanes));       // 438d1: Sheet is on every layout tab
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
   ui.panelHide = h('button', { class: 'panel-hide', type: 'button', title: 'Hide panel', 'aria-label': 'Hide panel', 'data-testid': 'panel-hide', onclick: toggleProps }, domIcon('close', 12));
