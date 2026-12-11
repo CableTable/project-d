@@ -5264,7 +5264,7 @@ try {
   }, { needs: ['a DXF opens on a drawing tab (no sheet); Add to layout makes a layout tab and the part fills Step and repeat'] });
 
   await step('layout: menu bar, rail tools in order, layers', async () => {
-    assert.deepEqual(await page.locator('.menubar .menu').allTextContents(), ['File', 'Edit', 'View', 'Draw', 'Modify', 'Arrange', 'Format', 'Layout', 'Tools', 'Help']);
+    assert.deepEqual(await page.locator('.menubar .menu').allTextContents(), ['File', 'Edit', 'View', 'Draw', 'Modify', 'Object', 'Format', 'Layout', 'Tools', 'Help']);
     const labels = await page.locator('nav[aria-label=Tools] button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')));
     assert.equal(labels.length, 23); assert.equal(labels[labels.indexOf('Polyline') + 1], 'Pen'); assert.ok(labels.includes('Shape')); assert.equal(labels[0], 'Select'); assert.equal(labels.at(-1), 'Measure');
     assert.equal(labels[labels.indexOf('Offset') - 1], 'Shape');
@@ -5282,7 +5282,11 @@ try {
     });
     return { name: dl.suggestedFilename(), text: readFileSync(await dl.path(), 'latin1') };
   };
-  const menuItem = async (menu, item) => { await page.locator(`[data-menu=${menu}]`).click(); await page.getByRole(item.startsWith('Theme:') ? 'menuitemcheckbox' : 'menuitem', { name: item.startsWith('Theme:') ? new RegExp(item + '\\b') : item, exact: true }).click(); };
+  const menuItem = async (menu, item) => {
+    const via = item.startsWith('Shaping: ') ? ['Shaping', item.slice(9)] : menu === 'Object' && item.startsWith('Centre ') ? ['Centre on page', item] : null;       // 438b: Shaping and Centre on page are the Object menu's submenus
+    await page.locator(`[data-menu=${menu}]`).click();
+    if (via) { await page.getByRole('menuitem', { name: via[0], exact: true }).click(); await page.getByRole('menuitem', { name: via[1], exact: true }).click(); return; }
+    await page.getByRole(item.startsWith('Theme:') ? 'menuitemcheckbox' : 'menuitem', { name: item.startsWith('Theme:') ? new RegExp(item + '\\b') : item, exact: true }).click(); };
   const menuItems = async (menu) => {
     await page.locator(`[data-menu=${menu}]`).click();
     return page.locator('.dropdown button').evaluateAll((bs) => Object.fromEntries(bs.map((b) => {
@@ -7726,8 +7730,9 @@ try {
       await q('contour-close').click(); await p.keyboard.press('Control+z');
       // The smaller outline is picked last: chain expansion must retain Trim's target.
       await pick(230, 130); await pick(100, 120, 'Shift'); await connected(100, 120); await count(8);
-      await p.locator('[data-menu=Modify]').click();
-      await p.getByRole('menuitem', { name: 'Shaping: Trim', exact: true }).click();
+      await p.locator('[data-menu=Object]').click();
+      await p.getByRole('menuitem', { name: 'Shaping', exact: true }).click();
+      await p.getByRole('menuitem', { name: 'Trim', exact: true }).click();
       assert.match(await q('cmd-prompt').textContent(), /^Trim: 2 outlines → 1 outline, area 4500\.00 mm²/);
       assert.deepEqual(errs, []);
     } finally { await context.close(); }
@@ -16009,17 +16014,17 @@ try {
     await page.locator('.panel-scroll').evaluate((e) => { e.scrollTop = 0; });
   });
 
-  await step('TODO 37: Group / Ungroup / Lock are in the Layout menu; group and lock are named in Undo history; screenshots of a group', async () => {
+  await step('TODO 37: Group / Ungroup / Lock are in the Object menu; group and lock are named in Undo history; screenshots of a group', async () => {
     await fourParts();
     await dragMm([40, 500], [960, 150]);
-    await menuItem('Layout', 'Group');
+    await menuItem('Object', 'Group');
     assert.equal(await t('pp-name').textContent(), 'Group of 3');
-    await page.locator('[data-menu=Layout]').click();
+    await page.locator('[data-menu=Object]').click();
     assert.deepEqual(await page.locator('.dropdown button').evaluateAll((bs) => bs.map((b) => [b.firstChild.textContent, b.disabled])).then((r) => r.filter((x) => /Group|Ungroup|Lock|Unlock/.test(x[0]))),
       [['Group', true], ['Ungroup', false], ['Lock', false], ['Unlock', true]]);
     await page.keyboard.press('Escape');
-    await menuItem('Layout', 'Lock');
-    await menuItem('Layout', 'Unlock');
+    await menuItem('Object', 'Lock');
+    await menuItem('Object', 'Unlock');
     await menuItem('Edit', 'Undo history…'); await t('hist-dialog').waitFor();
     const rows = await page.locator('[data-testid=hist-row] > span:last-child').allTextContents();
     assert.ok(rows.some((r) => /Group 3 parts/.test(r)) && rows.some((r) => /Lock 3 parts/.test(r)) && rows.some((r) => /Unlock 3 parts/.test(r)), rows.join(' | '));
@@ -18548,7 +18553,7 @@ try {
     assert.deepEqual(before.entities.map((e) => e.type), ['LWPOLYLINE', 'LWPOLYLINE', 'TEXT']);
     assert.equal(before.entities[2].r.v[before.entities[2].r.c.indexOf(1)], 'C', 'invisible searchable A is not imported over its strokes');
     await page.keyboard.press('Control+a');
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     await page.waitForFunction(() => /1 text →/.test(document.querySelector('[data-testid=cmd-prompt]').textContent), null, { timeout: 15000 });
     const outlined = await savedDoc();
     assert.deepEqual(outlined.entities.slice(0, 2), before.entities.slice(0, 2), 'original letter strokes stay once');
@@ -18558,7 +18563,7 @@ try {
       await page.screenshot({ path: `${shotDir}/s17-115-outlines-${theme}.png` });
     }
     await menuItem('View', 'Theme: light');
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     assert.deepEqual((await savedDoc()).entities, outlined.entities, 'running again adds no second copy');
     await page.keyboard.press('Escape'); await page.keyboard.press('Control+z');
     assert.deepEqual((await savedDoc()).entities, before.entities, 'one Undo restores the visible text and the original strokes');
@@ -26664,7 +26669,7 @@ try {
   const styleStore = () => page.evaluate(() => JSON.parse(localStorage.getItem('pd-dimstyles') || 'null'));
   await step('dimension styles: the new Format menu opens the dialog with the Standard style (arrow 2.50, text 3.50, Decimals 0.00, gap 0.80, Follow, Above), a live preview and a caption', async () => {
     await openGrips(dimDoc(), 'styles.dxf');
-    assert.deepEqual(await page.locator('.menubar .menu').allTextContents(), ['File', 'Edit', 'View', 'Draw', 'Modify', 'Arrange', 'Format', 'Layout', 'Tools', 'Help']);
+    assert.deepEqual(await page.locator('.menubar .menu').allTextContents(), ['File', 'Edit', 'View', 'Draw', 'Modify', 'Object', 'Format', 'Layout', 'Tools', 'Help']);
     await openStyle();
     assert.deepEqual(await styleFields(), { arrow: '2.50', text: '3.50', dp: '2', gap: '0.80', units: 'ds-units-follow', pos: 'ds-pos-above' });
     assert.equal(await t('ds-preset').inputValue(), 'Standard'); assert.deepEqual(await t('ds-preset').locator('option').allTextContents(), ['Standard']);
@@ -32598,7 +32603,7 @@ try {
     } finally { await c.close(); }
   });
 
-  await step('TODO 53: Text to outlines (Modify menu, TXO): closed polylines in the text\'s place and size, one undo; the Windows font file when it can be read, the bundled Liberation Sans (named in the message) when not; "Select text" prompt', async () => {
+  await step('TODO 53: Text to outlines (Object menu, TXO): closed polylines in the text\'s place and size, one undo; the Windows font file when it can be read, the bundled Liberation Sans (named in the message) when not; "Select text" prompt', async () => {
     const txoDone = async (which) => { try { await page.waitForFunction(() => /→/.test(document.querySelector('[data-testid=cmd-prompt]').textContent), null, { timeout: 15000 }); } catch (e) { throw new Error('run ' + which + ': no result; the prompt says: ' + (await prompt()) + ' / console: ' + errors.join(' | ')); } };
     const theme = async (name) => { await menuItem('View', 'Theme: ' + name); await page.waitForTimeout(150); };
     await closeTabs(/./); await t('new-tab').click();
@@ -32608,11 +32613,11 @@ try {
     assert.equal(await entCount(), 1);
     await page.screenshot({ path: shotDir + '/txo-before-light.png' });
     await theme('dark'); await page.screenshot({ path: shotDir + '/txo-before-dark.png' }); await theme('light');
-    // the Modify menu lists it, with its alias
-    await page.locator('[data-menu=Modify]').click();
+    // the Object menu lists it (it moved from Modify, 438b), with its alias
+    await page.locator('[data-menu=Object]').click();
     assert.deepEqual(await page.getByRole('menuitem').allTextContents().then((a) => a.filter((x) => /outlines/.test(x))).then((a) => a.map((x) => x.replace(/\s+/g, ' ').trim())), ['Text to outlinesTXO']);
     await page.screenshot({ path: shotDir + '/txo-menu-light.png' });
-    await theme('dark'); await page.locator('[data-menu=Modify]').click(); await page.screenshot({ path: shotDir + '/txo-menu-dark.png' }); await page.keyboard.press('Escape'); await theme('light');
+    await theme('dark'); await page.locator('[data-menu=Object]').click(); await page.screenshot({ path: shotDir + '/txo-menu-dark.png' }); await page.keyboard.press('Escape'); await theme('light');
     await page.locator('[data-tool=select]').click(); await page.keyboard.press('Control+a');                  // Esc let go of the text: select it again
     const t0 = (await savedDoc()).entities[0], ax = fieldOf(t0, 10), ay = fieldOf(t0, 20);       // where the text is, as saved
     // the app: C:\Windows\Fonts is read through Tauri's fs (here a stub that has only the Segoe UI file)
@@ -32622,13 +32627,13 @@ try {
       window.__fontDenied = true;
       window.__TAURI__ = { fs: { readFile: async (p) => { window.__fontReads.push(p); if (!window.__fontDenied && /segoeui\.ttf$/.test(p)) return b; throw new Error('forbidden path: ' + p); } } };
     });
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     await txoDone('83 bundled');
     assert.equal(await prompt(), '1 text → 8 outlines. Could not find a font file. Used the fallback font: Segoe UI → Liberation Sans. Ctrl+Z takes them back', 'TODO 83: a denied Windows read still loads the embedded font');
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+a');
     await page.evaluate(() => { window.__fontDenied = false; window.__fontReads.length = 0; });
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     await txoDone(1);
     assert.equal(await prompt(), '1 text → 8 outlines. Ctrl+Z takes them back', 'B has two counters, O one: three letters, eight outlines; no fallback named');
     assert.deepEqual(await page.evaluate(() => window.__fontReads), ['C:/Windows/Fonts/segoeui.ttf']);
@@ -32652,7 +32657,7 @@ try {
     await page.mouse.click(500, 700); await t('text-editor').waitFor(); await page.keyboard.type('AB'); await page.keyboard.press('Enter');      // an empty spot: the text tool edits a text it is clicked on, and BOB is right there
     assert.equal(await entCount(), 2, 'AB is a new text, not typed into BOB');
     await page.locator('[data-tool=select]').click();                                       // the text tool's own prompt would cover the message
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     await txoDone(2);
     assert.equal(await prompt(), '1 text → 5 outlines. Could not find a font file. Used the fallback font: Arial → Liberation Sans. Ctrl+Z takes them back');
     await page.keyboard.press('Control+z');
@@ -33469,7 +33474,7 @@ try {
     assert.equal((await histLabels()).at(-1), 'Move Dial');
     await undo(); assert.deepEqual(await pos(), [x0, y0], 'one Undo takes the move back');
     // a locked part is refused with the usual words
-    await menuItem('Layout', 'Lock');
+    await menuItem('Object', 'Lock');
     await typeCmd('move'); await typeCmd('0,0'); await typeCmd('50,0');
     assert.deepEqual(await pos(), [x0, y0], 'locked: not moved');
     const lockedScale = await placedNow();
@@ -33481,7 +33486,7 @@ try {
     assert.deepEqual(scaledCopy.slice(0, -1), lockedScale, 'Scale Copy keeps the locked original');
     assert.equal(scaledCopy.at(-1).sc, 2); assert.equal(Boolean(scaledCopy.at(-1).lock), false);
     await undo(); assert.deepEqual(await placedNow(), lockedScale, 'one Undo removes the scaled copy');
-    await menuItem('Layout', 'Unlock');
+    await menuItem('Object', 'Unlock');
     // Copy: the original stays, one more part
     await typeCmd('copy'); await typeCmd('0,0'); await typeCmd('0,100');
     assert.equal(await nParts(), n0 + 1, 'a copy is placed'); assert.equal((await histLabels()).at(-1), 'Copy Dial');
@@ -33859,23 +33864,24 @@ try {
     assert.ok(near(back.x, was.x, 2) && near(back.y, was.y, 2), 'the end is back');
     // Shaping: the two rectangles weld into one outline; Keep originals adds it on top
     const pickBoth = async () => { await page.keyboard.press('Escape'); await click(50, 340); await click(220, 360, { shift: true }); await page.waitForFunction(() => document.querySelectorAll('[data-group=tools] .sel-box').length === 2); };
+    const keepOriginals = async () => { await page.locator('[data-menu=Object]').click(); await page.getByRole('menuitem', { name: 'Shaping', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: /Keep originals$/ }).click(); };       // 438b: Keep originals is the Shaping submenu's tick item
     await pickBoth();
-    await menuItem('Modify', 'Shaping: Weld');
+    await menuItem('Object', 'Shaping: Weld');
     assert.match(await prompt(), /^Weld: 2 outlines → 1 outline/);
     assert.equal(await nParts(), n0 + 2, 'two rectangles became one object'); assert.equal((await histLabels()).at(-1), 'Weld');
     await undo(); assert.equal(await nParts(), n0 + 3);
-    await page.locator('[data-menu=Modify]').click(); await page.getByRole('menuitemcheckbox', { name: /Shaping: Keep originals$/ }).click();
-    await pickBoth(); await menuItem('Modify', 'Shaping: Weld');
+    await keepOriginals();
+    await pickBoth(); await menuItem('Object', 'Shaping: Weld');
     assert.equal(await nParts(), n0 + 4, 'Keep originals: the result is added on top');
     await undo(); assert.equal(await nParts(), n0 + 3);
-    await page.locator('[data-menu=Modify]').click(); await page.getByRole('menuitemcheckbox', { name: /Shaping: Keep originals$/ }).click();
-    await pickBoth(); await menuItem('Modify', 'Shaping: Weld');
+    await keepOriginals();
+    await pickBoth(); await menuItem('Object', 'Shaping: Weld');
     assert.equal(await nParts(), n0 + 2);
     // a placed part: refused, nothing changes
     const nl = (await histLabels()).length;
     await page.keyboard.press('Escape');
     await page.locator('[data-group=parts] .part-hit:not(.ob)').first().click({ force: true });
-    await menuItem('Modify', 'Shaping: Weld');
+    await menuItem('Object', 'Shaping: Weld');
     assert.match(await prompt(), /Weld works on layout objects, not placed parts/);
     assert.equal(await nParts(), n0 + 2); assert.deepEqual(await pos(), p0); assert.equal((await histLabels()).length, nl);
     await shotBoth('layout-object-grips');
@@ -35510,14 +35516,14 @@ try {
     addEntities(doc, dxfInsert('Plate', 100, 100, { layer: 'Cut', rot: 90 }));
     await open(doc, 'breakapart-block.dxf'); await waitSel('1 selected');
     for (const th of ['light', 'dark']) {
-      await menuItem('View', 'Theme: ' + th); await page.locator('[data-menu=Modify]').click();
+      await menuItem('View', 'Theme: ' + th); await page.locator('[data-menu=Object]').click();
       const item = page.getByRole('menuitem', { name: 'Break Apart', exact: true });
       assert.equal(await item.locator('.hint').textContent(), 'Ctrl+K');
       assert.match(await item.getAttribute('title'), /Ctrl\+K/);
       const labels = await page.locator('.dropdown button').evaluateAll((es) => es.map((e) => e.firstChild.textContent));
-      assert.equal(labels.indexOf('Break Apart'), labels.indexOf('Explode') + 1);
+      assert.equal(labels.indexOf('Break Apart'), labels.indexOf('Combine') + 1);       // 438b: Break Apart moved to Object, after Combine
       await page.screenshot({ path: `${shotDir}/breakapart-menu-${th}.png` });
-      await page.locator('[data-menu=Modify]').click();
+      await page.locator('[data-menu=Object]').click();
     }
     for (const key of [true, false]) {
       await run(key); assert.match(await prompt(), /^Break Apart: 2 outlines are separate/);
@@ -35535,7 +35541,7 @@ try {
       }
       await page.keyboard.press('Control+z'); assert.equal(await entCount(), 1); await waitSel('1 selected');
     }
-    await menuItem('Modify', 'Break Apart'); await waitSel('2 selected');
+    await menuItem('Object', 'Break Apart'); await waitSel('2 selected');
     await page.keyboard.press('Control+z'); await waitSel('1 selected');
     await closeTabs(/./);
 
@@ -35562,7 +35568,7 @@ try {
       assert.equal(await t('sel-readout').textContent(), 'Group of 2');
       assert.equal(await page.locator('[data-group=tools] .group-tag').count(), 1);
     }
-    await menuItem('Layout', 'Lock'); await run(true);
+    await menuItem('Object', 'Lock'); await run(true);
     assert.match(await prompt(), /group is locked/);
     assert.equal(await t('sel-readout').textContent(), 'Group of 2');
     await closeTabs(/./);
@@ -35826,14 +35832,14 @@ try {
     // a box pick: the last in the selection (the topmost in draw order) decides; the menu and the ribbon list Combine beside Break Apart
     await box(10, 10, 160, 110); await waitSel('3 selected');
     for (const th of ['light', 'dark']) {
-      await menuItem('View', 'Theme: ' + th); await page.locator('[data-menu=Modify]').click();
+      await menuItem('View', 'Theme: ' + th); await page.locator('[data-menu=Object]').click();
       const item = page.getByRole('menuitem', { name: 'Combine', exact: true });
       assert.equal(await item.locator('.hint').textContent(), 'Ctrl+L');
       assert.match(await item.getAttribute('title'), /Ctrl\+L/);
       const labels = await page.locator('.dropdown button').evaluateAll((es) => es.map((e) => e.firstChild.textContent));
-      assert.equal(labels.indexOf('Combine'), labels.indexOf('Break Apart') + 1);
+      assert.equal(labels.indexOf('Break Apart'), labels.indexOf('Combine') + 1);       // 438b: both moved to Object, Combine first
       await page.screenshot({ path: `${shotDir}/combine-menu-${th}.png` });
-      await page.locator('[data-menu=Modify]').click();
+      await page.locator('[data-menu=Object]').click();
     }
     await page.locator('[data-ribbon-tab=Modify]').click();
     assert.equal(await t('ribbon').getByRole('button', { name: 'Combine', exact: true }).isEnabled(), true);
@@ -35869,7 +35875,7 @@ try {
 
     // click by click: the circle first, then the big square; the square (the lowest in draw order) is the last pick and gives its layer
     await page.keyboard.press('Escape'); await click(65, 60); await click(20, 60, { shift: true }); await waitSel('2 selected');
-    await menuItem('Modify', 'Combine'); await said(/^Combine: 2 outlines are one object, Combined 1\. .*last selected outline, layer Cut\. Ctrl\+Z/);
+    await menuItem('Object', 'Combine'); await said(/^Combine: 2 outlines are one object, Combined 1\. .*last selected outline, layer Cut\. Ctrl\+Z/);
     saved = await savedDoc();
     assert.deepEqual(saved.entities.map((e) => [e.type, e.layer]), [['INSERT', 'Cut'], ['LWPOLYLINE', 'Top'], ['TEXT', 'Cut']]);
     await page.keyboard.press('Control+z'); assert.equal(await entCount(), 4);
@@ -35955,11 +35961,11 @@ try {
     assert.equal(await red(275, 475), false, 'the crossing overlap is a hole'); assert.equal(await red(325, 475), true, 'the crossing square outside the big one is filled');
     await shoot('combine-layout-result');
     await click(100, 475); await one();
-    const wide = page.viewportSize(); await page.setViewportSize({ width: 1024, height: 768 });       // the Modify menu on a layout (a layout has no Modify ribbon tab): Combine and Break Apart are enabled
+    const wide = page.viewportSize(); await page.setViewportSize({ width: 1024, height: 768 });       // the Object menu on a layout (a layout has no Modify ribbon tab): Combine and Break Apart are enabled
     for (const th of ['light', 'dark']) {
-      await menuItem('View', 'Theme: ' + th); await page.locator('[data-menu=Modify]').click();
+      await menuItem('View', 'Theme: ' + th); await page.locator('[data-menu=Object]').click();
       for (const b of ['Combine', 'Break Apart']) assert.equal(await page.getByRole('menuitem', { name: b, exact: true }).isEnabled(), true, b + ' is enabled on a layout');
-      await page.screenshot({ path: `${shotDir}/combine-layout-menu-1024-${th}.png` }); await page.locator('[data-menu=Modify]').click();
+      await page.screenshot({ path: `${shotDir}/combine-layout-menu-1024-${th}.png` }); await page.locator('[data-menu=Object]').click();
     }
     await menuItem('View', 'Theme: light'); await page.setViewportSize(wide); await page.keyboard.press('Escape');
 
@@ -36007,7 +36013,7 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 122a: Shaping (Modify menu, WELD / SHAPETRIM / INTERSECT): two squares, each operation gives the exact area in one undo step; Trim cuts the last picked one and keeps the cutter; open outlines and too few outlines say so', async () => {
+  await step('TODO 122a: Shaping (Object menu, WELD / SHAPETRIM / INTERSECT): two squares, each operation gives the exact area in one undo step; Trim cuts the last picked one and keeps the cutter; open outlines and too few outlines say so', async () => {
     const theme = async (name) => { await menuItem('View', 'Theme: ' + name); await page.waitForTimeout(150); };
     await closeTabs(/./);
     const doc = newDoc();
@@ -36015,19 +36021,20 @@ try {
     await t('picker').setInputFiles({ name: 'shaping.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(doc)) });
     await waitTab(page, 'shaping.dxf');
     assert.equal(await entCount(), 3);
-    // the Modify menu lists all seven after the existing items
-    await page.locator('[data-menu=Modify]').click();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents().then((a) => a.filter((x) => /^Shaping/.test(x)).map((x) => x.trim())), ['Shaping: Weld', 'Shaping: Trim', 'Shaping: Intersect', 'Shaping: Simplify', 'Shaping: Front minus back', 'Shaping: Back minus front', 'Shaping: Create boundary']);
+    // the Object menu's Shaping submenu lists all seven (438b: it was Modify's flat list)
+    const shapingMenu = async () => { await page.locator('[data-menu=Object]').click(); await page.getByRole('menuitem', { name: 'Shaping', exact: true }).click(); };
+    await shapingMenu();
+    assert.deepEqual(await page.locator('.ctxmenu').getByRole('menuitem').allTextContents().then((a) => a.map((x) => x.trim())), ['Weld', 'Trim', 'Intersect', 'Simplify', 'Front minus back', 'Back minus front', 'Create boundary']);
     await page.screenshot({ path: shotDir + '/shaping-menu-light.png' });
-    await theme('dark'); await page.locator('[data-menu=Modify]').click(); await page.screenshot({ path: shotDir + '/shaping-menu-dark.png' }); await page.keyboard.press('Escape'); await theme('light');
+    await page.keyboard.press('Escape'); await theme('dark'); await shapingMenu(); await page.screenshot({ path: shotDir + '/shaping-menu-dark.png' }); await page.keyboard.press('Escape'); await theme('light');
     // one outline picked: too few
     await click(100, 130); await waitSel('1 selected');
-    await menuItem('Modify', 'Shaping: Weld');
+    await menuItem('Object', 'Shaping: Weld');
     assert.match(await prompt(), /^Weld: select at least 2 closed outlines/);
     assert.equal(await entCount(), 3);
     // two clicked squares (the second one last), and the open polyline picked too
     await click(190, 160, { shift: true }); await click(300, 100, { shift: true });
-    await menuItem('Modify', 'Shaping: Weld');
+    await menuItem('Object', 'Shaping: Weld');
     assert.equal(await prompt(), 'Weld: 2 outlines → 1 outline, area 6300.00 mm². Skipped 1 open outline. Ctrl+Z undoes it');
     assert.equal(await entCount(), 2, 'both squares are gone, one outline and the open polyline are there');
     await page.screenshot({ path: shotDir + '/shaping-weld-light.png' });
@@ -36122,7 +36129,7 @@ try {
       const picks = via === 'menu' ? [[190, 160], [100, 130]] : [[100, 130], [190, 160]];
       await click(...picks[0]); await click(...picks[1], { shift: true }); await click(300, 100, { shift: true });
       await waitSel('3 selected');
-      if (via === 'menu') await menuItem('Modify', 'Shaping: ' + label); else await typeCmd(cmd);
+      if (via === 'menu') await menuItem('Object', 'Shaping: ' + label); else await typeCmd(cmd);
       const tail = cmd === 'boundary' ? '. The originals stay. Ctrl+Z removes the boundary' : '. Ctrl+Z undoes it';
       assert.equal(await prompt(), `${label}: 2 outlines → ${count} outline${count === 1 ? '' : 's'}, area ${area} mm². Skipped 1 open outline` + tail);
       assert.equal(await entCount(), cmd === 'boundary' ? 4 : count + 1);
@@ -36157,22 +36164,23 @@ try {
 
   await step('TODO 123: Shaping Keep originals is remembered; all six operations append selected results, preserve original DXF bytes and Undo once; off restores replacement', async () => {
     await closeTabs(/./);
-    const tick = () => page.getByRole('menuitemcheckbox', { name: /Shaping: Keep originals$/ });
+    const tick = () => page.getByRole('menuitemcheckbox', { name: /Keep originals$/ });
+    const shapingSub = async () => { await page.locator('[data-menu=Object]').click(); await page.getByRole('menuitem', { name: 'Shaping', exact: true }).click(); };       // 438b: Keep originals is in the Object menu's Shaping submenu
     const remembered = async (on) => {
       await page.waitForFunction(async (want) => {
         const { idbStore } = await import('./idbstore.js');
         return (await idbStore('project-d-shaping', 'settings', 'Shaping settings').all()).some((r) => r.id === 'keepOriginals' && r.on === want);
       }, on);
     };
-    await page.locator('[data-menu=Modify]').click();
+    await shapingSub();
     assert.equal(await tick().getAttribute('aria-checked'), 'false', 'off by default');
     await tick().click(); await remembered(true);
     await page.reload(); await t('new-tab').waitFor();
-    await page.locator('[data-menu=Modify]').click();
+    await shapingSub();
     assert.equal(await tick().getAttribute('aria-checked'), 'true', 'remembered after reload');
     await page.screenshot({ path: shotDir + '/shaping-keep-light.png' });
     await page.keyboard.press('Escape'); await menuItem('View', 'Theme: dark');
-    await page.locator('[data-menu=Modify]').click();
+    await shapingSub();
     await page.screenshot({ path: shotDir + '/shaping-keep-dark.png' });
     await page.keyboard.press('Escape'); await menuItem('View', 'Theme: light');
     // Exercise the real Save serializer in memory: no downloads or disk saves in this step.
@@ -36204,7 +36212,7 @@ try {
         ['boundary', 'Create boundary', '6300.00', '0'],
       ]) for (const via of ['menu', 'command']) {
         await page.keyboard.press('Control+a');
-        if (via === 'menu') await menuItem('Modify', 'Shaping: ' + label); else await typeCmd(cmd);
+        if (via === 'menu') await menuItem('Object', 'Shaping: ' + label); else await typeCmd(cmd);
         assert.match(await prompt(), new RegExp('area ' + area.replace('.', '\\.') + ' mm²'));
         assert.match(await prompt(), /The originals stay\. Ctrl\+Z removes/);
         await waitSel('1 selected');
@@ -36217,7 +36225,7 @@ try {
         await page.keyboard.press('Control+z');
         assert.equal(await save(), original, cmd + ': one Undo restores the entire saved drawing byte-for-byte');
       }
-      await page.locator('[data-menu=Modify]').click(); await tick().click(); await remembered(false);
+      await shapingSub(); await tick().click(); await remembered(false);
       await page.keyboard.press('Control+a'); await typeCmd('weld');
       assert.equal(await entCount(), 2, 'off again replaces the closed originals and leaves the open outline');
       assert.match(await prompt(), /Ctrl\+Z undoes it$/);
@@ -36228,20 +36236,20 @@ try {
       addEntities(same, square, square);
       await t('picker').setInputFiles({ name: 'shaping-123-empty.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(same)) });
       await waitTab(page, 'shaping-123-empty.dxf');
-      await page.locator('[data-menu=Modify]').click(); await tick().click(); await remembered(true);
+      await shapingSub(); await tick().click(); await remembered(true);
       for (const cmd of ['frontminus', 'backminus']) {
         await page.keyboard.press('Control+a'); await typeCmd(cmd);
         assert.match(await prompt(), /nothing is left\. Nothing changed/);
         assert.equal(await entCount(), 2);
         assert.deepEqual(await histLabels(), ['Start']);
       }
-      await page.locator('[data-menu=Modify]').click(); await tick().click(); await remembered(false);
+      await shapingSub(); await tick().click(); await remembered(false);
       await closeTabs(/./);
     } finally {
       await page.evaluate(() => { delete window.__TAURI__; delete window.__shapeSave; localStorage.removeItem('pd-recent'); });
     }
     await page.reload(); await t('new-tab').waitFor();
-    await page.locator('[data-menu=Modify]').click();
+    await shapingSub();
     assert.equal(await tick().getAttribute('aria-checked'), 'false', 'off is remembered too');
     await page.keyboard.press('Escape'); await t('ptab-drawing').click();
   });
@@ -36286,11 +36294,11 @@ try {
 
   await step('TODO 84: menu and tooltip command hints match COMMANDS, light then dark', async () => {
     await closeTabs(/./); await t('new-tab').click();
-    const names = { rect: 'rectangle', 'Rounded rectangle': 'rrect', 'Measure points': 'measurepoints', 'Text to outlines': 'textoutlines', 'Break Apart': 'breakapart', 'Fit to window': 'fit', 'Zoom Window': 'zoomwindow', 'Zoom Selection': 'zoomselection', 'Zoom Previous': 'zoomprevious', 'Save As…': 'saveas', 'Select all': 'selectall', 'Paste in place': 'pasteorig' };
+    const names = { rect: 'rectangle', 'Rounded rectangle': 'rrect', 'Measure points': 'measurepoints', 'Text to outlines': 'textoutlines', 'Break Apart': 'breakapart', 'Close outline': 'close', 'Auto plan…': 'autoplan', 'Fit to window': 'fit', 'Zoom Window': 'zoomwindow', 'Zoom Selection': 'zoomselection', 'Zoom Previous': 'zoomprevious', 'Save As…': 'saveas', 'Select all': 'selectall', 'Paste in place': 'pasteorig' };
     const dimNames = { Linear: 'dimlinear', Radius: 'dimradius', Diameter: 'dimdiameter', Angle: 'dimangular' };
     for (const th of ['light', 'dark']) {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, th);
-      for (const menu of ['File', 'Edit', 'View', 'Draw', 'Modify', 'Format', 'Layout', 'Tools']) {
+      for (const menu of ['File', 'Edit', 'View', 'Draw', 'Modify', 'Object', 'Format', 'Layout', 'Tools']) {
         await page.locator(`[data-menu=${menu}]`).click();
         const items = await page.locator('.dropdown [role^=menuitem]').evaluateAll((els) => els.map((e) => ({ label: e.firstChild.textContent.trim().replace(/^[✓\s]+/, ''), hint: e.querySelector('.hint')?.textContent.replace(/\s*▸$/, '') })));   // a submenu parent (346a Circle) ends its hint with ▸
         for (const { label, hint } of items) {
@@ -36401,7 +36409,7 @@ try {
     await t('text-height').fill('12'); await t('text-height').press('Enter'); await t('text-font').selectOption('Standard');
     await click(30, 100); await t('text-editor').waitFor(); await page.keyboard.type('BOBOBOBO'); await page.keyboard.press('Enter');
     await page.locator('[data-tool=select]').click(); await page.keyboard.press('Control+a');
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     await page.waitForFunction(() => /→/.test(document.querySelector('[data-testid=cmd-prompt]').textContent), null, { timeout: 15000 });
     const outlines = (await savedDoc()).entities, vertices = outlines.reduce((n, e) => n + e.r.c.filter((c) => c === 10).length, 0);
     const handles = outlines.reduce((n, e) => { const k = e.r.c.filter((c) => c === 10).length, closed = (+e.r.v[e.r.c.indexOf(70)] || 0) & 1; return n + k + (closed ? k : k - 1); }, 0);       // 163b: a grip per vertex and per segment
@@ -36447,7 +36455,7 @@ try {
     await t('picker').setInputFiles('fixtures/txo.dxf');
     await page.waitForFunction(() => document.querySelector('.tabs').textContent.includes('txo.dxf'));
     await page.locator('[data-tool=select]').click(); await page.keyboard.press('Control+a');
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     await page.waitForFunction(() => /→/.test(document.querySelector('[data-testid=cmd-prompt]').textContent), null, { timeout: 15000 });
     const msg = await prompt();
     assert.match(msg, /^2 texts \+ 1 MTEXT → \d+ outlines\. Fonts: simplex\.shx → Arial/);
@@ -36469,7 +36477,7 @@ try {
     assert.equal(again.entities.length, doc.entities.length);
     assert.deepEqual(pts(again.entities.filter((e) => e.layer === 'CUT' && e.type === 'LWPOLYLINE'), 10), bx, 'the same points after reopening');
     await page.locator('[data-tool=select]').click(); await page.keyboard.press('Control+a');
-    await menuItem('Modify', 'Text to outlines');
+    await menuItem('Object', 'Text to outlines');
     assert.equal(await prompt(), 'Text to outlines: select the texts, then press Enter. Click them or drag a box');
     await page.keyboard.press('Escape');
     await closeTabs(/./);
@@ -42766,7 +42774,7 @@ try {
     await cmdLine().fill('STR'); assert.match((await t('cmd-sugg').allTextContents()).join(' '), /stretch/i); await key97c('Escape');
     await typeCmd('S'); assert.equal(await t('tool-chip').textContent(), 'Tool: Select');
     await page.locator('[data-menu=Modify]').click(); const items = await page.getByRole('menuitem').allTextContents();
-    assert.ok(items.findIndex((s) => /Stretch/.test(s)) === items.findIndex((s) => /^Copy/.test(s)) + 1); await key97c('Escape');
+    assert.ok(items.findIndex((s) => /Stretch/.test(s)) === items.findIndex((s) => /^Scale/.test(s)) + 1); await key97c('Escape');       // 438b: Modify's Move and copy group is Move, Copy, Rotate, Scale, Stretch, ...
     for (const theme of ['light', 'dark']) {
       await menuItem('View', 'Theme: ' + theme); await page.locator('[data-ribbon-tab=Home]').click();
       assert.equal(await ribbon97g2().getAttribute('title'), 'Stretch (STR)');
@@ -43211,7 +43219,7 @@ try {
       assert.equal((await probe()).labels.at(-1), 'Move Plate A', 'source remains editable after scaling');
       assert.equal(await t('part-ribbon').getByRole('combobox', { name: /width/i }).count(), 0, 'no width on Layouts');
       await fitShots('part-ribbon', 'layout');
-      await menuItem('Layout', 'Lock'); await partTab(); assert.equal(await t('pscale').isDisabled(), true);
+      await menuItem('Object', 'Lock'); await partTab(); assert.equal(await t('pscale').isDisabled(), true);
       assert.deepEqual(errors, []);
     } finally {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -43307,12 +43315,12 @@ try {
         await page.setViewportSize({ width: 1440, height: 900 });
         // The top bar must produce the existing command's exact refusal, without an edit.
         if (kind === 'compare') await page.locator('.dtab').filter({ has: page.locator('.tname', { hasText: /^align294b-compare/ }) }).click();
-        if (kind === 'layout') await menuItem('Layout', 'Lock');
+        if (kind === 'layout') await menuItem('Object', 'Lock');
         else { await t('ptab-objects').click(); await page.locator('.or.layer[data-layer=Cut] [data-act=lock]').click(); }
         if (kind === 'compare') await page.locator('.dtab').filter({ has: page.locator('.tname', { hasText: /^Compare$/ }) }).click();
         await pick([0, 1, 2]); const locked = await probe();
         for (const [label, menu] of [['Weld', true], ['Align left', false]]) {
-          if (menu) await menuItem('Modify', 'Shaping: Weld'); else await t('align-left').click();
+          if (menu) await menuItem('Object', 'Shaping: Weld'); else await t('align-left').click();
           const message = await prompt();
           if (kind === 'layout') await page.locator('[data-ribbon-tab=Part]').click();
           await commands.getByRole('button', { name: label, exact: true }).click();
@@ -43465,7 +43473,7 @@ try {
       assert.deepEqual(await boxes(), before, 'Esc before submitting leaves the selection alone');
       assert.deepEqual(await histLabels(), labels);
       if (kind === 'one') await t('centre-on-page').click();
-      else if (kind === 'two') await menuItem('Arrange', 'Centre on page');
+      else if (kind === 'two') await menuItem('Object','Centre on page');
       else await typeCmd('cp');
       const after = await boxes();
       for (const axis of [0, 1]) {
@@ -43502,8 +43510,8 @@ try {
       await key97c('Control+a'); await t('ptab-drawing').click();
       assert.equal(await t('centre-on-page').isDisabled(), true);
       assert.equal(await t('centre-on-page').getAttribute('title'), 'a drawing has no page');
-      await page.locator('[data-menu=Arrange]').click();
-      const item = page.getByRole('menuitem', { name: 'Centre on page', exact: true });
+      await page.locator('[data-menu=Object]').click();
+      const item = page.getByRole('menuitem', { name: 'Centre on page', exact: true });       // 438b: the Object menu's submenu parent is the greyed item
       assert.equal(await item.isDisabled(), true); assert.equal(await item.getAttribute('title'), 'a drawing has no page');
       await key97c('Escape');
       const labels = await histLabels();
@@ -43539,8 +43547,8 @@ try {
     await key97c('Control+z');
     await t('centre-page-h').click(); assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page horizontally']); await key97c('Control+z');
     await t('centre-page-v').click(); assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page vertically']); await key97c('Control+z');
-    await menuItem('Arrange', 'Centre to page horizontally'); assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page horizontally']); await key97c('Control+z');
-    await menuItem('Arrange', 'Centre to page vertically'); assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page vertically']); await key97c('Control+z');
+    await menuItem('Object','Centre to page horizontally'); assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page horizontally']); await key97c('Control+z');
+    await menuItem('Object','Centre to page vertically'); assert.deepEqual((await histLabels()).slice(labels.length), ['Centre to page vertically']); await key97c('Control+z');
     for (const theme of ['light', 'dark']) {
       await menuItem('View', 'Theme: ' + theme); await t('centre-page-v').scrollIntoViewIfNeeded(); await frames();
       const path = `${shotDir}/todo349-arrange-${theme}.png`;
@@ -43551,11 +43559,11 @@ try {
     const drawing = doc97i2(); drawing.entities.pop();
     await open97c(drawing, 'centre349-drawing.dxf'); await key97c('Control+a'); await t('ptab-drawing').click();
     for (const id of ['centre-page-h', 'centre-page-v']) { assert.equal(await t(id).isDisabled(), true); assert.equal(await t(id).getAttribute('title'), 'a drawing has no page'); }
-    await page.locator('[data-menu=Arrange]').click();
-    for (const name of ['Centre to page horizontally', 'Centre to page vertically']) {
-      const item = page.getByRole('menuitem', { name, exact: true });
-      assert.equal(await item.isDisabled(), true); assert.equal(await item.getAttribute('title'), 'a drawing has no page');
-    }
+    await page.locator('[data-menu=Object]').click();       // 438b: the three Centre rows are the submenu of the greyed Centre on page item
+    const parent = page.getByRole('menuitem', { name: 'Centre on page', exact: true });
+    assert.equal(await parent.isDisabled(), true); assert.equal(await parent.getAttribute('title'), 'a drawing has no page');
+    await parent.click({ force: true });
+    for (const name of ['Centre to page horizontally', 'Centre to page vertically']) assert.equal(await page.getByRole('menuitem', { name, exact: true }).count(), 0, name + ' cannot be reached on a drawing');
     await key97c('Escape');
     await typeCmd('cph'); assert.equal(await said(/^a drawing has no page$/), 'a drawing has no page');
     await closeTabs(/./); assert.deepEqual(errors, []);
@@ -44302,10 +44310,10 @@ try {
     const expected = await buttons();
     assert.deepEqual(expected.map((b) => b.label), ['Weld', 'Trim', 'Intersect', 'Simplify', 'Create boundary', 'Front minus back', 'Back minus front', 'Keep originals']);
     const menu = async () => {
-      await page.locator('[data-menu=Modify]').click();
-      assert.deepEqual(await page.getByRole('menuitem').allTextContents().then((a) => a.filter((x) => /^Shaping/.test(x)).map((x) => x.trim())),
-        ['Shaping: Weld', 'Shaping: Trim', 'Shaping: Intersect', 'Shaping: Simplify', 'Shaping: Front minus back', 'Shaping: Back minus front', 'Shaping: Create boundary']);
-      assert.equal(await page.getByRole('menuitemcheckbox', { name: /Shaping: Keep originals$/ }).count(), 1);
+      await page.locator('[data-menu=Object]').click(); await page.getByRole('menuitem', { name: 'Shaping', exact: true }).click();       // 438b: Shaping is the Object menu's submenu
+      assert.deepEqual(await page.locator('.ctxmenu').getByRole('menuitem').allTextContents().then((a) => a.map((x) => x.trim())),
+        ['Weld', 'Trim', 'Intersect', 'Simplify', 'Front minus back', 'Back minus front', 'Create boundary']);
+      assert.equal(await page.getByRole('menuitemcheckbox', { name: /Keep originals$/ }).count(), 1);
       await key97c('Escape');
     };
     await menu(); await typeCmd('compare');
@@ -44327,6 +44335,69 @@ try {
         assert.equal(await shapingGroup97k().getByRole('button', { name: 'Weld', exact: true }).isEnabled(), false, 'a hidden source cannot be shaped');
       }
     }
+    await closeTabs(/./); assert.deepEqual(errors, []);
+  });
+
+  await step('TODO 438b: Draw, Modify, Object and Layout menus list their items in order on Drawings, Layouts and Compare; Modify and Object fit 1366 x 768; light and dark shots', async () => {
+    const wide = page.viewportSize(); await page.setViewportSize({ width: 1366, height: 768 });
+    const DRAW = ['Line', 'Polyline', 'Pen', 'Rectangle', 'Rounded rectangle', 'Circle', 'Ellipse', 'Arc', 'Text', '-', 'Dimension', 'Leader', 'Balloon', 'Measure', '-', 'Divide', 'Measure points'];
+    const MODIFY = ['#Move and copy', 'Move', 'Copy', 'Rotate', 'Scale', 'Stretch', 'Mirror', 'Array', 'Align', '#Edit edges', 'Offset', 'Trim', 'Extend', 'Break', 'Join', 'Fillet', 'Lengthen',
+      '#Outlines', 'Shape', 'Close outline', 'Reverse', 'Contour', 'Explode', 'Burst'];
+    const OBJECT = ['Group', 'Ungroup', 'Lock', 'Unlock', '-', 'Combine', 'Break Apart', 'Text to outlines', '-', 'Shaping', 'Align and distribute', 'Centre on page'];
+    const LAYOUT = ['New layout', 'Add to layout', 'Parts library', 'Extract part…', '-', 'Auto plan…', '-', 'Duplicate', 'Mirror X', 'Mirror Y'];
+    const rows = async (menu) => {      // the open dropdown, top to bottom: '#heading', '-' separator, or the item's text; plus where it ends
+      await page.locator(`[data-menu=${menu}]`).click();
+      return page.locator('.dropdown').evaluate((dd) => ({ rows: [...dd.children].map((c) => c.classList.contains('mhd') ? '#' + c.textContent : c.classList.contains('msep') ? '-' : c.firstChild.textContent.trim().replace(/^✓\s*/, '')),
+        bottom: dd.getBoundingClientRect().bottom, scrolls: dd.scrollHeight > dd.clientHeight + 1, hints: Object.fromEntries([...dd.querySelectorAll('button')].map((b) => [b.firstChild.textContent.trim(), b.querySelector('.hint')?.textContent.trim() ?? ''])) }));
+    };
+    const sub = async (menu, item) => { await page.locator(`[data-menu=${menu}]`).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); return page.locator('.ctxmenu').getByRole('menuitem').allTextContents().then((a) => a.map((x) => x.replace(/CP[HV]?$/, '').trim())); };
+    const tabs = [['Drawings', () => open97c(shapingDoc97k(), 'menus438b-d.dxf')], ['Layouts', () => open97c(layoutRaw(shapingLayout97k()), 'menus438b-l.dxf')],
+      ['Compare', async () => { await open97c(shapingDoc97k(), 'menus438b-c.dxf'); await typeCmd('compare'); }]];
+    for (const [kind, setup] of tabs) {
+      await setup();
+      assert.deepEqual((await page.locator('.menubar .menu').allTextContents()), ['File', 'Edit', 'View', 'Draw', 'Modify', 'Object', 'Format', 'Layout', 'Tools', 'Help'], kind + ': the same menu bar');
+      const draw = await rows('Draw'); assert.deepEqual(draw.rows, DRAW, kind + ' Draw'); assert.equal(draw.hints.Polyline, 'PL', 'Polyline shows its real alias');
+      const modify = await rows('Modify'); assert.deepEqual(modify.rows, MODIFY, kind + ' Modify');
+      assert.ok(modify.bottom <= 768 - 40 && !modify.scrolls, `${kind}: Modify ends at ${modify.bottom}, scrolls ${modify.scrolls}`);
+      const object = await rows('Object'); assert.deepEqual(object.rows, OBJECT, kind + ' Object');
+      assert.ok(object.bottom <= 768 - 40 && !object.scrolls, `${kind}: Object ends at ${object.bottom}`);
+      assert.deepEqual([object.hints.Group, object.hints.Combine, object.hints['Break Apart'], object.hints['Text to outlines']], ['Ctrl+G', 'Ctrl+L', 'Ctrl+K', 'TXO'], 'moved items keep their shortcuts');
+      const layout = await rows('Layout'); assert.deepEqual(layout.rows, LAYOUT, kind + ' Layout');
+      assert.equal(await page.getByRole('menuitem', { name: 'Auto plan…', exact: true }).isEnabled(), kind === 'Layouts', kind + ': Auto plan is for a layout');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('[data-menu=Object]').isEnabled(), true);
+      assert.deepEqual(await sub('Object', 'Shaping'), ['Weld', 'Trim', 'Intersect', 'Simplify', 'Front minus back', 'Back minus front', 'Create boundary'], kind + ' Shaping submenu (Keep originals is a tick item below)');
+      assert.equal(await page.getByRole('menuitemcheckbox', { name: /Keep originals$/ }).count(), 1); await page.keyboard.press('Escape');
+      assert.deepEqual(await sub('Object', 'Align and distribute'), ['Align left', 'Align centre', 'Align right', 'Align top', 'Align middle', 'Align bottom', 'Distribute horizontally', 'Distribute vertically'], kind + ' Align and distribute submenu'); await page.keyboard.press('Escape');
+      await page.locator('[data-menu=Object]').click();
+      const centre = page.getByRole('menuitem', { name: 'Centre on page', exact: true });
+      assert.equal(await centre.isEnabled(), kind === 'Layouts', kind + ': Centre on page is greyed unless on a layout');
+      if (kind === 'Layouts') { await centre.click(); assert.deepEqual(await page.locator('.ctxmenu').getByRole('menuitem').allTextContents().then((a) => a.map((x) => x.replace(/CP[HV]?$/, ''))), ['Centre on page', 'Centre to page horizontally', 'Centre to page vertically']); }
+      await page.keyboard.press('Escape');
+    }
+    // the new items run their commands: Draw > Dimension and Modify > Break start their tools, Layout > Auto plan opens its dialog, Object > Align and distribute > Align left moves
+    await tabs[0][1]();
+    const chip = () => t('tool-chip').evaluate((el) => el.textContent);
+    await menuItem('Draw', 'Dimension'); await becomes(async () => /^Tool: Dim/.test(await chip()), true, 'Draw > Dimension starts the Dimension tool');
+    await page.keyboard.press('Escape'); await menuItem('Modify', 'Break'); await becomes(async () => /^Tool: Break/.test(await chip()), true, 'Modify > Break starts the Break tool');
+    await page.keyboard.press('Escape'); await page.locator('[data-tool=select]').click();
+    await key97c('Control+a'); await t('arrange-rel').selectOption('selection');
+    const left = async () => (await savedDoc()).entities.map((e) => fieldOf(e, 10));       // each square's first corner X
+    assert.deepEqual(await left(), [100, 130]);
+    await page.locator('[data-menu=Object]').click(); await page.getByRole('menuitem', { name: 'Align and distribute', exact: true }).click(); await page.getByRole('menuitem', { name: 'Align left', exact: true }).click();
+    assert.deepEqual(await left(), [100, 100], 'Align left moved the second square'); assert.equal((await histLabels()).at(-1), 'Align left');
+    await key97c('Control+z'); assert.deepEqual(await left(), [100, 130], 'one Undo');
+    await tabs[1][1]();
+    await menuItem('Layout', 'Auto plan…'); await t('ap-dialog').waitFor(); await t('ap-close').click(); await t('ap-dialog').waitFor({ state: 'detached' });
+    for (const theme of ['light', 'dark']) {
+      await menuItem('View', 'Theme: ' + theme); await frames();
+      for (const menu of ['Modify', 'Draw', 'Object']) {
+        await page.locator(`[data-menu=${menu}]`).click(); await frames();
+        const path = `${shotDir}/todo438b-${menu.toLowerCase()}-${theme}.png`;
+        await page.screenshot({ path }); assert.ok(readFileSync(path).length > 1000); await page.keyboard.press('Escape');
+      }
+    }
+    await menuItem('View', 'Theme: light'); await page.setViewportSize(wide);
     await closeTabs(/./); assert.deepEqual(errors, []);
   });
 

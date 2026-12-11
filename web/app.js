@@ -675,8 +675,8 @@ function buildStartScreen() {
   return ui.startScreen;
 }
 
-/** Does this Modify command work here? Everywhere on a drawing; on a layout the LAY_MODS ones (Rotate: a placed part or loose objects only). */
-const modOk = (id) => !curLay() || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id));
+/** Does this Modify command work here? Everywhere on a drawing; on a layout the LAY_MODS ones and Contour (Rotate: a placed part or loose objects only). */
+const modOk = (id) => !curLay() || id === 'contour' || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id));
 function buildMenus() {
   // an item: [text, action, shortcut hint (shown, and only a hint for a key that is really bound), enabled? (a function, asked when the menu opens)]
   const menus = {
@@ -708,32 +708,38 @@ function buildMenus() {
         ...[['system', 'follow system'], ['light', 'light (CorelDRAW-like)'], ['dark', 'dark (AutoCAD-like)']].map(([mode, label], i) => [tick(theme === mode, 'Theme: ' + label), () => setTheme(mode), null, null, null, i === 0, theme === mode])];
     },
   };
-  menus.Draw = [['Line', 'line', 'L'], ['Polyline', 'polyline', 'P'], ['Pen', 'pen', null], ['Rectangle', 'rect', 'R'], ['Rounded rectangle', 'rrect', 'RR'], ['Circle', 'circle', 'C'],
-    ['Ellipse', 'ellipse', 'EL'], ['Arc', 'arc', 'A'], ['Text', 'text', 'T'], ['Divide', 'divide', 'DIV'], ['Measure points', 'measurepoints', 'ME']].map(([text, id, key]) => [text, () => setTool(id), key, null, null, false, undefined, id === 'circle' ? circleRows : id === 'arc' ? arcRows : null]);       // every draw tool works on a layout too (156b2); Circle and Arc open their modes as a submenu (346a, 347c)
-  menus.Modify = [['Move', 'move', 'MV'], ['Copy', 'copy', 'CO'], ['Stretch', 'stretch', 'STR'], ['Array', 'array', 'AR'], ['Rotate', 'rotate', 'RO'], ['Align', 'align', 'AL'], ['Scale', 'scale', 'SC'], ['Fillet', 'fillet', 'F'], ['Offset', 'offset', 'O'], ['Trim', 'trim', 'TR'], ['Extend', 'extend', 'EX'], ['Mirror', 'mirror', 'MI'], ['Reverse', 'reverse', null]].map(([text, id, key]) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => modOk(id)]);
-  menus.Modify.push(['Text to outlines', () => textToOutlines(), 'TXO']);
-  menus.Modify.push(['Burst', burstSelected]);
-  menus.Modify.push(['Explode', explodeSelected, 'X']);
-  menus.Modify.push(['Break Apart', breakApartSelected, 'Ctrl+K', null, 'Separate a group or block into outlines (Ctrl+K)']);
-  menus.Modify.push(['Combine', combineSelected, 'Ctrl+L', null, 'Make the selected outlines one object (Ctrl+L)']);
-  // Shaping (TODO 122): the dropdown has no sub-menus, so its items sit together after a separator, each named Shaping: …
-  menus.Modify.push(...Object.entries(SH.OPS).map(([op, o], i) => ['Shaping: ' + o.label, () => shapeSelection(op), null, null, SHAPING_TITLE[op], i === 0]));
-  const modifyItems = menus.Modify;
-  menus.Modify = () => [...modifyItems, [(state.shapingKeepOriginals ? '✓ ' : '  ') + 'Shaping: Keep originals', toggleShapingKeep, null, null, 'Keep the originals and add selected results on top; Create boundary always keeps originals', false, state.shapingKeepOriginals]];
+  menus.Draw = [['Line', 'line', 'L'], ['Polyline', 'polyline', 'PL'], ['Pen', 'pen', null], ['Rectangle', 'rect', 'R'], ['Rounded rectangle', 'rrect', 'RR'], ['Circle', 'circle', 'C'],
+    ['Ellipse', 'ellipse', 'EL'], ['Arc', 'arc', 'A'], ['Text', 'text', 'T'], ['Dimension', 'dimension', 'D', true], ['Leader', 'leader', 'LE'], ['Balloon', 'balloon', 'B'], ['Measure', 'measure', 'M'],
+    ['Divide', 'divide', 'DIV', true], ['Measure points', 'measurepoints', 'ME']].map(([text, id, key, sep]) => [text, () => setTool(id), key, null, null, !!sep, undefined, id === 'circle' ? circleRows : id === 'arc' ? arcRows : null]);       // every draw tool works on a layout too (156b2); Circle and Arc open their modes as a submenu (346a, 347c)
+  // Modify = geometry edits under three small headings (a string is a heading, 438b); whole-object jobs are in Object
+  const mod = (text, id, key) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => modOk(id)];
+  menus.Modify = ['Move and copy', mod('Move', 'move', 'MV'), mod('Copy', 'copy', 'CO'), mod('Rotate', 'rotate', 'RO'), mod('Scale', 'scale', 'SC'), mod('Stretch', 'stretch', 'STR'), mod('Mirror', 'mirror', 'MI'), mod('Array', 'array', 'AR'), mod('Align', 'align', 'AL'),
+    'Edit edges', mod('Offset', 'offset', 'O'), mod('Trim', 'trim', 'TR'), mod('Extend', 'extend', 'EX'), mod('Break', 'break', 'BR'), mod('Join', 'join', 'J'), mod('Fillet', 'fillet', 'F'), mod('Lengthen', 'lengthen', 'LEN'),
+    'Outlines', mod('Shape', 'shape', null), mod('Close outline', 'close', 'CL'), mod('Reverse', 'reverse', null), mod('Contour', 'contour', 'CT'), ['Explode', explodeSelected, 'X'], ['Burst', burstSelected]];
   menus.Help = [['About Project D…', showAbout]];
   menus.Format = [['Dimension style…', showDimStyle]];
-  menus.Arrange = () => [['Centre on page', () => runCommand(CB.resolve('cp')), 'CP', () => !!curLay(), curLay() ? 'Centre the selection as one block on the whole sheet' : 'a drawing has no page'],
-    ['Centre to page horizontally', () => runCommand(CB.resolve('cph')), 'CPH', () => !!curLay(), curLay() ? 'Centre the selection as one block on the whole sheet, left to right only' : 'a drawing has no page'],
-    ['Centre to page vertically', () => runCommand(CB.resolve('cpv')), 'CPV', () => !!curLay(), curLay() ? 'Centre the selection as one block on the whole sheet, bottom to top only' : 'a drawing has no page']];
+  // Object (438b, was Arrange): everything that acts on whole objects. Shaping, Align and distribute and Centre on page open as submenus (popMenu rows); Centre on page is greyed on a drawing and says why
+  const shapingRows = () => [...Object.entries(SH.OPS).map(([op, o]) => [o.label, () => shapeSelection(op), null, null, null, SHAPING_TITLE[op]]), '-',
+    [(state.shapingKeepOriginals ? '✓ ' : '  ') + 'Keep originals', toggleShapingKeep, null, null, null, 'Keep the originals and add selected results on top; Create boundary always keeps originals', null, state.shapingKeepOriginals]];
+  const alignRows = () => [...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => ['Align ' + how, () => arrange('align', how)]), '-',
+    ['Distribute horizontally', () => arrange('distribute', 'horizontal')], ['Distribute vertically', () => arrange('distribute', 'vertical')]];
+  const centreRows = () => [['Centre on page', () => runCommand(CB.resolve('cp')), 'CP', null, null, 'Centre the selection as one block on the whole sheet'],
+    ['Centre to page horizontally', () => runCommand(CB.resolve('cph')), 'CPH', null, null, 'Centre the selection as one block on the whole sheet, left to right only'],
+    ['Centre to page vertically', () => runCommand(CB.resolve('cpv')), 'CPV', null, null, 'Centre the selection as one block on the whole sheet, bottom to top only']];
+  menus.Object = () => [['Group', groupSel, 'Ctrl+G', () => selIdxs().length > 1 && !wholeGroup()], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', () => selItems().some((x) => x.p.g)],
+    ['Lock', () => lockSel(true), null, () => selItems().some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, () => selItems().some((x) => x.p.lock)],
+    ['Combine', combineSelected, 'Ctrl+L', null, 'Make the selected outlines one object (Ctrl+L)', true], ['Break Apart', breakApartSelected, 'Ctrl+K', null, 'Separate a group or block into outlines (Ctrl+K)'],
+    ['Text to outlines', () => textToOutlines(), 'TXO'],
+    ['Shaping', null, null, null, null, true, undefined, shapingRows], ['Align and distribute', null, null, null, null, false, undefined, alignRows],
+    ['Centre on page', null, null, () => !!curLay(), curLay() ? null : 'a drawing has no page', false, undefined, centreRows]];
   menus.Tools = [['Preflight…', showPreflight, 'Drawing checks'], ['Shortcuts…', showShortcuts, 'Aliases + keys'], ['Options…', showOptions]];
   menus.Layout = [['New layout', newLayoutTab], ['Add to layout', addToLayout], ['Parts library', () => showLibrary()], ['Extract part…', () => extractPart()],
-    ['Duplicate', duplicate, 'Ctrl+D', () => !!selectedPlaced() || !!editable()?.sel.size], ['Mirror X', () => mirrorSel('x'), null, () => !!selectedPlaced()], ['Mirror Y', () => mirrorSel('y'), null, () => !!selectedPlaced()],
-    ['Group', groupSel, 'Ctrl+G', () => selIdxs().length > 1 && !wholeGroup()], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', () => selItems().some((x) => x.p.g)],
-    ['Lock', () => lockSel(true), null, () => selItems().some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, () => selItems().some((x) => x.p.lock)]];
+    ['Auto plan…', openAutoPlanDialog, 'AP', () => !!curLay(), null, true],
+    ['Duplicate', duplicate, 'Ctrl+D', () => !!selectedPlaced() || !!editable()?.sel.size, null, true], ['Mirror X', () => mirrorSel('x'), null, () => !!selectedPlaced()], ['Mirror Y', () => mirrorSel('y'), null, () => !!selectedPlaced()]];
   const drop = h('div', { class: 'dropdown', hidden: true, role: 'menu' });
   ui.dropdown = drop;
   const close = () => { drop.hidden = true; ui.menuBtns.forEach((b) => b.classList.remove('open')); };
-  ui.menuBtns = ['File', 'Edit', 'View', 'Draw', 'Modify', 'Arrange', 'Format', 'Layout', 'Tools', 'Help'].map((name) => {
+  ui.menuBtns = ['File', 'Edit', 'View', 'Draw', 'Modify', 'Object', 'Format', 'Layout', 'Tools', 'Help'].map((name) => {
     const unbuilt = !menus[name];
     const b = h('button', { class: 'menu' + (unbuilt ? ' off' : ''), type: 'button', 'data-menu': name, title: unbuilt ? 'Not built yet' : null, 'aria-disabled': unbuilt ? 'true' : null }, name);
     b.addEventListener('click', (e) => {
@@ -742,7 +748,9 @@ function buildMenus() {
       close();
       if (was || unbuilt) return;
       const items = typeof menus[name] === 'function' ? menus[name]() : menus[name];
-      drop.replaceChildren(...items.flatMap(([text, fn, hint, enabled, title, sep, checked, sub]) => {
+      drop.replaceChildren(...items.flatMap((it) => {
+        if (typeof it === 'string') return [h('div', { class: 'mhd', role: 'presentation' }, it)];       // a group heading (Modify)
+        let [text, fn, hint, enabled, title, sep, checked, sub] = it;
         const bound = CB.COMMANDS.find((c) => c.key === hint && hint);
         if (bound) hint = ownBindings[bound.name].key;
         const item = h('button', { type: 'button', role: checked == null ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': checked == null ? null : String(checked), 'aria-haspopup': sub ? 'menu' : null, title: title || null, disabled: enabled ? !enabled() : false, 'aria-keyshortcuts': hint || null }, text, hint || sub ? h('span', { class: 'hint', 'aria-hidden': 'true' }, (hint || '') + (hint && sub ? '  ' : '') + (sub ? '▸' : '')) : null);
@@ -4718,8 +4726,8 @@ function popMenu(x, y, items) {
   const m = h('div', { class: 'pop ctxmenu', role: 'menu', 'data-testid': 'ctx-menu' }, items.map((it) => {
     if (it instanceof HTMLElement) return it;
     if (it === '-') return h('div', { class: 'msep', role: 'separator' });
-    const [text, fn, hint, enabled, svg, title, submenu] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
-    const b = h('button', { class: 'mi', type: 'button', role: 'menuitem', disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
+    const [text, fn, hint, enabled, svg, title, submenu, checked] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why); checked: true / false makes it a tick item (Shaping > Keep originals)
+    const b = h('button', { class: 'mi', type: 'button', role: checked == null ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': checked == null ? null : String(checked), disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
     if (submenu) b.setAttribute('aria-haspopup', 'menu');
     b.addEventListener('click', (e) => {
       e.stopPropagation();

@@ -754,6 +754,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .dropdown button { display: flex; justify-content: space-between; align-items: center; gap: 24px; white-space: nowrap; }
 .dropdown button:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .dropdown button:disabled:hover { background: none; }
+.dropdown .mhd { padding: 3px 10px 1px; font-size: 11px; color: var(--muted); }       /* a group heading (Modify: Move and copy / Edit edges / Outlines) */
+.dropdown { max-height: calc(100vh - 40px); overflow-y: auto; }       /* a small window scrolls the menu instead of cutting it */
 .dropdown .hint { color: var(--muted); font-size: 12px; }
 /* read-only numbers in the bars read as text, not as fields to type in (they become editable in Build B) */
 .propbar .fld[readonly] { background: transparent; border-color: transparent; padding: 0 2px; opacity: 1; cursor: default; width: 64px; font-weight: 500; }
