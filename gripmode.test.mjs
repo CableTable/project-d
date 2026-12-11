@@ -42,6 +42,19 @@ test('Scale multiplies about the base; 1 changes nothing; 0 or less is refused',
   assert.throws(() => GM.apply(r, new Set([0]), 'SCALE', [0, 0], 0));
 });
 
+test('438a2b and 439: stretch scales one axis about the base; 1 changes nothing; a circle becomes an ellipse', () => {
+  const r = raw(), out = GM.stretch(r, new Set([0, 1]), [0, 0], 2, 'x');
+  near(val(out.entities[0], 11), 200); near(val(out.entities[0], 21), 0); near(val(out.entities[1], 21), 10); near(val(out.entities[1], 11), 100);
+  const up = GM.stretch(r, new Set([1]), [0, 0], 3, 'y');
+  near(val(up.entities[0 + 1], 11), 50); near(val(up.entities[1], 21), 30);
+  assert.equal(GM.stretch(r, new Set([0]), [0, 0], 1, 'x'), null);
+  assert.equal(GM.stretch(r, new Set([0, 2]), [0, 0], 2, 'x').entities[2].type, 'ELLIPSE');
+  assert.throws(() => GM.stretch(r, new Set([0]), [0, 0], 0, 'x'));
+  const cp = GM.stretch(r, new Set([0, 1]), [0, 0], 2, 'x', 0, true);       // copy: originals stay, two stretched copies are added
+  assert.equal(cp.entities.length, r.entities.length + 2);
+  near(val(cp.entities[0], 11), val(r.entities[0], 11)); near(val(cp.entities[r.entities.length], 11), 200);
+});
+
 test('Move shifts every selected object by base → point', () => {
   const r = raw(), out = GM.apply(r, new Set([0, 1]), 'MOVE', [0, 0], [5, 7]);
   near(val(out.entities[0], 10), 5); near(val(out.entities[0], 21), 7); near(val(out.entities[1], 20), 17);

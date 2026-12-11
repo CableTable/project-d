@@ -6,7 +6,7 @@
 // (rotate.js, scale.js, edit.js, modify.js).
 //
 //   apply(raw, sel, mode, base, v) → the { entities, blocks } after the mode, same indexes; null when it changes nothing; throws when it cannot
-import { moveEntities, copyEntities, removeEntities } from './edit.js';
+import { moveEntities, copyEntities, removeEntities, resizeAbout } from './edit.js';
 import { rotateEntities, rotationAngle } from './rotate.js';
 import { scaleEntities, scaleDistance } from './scale.js';
 import { mirrorEntity } from './modify.js';
@@ -53,6 +53,15 @@ function mirror(raw, sel, p1, p2, copy) {
   if (copy) return { entities, blocks, skipped, ...(raw.groups?.length ? { groups: copyGroups(raw.groups, indexes) } : {}) };                  // the originals stay
   // the old entities go through removeEntities so a dimension's block that only they used goes too; skipped: why each left-out object was
   return { entities, blocks: removeEntities({ entities: entities.concat(olds), blocks }, new Set(olds.map((_, k) => entities.length + k))).blocks, skipped };
+}
+
+/** A box side handle stretches one axis ('x' | 'y') about base. Show resizeAbout's refusal as written. */
+export function stretch(raw, sel, base, v, axis, space = 0, copy = false) {
+  if (!(v >= 1e-4 && v <= 1e4)) throw new Error('The scale factor must be between 0.0001 and 10000');
+  if (Math.abs(v - 1) < 1e-12) return null;
+  let r = raw, s = sel;
+  if (copy) { r = copyEntities(raw, sel, 0, 0); s = new Set(Array.from({ length: r.entities.length - raw.entities.length }, (_, k) => raw.entities.length + k)); }       // the originals stay: only the new copies are resized
+  return resizeAbout(r, axis === 'x' ? v : 1, axis === 'y' ? v : 1, base[0], base[1], space, s);
 }
 
 /** copy: the originals stay and the transformed copies are added at the end (the Copy option, Ctrl). */

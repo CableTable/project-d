@@ -18,7 +18,7 @@ import { rotateRecord } from './rotate.js';
 import { format as formatLength, parse as parseLength } from './units.js';
 import { spaceOf, itemVisible } from './doc.js';
 import { drain, slice, scaled } from './perf.js';
-import { line, insert, entity, addLayer, arc, lwpoly } from './dxf-write.js';
+import { line, insert, entity, addLayer, arc, ellipse, lwpoly } from './dxf-write.js';
 import { DEFAULT_TYPES, perpFoot, preferSnap, tangentPoints, orderCandidates } from './snap.js';
 import { pieceInter } from './modify.js';
 import { polygonRegion } from './selection-area.js';
@@ -1269,29 +1269,117 @@ export function scaleAbout(raw, s, ax, ay, space = 0, selection = null) {
   return { entities, blocks, skipped };
 }
 
-/** Resize about the bottom-left; refuse the whole edit when an entity cannot stay exact. */
+const STRETCH_PLAIN = new Set(['LINE', 'POINT', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'SOLID', 'TRACE', '3DFACE']);
+const STRETCH_CURVES = new Set(['CIRCLE', 'ARC', 'ELLIPSE']);
+const TAU = 2 * Math.PI;
+
+/** Insert absent optional fields into the geometry's subclass, before any following subclass or XDATA. */
+function stretchFields(r, after, pairs) {
+  const c = r.c.slice(), v = r.v.slice();
+  let at = c.indexOf(after) + 1;
+  for (const [code, value] of pairs) {
+    const i = c.indexOf(code);
+    if (i < 0) { c.splice(at, 0, code); v.splice(at++, 0, text(value)); }
+    else v[i] = text(value);
+  }
+  return { ...r, c, v };
+}
+
+function stretchCurve(e, sx, sy, xAt, yAt) {
+  const { r, type } = e, isEllipse = type === 'ELLIPSE';
+  const get = (code, fallback = 0) => +(fieldOf(r, code) || fallback);
+  if (get(210) || get(220) || (isEllipse ? get(230) < 0 || get(31) !== 0 : get(39) !== 0)) return null;
+  const flip = !isEllipse && (e.flip || get(230) < 0) ? -1 : 1;
+  const radius = get(40, isEllipse ? 1 : 0);
+  const mx = isEllipse ? get(11) : radius, my = isEllipse ? get(21) : 0;
+  if (radius <= 0 || isEllipse && Math.min(Math.abs(mx), Math.abs(my)) > 1e-9) return null;
+  const u = [flip * sx * mx, sy * my], v = [-sx * my * (isEllipse ? radius : 1), sy * mx * (isEllipse ? radius : 1)];
+  const xx = u[0] ** 2 + v[0] ** 2, yy = u[1] ** 2 + v[1] ** 2, xy = u[0] * u[1] + v[0] * v[1];
+  // Principal axes of the stretched curve, including a major-axis switch and near-axis input.
+  const theta = .5 * Math.atan2(2 * xy, xx - yy);
+  const [cos, sin] = xy ? [Math.cos(theta), Math.sin(theta)] : xx >= yy ? [1, 0] : [0, 1];
+  const alongU = cos * u[0] + sin * u[1], alongV = cos * v[0] + sin * v[1];
+  const major = Math.hypot(alongU, alongV), minor = Math.abs(u[0] * v[1] - u[1] * v[0]) / major;
+  if (!(major > 0 && minor > 0 && Number.isFinite(major + minor))) return null;
+  const phase = Math.atan2(alongV, alongU), param = (t) => ((flip * (t - phase)) % TAU + TAU) % TAU;
+  const start = isEllipse ? get(41) : get(50) * DEG, end = isEllipse ? get(42, TAU) : get(51, 360) * DEG;
+  const full = type === 'CIRCLE' || start === end || end - start >= TAU - 1e-12;
+  // A flipped OCS arc runs clockwise in world space, so its old end starts the new DXF arc.
+  const a0 = full ? 0 : param(flip < 0 ? end : start), a1 = full ? TAU : param(flip < 0 ? start : end);
+  const x = xAt(flip * get(10)), y = yAt(get(20)), ratio = Math.min(1, minor / major);
+  if (isEllipse) return { ...e, r: stretchFields(r, 40, [[10, x], [20, y], [11, major * cos], [21, major * sin], [40, ratio], [41, a0], [42, a1]]) };
+  const made = ellipse(x, y, major * cos, major * sin, ratio, a0, a1, e);
+  made.r.v[made.r.c.indexOf(30)] = text(flip * get(30));
+  return { ...e, type: made.type, r: made.r, flip: false };
+}
+
+/** The local X axis is along world Y for quarter turns (also with a flipped OCS). */
+function stretchAxes(r, sx, sy) {
+  const turn = +fieldOf(r, 50);
+  if (turn % 90 !== 0) return null;
+  if (r.type !== 'INSERT' && [3, 5].includes(+fieldOf(r, 72)) && fieldOf(r, 11)) {
+    const dx = +fieldOf(r, 11) - +fieldOf(r, 10), dy = +fieldOf(r, 21) - +fieldOf(r, 20);
+    if (dx && dy) return null;
+    if (dx || dy) return dx ? [sx, sy] : [sy, sx];
+  }
+  return turn % 180 ? [sy, sx] : [sx, sy];
+}
+
+/** Resize about an anchor; refuse the whole edit when an entity cannot stay exact. */
 export function resizeAbout(raw, sx, sy, ax, ay, space = 0, selection = null) {
   if (![sx, sy, ax, ay].every(Number.isFinite) || sx <= 0 || sy <= 0) throw new Error('Type a size above 0');
   if (Math.abs(sx - sy) < 1e-12) return scaleAbout(raw, sx, ax, ay, space, selection);
-  // shortcut: other DXF types refuse non-uniform scaling; add exact transforms when those types need independent W / H.
-  const supported = new Set(['LINE', 'POINT', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'SOLID', 'TRACE', '3DFACE']);
-  const records = (e) => [e.r, ...(e.kids || [])];
+  const xAt = (x) => ax + (x - ax) * sx, yAt = (y) => ay + (y - ay) * sy;
+  const scaled = (r, flip) => {
+    const pts = SPEC[r.type]?.pts || [], sign = flip ? -1 : 1;
+    return { ...r, v: r.v.map((v, k) => {
+      const c = r.c[k];
+      if (pts.includes(c)) return text(sign * xAt(sign * +v));
+      if (pts.includes(c - 10)) return text(yAt(+v));
+      if (r.type === 'SPLINE' && [12, 13, 22, 23].includes(c)) return text(+v * (c < 20 ? sx : sy));
+      return v;
+    }) };
+  };
+  const stretchText = (r, flip) => {
+    const axes = stretchAxes(r, sx, sy);
+    if (!axes) return null;
+    const [x, y] = axes;
+    const fields = [[41, (+fieldOf(r, 41) || 1) * (x / y)], [40, +fieldOf(r, 40) * y]];
+    if (fieldOf(r, 51)) fields.push([51, Math.atan(Math.tan(+fieldOf(r, 51) * DEG) * (x / y)) / DEG]);
+    return stretchFields(scaled(r, flip), 40, fields);
+  };
+  const one = (e) => {
+    const { r, type } = e;
+    const flip = e.flip && OCS.has(type);
+    if (STRETCH_CURVES.has(type)) return stretchCurve(e, sx, sy, xAt, yAt);
+    if (type === 'TEXT') {
+      const next = stretchText(r, flip);
+      return next && { ...e, r: next };
+    }
+    if (type === 'INSERT') {
+      const name = fieldOf(r, 2), axes = stretchAxes(r, sx, sy);
+      if (!axes || DIM_BLOCK.test(name) || LDR_BLOCK.test(name)) return null;
+      const kids = e.kids?.map((kid) => stretchText(kid, +fieldOf(kid, 230) < 0));
+      if (kids?.includes(null)) return null;
+      const [x, y] = axes, fields = [[41, (+fieldOf(r, 41) || 1) * x], [42, (+fieldOf(r, 42) || 1) * y]];
+      for (const [code, factor] of [[44, x], [45, y]]) if (r.c.includes(code)) fields.push([code, +fieldOf(r, code) * factor]);
+      return { ...e, r: stretchFields(scaled(r, flip), r.c.includes(30) ? 30 : 20, fields), kids };
+    }
+    if (!STRETCH_PLAIN.has(type) || [r, ...(e.kids || [])].some((record) =>
+      ['LWPOLYLINE', 'POLYLINE', 'VERTEX'].includes(record.type) && record.c.some((c, k) => [40, 41, 42, 43].includes(c) && +record.v[k] !== 0))) return null;
+    return { ...e, r: scaled(r, flip), kids: e.kids?.map((kid) => scaled(kid, flip)) };
+  };
+  const refused = new Map();
   const entities = raw.entities.map((e, i) => {
     if ((e.ps ? 1 : 0) !== space || selection && !selection.has(i)) return e;
-    if (!supported.has(e.type) || records(e).some((r) => r.c.some((c, k) =>
-      ['LWPOLYLINE', 'POLYLINE', 'VERTEX'].includes(r.type) && [40, 41, 42, 43].includes(c) && +r.v[k] !== 0))) {
-      throw new Error('Cannot resize ' + e.type + ' with proportions unlocked. Lock the padlock to scale proportionally; arcs, circles, curved or wide polylines and other unsupported objects stay unchanged.');
-    }
-    const x = e.flip && OCS.has(e.type) ? -ax : ax;
-    const scaled = (r) => ({ ...r, v: r.v.map((v, k) => {
-      const c = r.c[k], pts = SPEC[r.type]?.pts || [];
-      if (pts.includes(c)) return text(x + (+v - x) * sx);
-      if (pts.includes(c - 10)) return text(ay + (+v - ay) * sy);
-      if (e.type === 'SPLINE' && [12, 13, 22, 23].includes(c)) return text(+v * (c < 20 ? sx : sy));
-      return v;
-    }) });
-    return { ...e, r: scaled(e.r), kids: e.kids?.map(scaled) };
+    const next = one(e);
+    if (!next) refused.set(e.type, (refused.get(e.type) || 0) + 1);
+    return next || e;
   });
+  if (refused.size) {
+    const [[type, count]] = refused;
+    throw new Error(`Cannot stretch: ${count} ${type} in the selection`);
+  }
   return { entities, blocks: raw.blocks, skipped: {} };
 }
 

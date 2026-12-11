@@ -28,6 +28,16 @@ export function activeBreaks(breaks, now = Date.now()) {
   return out;
 }
 
+export function activeWaits(waits, now = Date.now()) {
+  const out = [];
+  for (const row of Array.isArray(waits?.rows) ? waits.rows : []) {
+    if (typeof row?.account !== 'string' || !['pace', 'wake'].includes(row.kind) || typeof row.to !== 'string') continue;
+    const to = Date.parse(row.to);
+    if (to > now) out.push({ account: row.account, kind: row.kind, to, why: typeof row.why === 'string' ? row.why : '' });
+  }
+  return out.sort((a, b) => a.to - b.to);
+}
+
 // The week lists active and upcoming breaks. A bounded day lists breaks overlapping [start, end).
 export function upcomingBreaks(breaks, start = Date.now(), end) {
   const out = [];

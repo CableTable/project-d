@@ -120,6 +120,7 @@ select { font: inherit; font-size: 14px; color: inherit; padding: 4px 8px; borde
 .break-days button { position: absolute; transform: translateX(-50%); min-height: 44px; padding: 4px 0; font-size: 12px; color: var(--accent-text); }
 .break-day-column, .break-bar { cursor: pointer; }
 .break-day-column:hover { fill: var(--tab-bg); }
+.break-wait rect, .legend .break-wait { opacity: .6; }
 #breaks-chart svg > line, #breaks-chart svg > text { pointer-events: none; }
 .ud-chart svg .break-text { fill: var(--color-bg); font-weight: 600; pointer-events: none; }
 .ud-chart svg .break-short { fill: var(--color-fg); pointer-events: auto; }
@@ -175,9 +176,11 @@ summary { cursor: pointer; } details[open] > summary { margin-bottom: 16px; }
 #work-date { margin-top: 4px; }
 #work { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 10px; padding: 0; background: var(--work-bg); }
 .ud-running { padding: 13px 14px; }
-.ud-running .ud-kicker { color: var(--accent-text); }
+#running-kicker[data-state=Running] { color: var(--accent-text); }
+#running-kicker[data-state=Waiting] { color: var(--color-warn); }
 #running-title { margin: 4px 0; font-size: 24px; line-height: 1.25; letter-spacing: -.035em; text-wrap: balance; overflow-wrap: anywhere; }
 #running-detail:empty { display: none; }
+#running-detail > span { display: block; overflow-wrap: anywhere; }
 .ud-next { border-top: 1px solid var(--color-border-line); padding: 12px; }
 #next-summary { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #next-summary .ud-muted { margin-right: 5px; }

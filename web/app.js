@@ -63,7 +63,7 @@ import * as MD from './modify.js';
 import * as AR from './array.js';
 import { movePoint, movePrompt, parseArrayCount, arrayOffsets } from './move.js';
 import { dragTarget } from './drag.js';
-import { rotateEntities, rotationAngle, rotationDragAngle, rotationMatrix, referenceTurn } from './rotate.js';
+import { rotateEntities, rotationAngle, rotationDragAngle, rotationMatrix, referenceTurn, turnAllowed } from './rotate.js';
 import { scaleEntities, scaleFactor, scaleDistance, scaleMatrix, referenceFactor } from './scale.js';
 import { filletEntities, filletPolylineShape, filletAllPolyline, chamferEntities, chamferSegment, chamferAllPolyline } from './fillet.js';
 import { breakEntity, breakAtPoint, breakWhy } from './break.js';
@@ -574,7 +574,18 @@ const RIGHT_CLICK_HOLD_MS = 250;
 function quickRightClick() {
   try { return localStorage.getItem('pd-quick-right-click') === '1'; } catch { return false; }
 }
+/** 438a2: above this many selected objects one box replaces their grips; 0 = never. */
+function gripLimit() {
+  try { const v = localStorage.getItem('pd-grip-limit'), n = Number(v); return v !== null && Number.isInteger(n) && n >= 0 ? n : GR.BOX_LIMIT; } catch { return GR.BOX_LIMIT; }
+}
 function showOptions() {
+  const limit = h('input', { id: 'opt-grip-limit', class: 'fld nbox', type: 'number', min: 0, max: 1000, step: 1, value: gripLimit(), 'data-testid': 'opt-grip-limit' });
+  const boxAbove = numStepper(limit, 'One selection box above', () => ({ step: 1, lo: 0, hi: 1000 }), { caption: h('label', { for: limit.id }, 'One selection box above (objects, 0 = never):') });
+  limit.addEventListener('change', () => {
+    const n = limit.value.trim() === '' ? NaN : Math.round(Number(limit.value));
+    if (Number.isFinite(n)) try { localStorage.setItem('pd-grip-limit', String(Math.min(1000, Math.max(0, n)))); } catch { note('Could not remember the selection box limit'); }
+    limit.value = gripLimit(); boxAbove.paint(); paintOverlay();
+  });
   const mode = select([['start', 'Start screen'], ['blank', 'Blank drawing']], startMode(), (value) => {
     try { localStorage.setItem('pd-start-mode', value); } catch { note('Could not remember At start'); }
   });
@@ -588,7 +599,7 @@ function showOptions() {
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const back = h('div', { class: 'pop-back' }, h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Options' },
     h('strong', null, 'Options'), labelled('At start:', mode), recent,
-    h('label', { class: 'lbl inline' }, quick, 'Quick right-click = Enter, hold = menu'),
+    h('label', { class: 'lbl inline' }, quick, 'Quick right-click = Enter, hold = menu'), boxAbove,
     h('button', { class: 'btn', type: 'button', onclick: close }, 'Close')));
   document.body.append(back); document.addEventListener('keydown', onKey, true); mode.focus();
 }
@@ -675,8 +686,8 @@ function buildStartScreen() {
   return ui.startScreen;
 }
 
-/** Does this Modify command work here? Everywhere on a drawing; on a layout the LAY_MODS ones (Rotate: a placed part or loose objects only). */
-const modOk = (id) => !curLay() || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id));
+/** Does this Modify command work here? Everywhere on a drawing; on a layout the LAY_MODS ones and Contour (Rotate: a placed part or loose objects only). */
+const modOk = (id) => !curLay() || id === 'contour' || (id === 'rotate' ? !!selectedPlaced() || (selItems().length > 0 && selItems().every((x) => x.p.src === 'loose' && x.part.obj)) : LAY_MODS.includes(id));
 function buildMenus() {
   // an item: [text, action, shortcut hint (shown, and only a hint for a key that is really bound), enabled? (a function, asked when the menu opens)]
   const menus = {
@@ -708,32 +719,38 @@ function buildMenus() {
         ...[['system', 'follow system'], ['light', 'light (CorelDRAW-like)'], ['dark', 'dark (AutoCAD-like)']].map(([mode, label], i) => [tick(theme === mode, 'Theme: ' + label), () => setTheme(mode), null, null, null, i === 0, theme === mode])];
     },
   };
-  menus.Draw = [['Line', 'line', 'L'], ['Polyline', 'polyline', 'P'], ['Pen', 'pen', null], ['Rectangle', 'rect', 'R'], ['Rounded rectangle', 'rrect', 'RR'], ['Circle', 'circle', 'C'],
-    ['Ellipse', 'ellipse', 'EL'], ['Arc', 'arc', 'A'], ['Text', 'text', 'T'], ['Divide', 'divide', 'DIV'], ['Measure points', 'measurepoints', 'ME']].map(([text, id, key]) => [text, () => setTool(id), key, null, null, false, undefined, id === 'circle' ? circleRows : id === 'arc' ? arcRows : null]);       // every draw tool works on a layout too (156b2); Circle and Arc open their modes as a submenu (346a, 347c)
-  menus.Modify = [['Move', 'move', 'MV'], ['Copy', 'copy', 'CO'], ['Stretch', 'stretch', 'STR'], ['Array', 'array', 'AR'], ['Rotate', 'rotate', 'RO'], ['Align', 'align', 'AL'], ['Scale', 'scale', 'SC'], ['Fillet', 'fillet', 'F'], ['Offset', 'offset', 'O'], ['Trim', 'trim', 'TR'], ['Extend', 'extend', 'EX'], ['Mirror', 'mirror', 'MI'], ['Reverse', 'reverse', null]].map(([text, id, key]) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => modOk(id)]);
-  menus.Modify.push(['Text to outlines', () => textToOutlines(), 'TXO']);
-  menus.Modify.push(['Burst', burstSelected]);
-  menus.Modify.push(['Explode', explodeSelected, 'X']);
-  menus.Modify.push(['Break Apart', breakApartSelected, 'Ctrl+K', null, 'Separate a group or block into outlines (Ctrl+K)']);
-  menus.Modify.push(['Combine', combineSelected, 'Ctrl+L', null, 'Make the selected outlines one object (Ctrl+L)']);
-  // Shaping (TODO 122): the dropdown has no sub-menus, so its items sit together after a separator, each named Shaping: …
-  menus.Modify.push(...Object.entries(SH.OPS).map(([op, o], i) => ['Shaping: ' + o.label, () => shapeSelection(op), null, null, SHAPING_TITLE[op], i === 0]));
-  const modifyItems = menus.Modify;
-  menus.Modify = () => [...modifyItems, [(state.shapingKeepOriginals ? '✓ ' : '  ') + 'Shaping: Keep originals', toggleShapingKeep, null, null, 'Keep the originals and add selected results on top; Create boundary always keeps originals', false, state.shapingKeepOriginals]];
+  menus.Draw = [['Line', 'line', 'L'], ['Polyline', 'polyline', 'PL'], ['Pen', 'pen', null], ['Rectangle', 'rect', 'R'], ['Rounded rectangle', 'rrect', 'RR'], ['Circle', 'circle', 'C'],
+    ['Ellipse', 'ellipse', 'EL'], ['Arc', 'arc', 'A'], ['Text', 'text', 'T'], ['Dimension', 'dimension', 'D', true], ['Leader', 'leader', 'LE'], ['Balloon', 'balloon', 'B'], ['Measure', 'measure', 'M'],
+    ['Divide', 'divide', 'DIV', true], ['Measure points', 'measurepoints', 'ME']].map(([text, id, key, sep]) => [text, () => setTool(id), key, null, null, !!sep, undefined, id === 'circle' ? circleRows : id === 'arc' ? arcRows : null]);       // every draw tool works on a layout too (156b2); Circle and Arc open their modes as a submenu (346a, 347c)
+  // Modify = geometry edits under three small headings (a string is a heading, 438b); whole-object jobs are in Object
+  const mod = (text, id, key) => [text, () => id === 'rotate' ? DO.rotate() : setTool(id), key, () => modOk(id)];
+  menus.Modify = ['Move and copy', mod('Move', 'move', 'MV'), mod('Copy', 'copy', 'CO'), mod('Rotate', 'rotate', 'RO'), mod('Scale', 'scale', 'SC'), mod('Stretch', 'stretch', 'STR'), mod('Mirror', 'mirror', 'MI'), mod('Array', 'array', 'AR'), mod('Align', 'align', 'AL'),
+    'Edit edges', mod('Offset', 'offset', 'O'), mod('Trim', 'trim', 'TR'), mod('Extend', 'extend', 'EX'), mod('Break', 'break', 'BR'), mod('Join', 'join', 'J'), mod('Fillet', 'fillet', 'F'), mod('Lengthen', 'lengthen', 'LEN'),
+    'Outlines', mod('Shape', 'shape', null), mod('Close outline', 'close', 'CL'), mod('Reverse', 'reverse', null), mod('Contour', 'contour', 'CT'), ['Explode', explodeSelected, 'X'], ['Burst', burstSelected]];
   menus.Help = [['About Project D…', showAbout]];
   menus.Format = [['Dimension style…', showDimStyle]];
-  menus.Arrange = () => [['Centre on page', () => runCommand(CB.resolve('cp')), 'CP', () => !!curLay(), curLay() ? 'Centre the selection as one block on the whole sheet' : 'a drawing has no page'],
-    ['Centre to page horizontally', () => runCommand(CB.resolve('cph')), 'CPH', () => !!curLay(), curLay() ? 'Centre the selection as one block on the whole sheet, left to right only' : 'a drawing has no page'],
-    ['Centre to page vertically', () => runCommand(CB.resolve('cpv')), 'CPV', () => !!curLay(), curLay() ? 'Centre the selection as one block on the whole sheet, bottom to top only' : 'a drawing has no page']];
+  // Object (438b, was Arrange): everything that acts on whole objects. Shaping, Align and distribute and Centre on page open as submenus (popMenu rows); Centre on page is greyed on a drawing and says why
+  const shapingRows = () => [...Object.entries(SH.OPS).map(([op, o]) => [o.label, () => shapeSelection(op), null, null, null, SHAPING_TITLE[op]]), '-',
+    [(state.shapingKeepOriginals ? '✓ ' : '  ') + 'Keep originals', toggleShapingKeep, null, null, null, 'Keep the originals and add selected results on top; Create boundary always keeps originals', null, state.shapingKeepOriginals]];
+  const alignRows = () => [...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => ['Align ' + how, () => arrange('align', how)]), '-',
+    ['Distribute horizontally', () => arrange('distribute', 'horizontal')], ['Distribute vertically', () => arrange('distribute', 'vertical')]];
+  const centreRows = () => [['Centre on page', () => runCommand(CB.resolve('cp')), 'CP', null, null, 'Centre the selection as one block on the whole sheet'],
+    ['Centre to page horizontally', () => runCommand(CB.resolve('cph')), 'CPH', null, null, 'Centre the selection as one block on the whole sheet, left to right only'],
+    ['Centre to page vertically', () => runCommand(CB.resolve('cpv')), 'CPV', null, null, 'Centre the selection as one block on the whole sheet, bottom to top only']];
+  menus.Object = () => [['Group', groupSel, 'Ctrl+G', () => selIdxs().length > 1 && !wholeGroup()], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', () => selItems().some((x) => x.p.g)],
+    ['Lock', () => lockSel(true), null, () => selItems().some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, () => selItems().some((x) => x.p.lock)],
+    ['Combine', combineSelected, 'Ctrl+L', null, 'Make the selected outlines one object (Ctrl+L)', true], ['Break Apart', breakApartSelected, 'Ctrl+K', null, 'Separate a group or block into outlines (Ctrl+K)'],
+    ['Text to outlines', () => textToOutlines(), 'TXO'],
+    ['Shaping', null, null, null, null, true, undefined, shapingRows], ['Align and distribute', null, null, null, null, false, undefined, alignRows],
+    ['Centre on page', null, null, () => !!curLay(), curLay() ? null : 'a drawing has no page', false, undefined, centreRows]];
   menus.Tools = [['Preflight…', showPreflight, 'Drawing checks'], ['Shortcuts…', showShortcuts, 'Aliases + keys'], ['Options…', showOptions]];
   menus.Layout = [['New layout', newLayoutTab], ['Add to layout', addToLayout], ['Parts library', () => showLibrary()], ['Extract part…', () => extractPart()],
-    ['Duplicate', duplicate, 'Ctrl+D', () => !!selectedPlaced() || !!editable()?.sel.size], ['Mirror X', () => mirrorSel('x'), null, () => !!selectedPlaced()], ['Mirror Y', () => mirrorSel('y'), null, () => !!selectedPlaced()],
-    ['Group', groupSel, 'Ctrl+G', () => selIdxs().length > 1 && !wholeGroup()], ['Ungroup', ungroupSel, 'Ctrl+Shift+G', () => selItems().some((x) => x.p.g)],
-    ['Lock', () => lockSel(true), null, () => selItems().some((x) => !x.p.lock)], ['Unlock', () => lockSel(false), null, () => selItems().some((x) => x.p.lock)]];
+    ['Auto plan…', openAutoPlanDialog, 'AP', () => !!curLay(), null, true],
+    ['Duplicate', duplicate, 'Ctrl+D', () => !!selectedPlaced() || !!editable()?.sel.size, null, true], ['Mirror X', () => mirrorSel('x'), null, () => !!selectedPlaced()], ['Mirror Y', () => mirrorSel('y'), null, () => !!selectedPlaced()]];
   const drop = h('div', { class: 'dropdown', hidden: true, role: 'menu' });
   ui.dropdown = drop;
   const close = () => { drop.hidden = true; ui.menuBtns.forEach((b) => b.classList.remove('open')); };
-  ui.menuBtns = ['File', 'Edit', 'View', 'Draw', 'Modify', 'Arrange', 'Format', 'Layout', 'Tools', 'Help'].map((name) => {
+  ui.menuBtns = ['File', 'Edit', 'View', 'Draw', 'Modify', 'Object', 'Format', 'Layout', 'Tools', 'Help'].map((name) => {
     const unbuilt = !menus[name];
     const b = h('button', { class: 'menu' + (unbuilt ? ' off' : ''), type: 'button', 'data-menu': name, title: unbuilt ? 'Not built yet' : null, 'aria-disabled': unbuilt ? 'true' : null }, name);
     b.addEventListener('click', (e) => {
@@ -742,7 +759,9 @@ function buildMenus() {
       close();
       if (was || unbuilt) return;
       const items = typeof menus[name] === 'function' ? menus[name]() : menus[name];
-      drop.replaceChildren(...items.flatMap(([text, fn, hint, enabled, title, sep, checked, sub]) => {
+      drop.replaceChildren(...items.flatMap((it) => {
+        if (typeof it === 'string') return [h('div', { class: 'mhd', role: 'presentation' }, it)];       // a group heading (Modify)
+        let [text, fn, hint, enabled, title, sep, checked, sub] = it;
         const bound = CB.COMMANDS.find((c) => c.key === hint && hint);
         if (bound) hint = ownBindings[bound.name].key;
         const item = h('button', { type: 'button', role: checked == null ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': checked == null ? null : String(checked), 'aria-haspopup': sub ? 'menu' : null, title: title || null, disabled: enabled ? !enabled() : false, 'aria-keyshortcuts': hint || null }, text, hint || sub ? h('span', { class: 'hint', 'aria-hidden': 'true' }, (hint || '') + (hint && sub ? '  ' : '') + (sub ? '▸' : '')) : null);
@@ -919,6 +938,7 @@ function ribbonTool(id, small = false) {
     b.setAttribute('aria-haspopup', 'menu');
     modeButton(b, id, true);
   }
+  if (id === 'divide') b.querySelector('span').textContent = 'Points';      // 438a1: short on the ribbon; the name and tooltip still say both commands
   if (id === 'break' || id === 'divide') {
     const label = id === 'divide' ? 'Divide / Measure points' : 'Break options';
     b.append(h('span', { class: 'flyout', title: label, 'aria-label': label, 'data-testid': `${id}-flyout` }, lineIcon(CHEV_DOWN, 10)));
@@ -1025,22 +1045,32 @@ function ribbonContents(kind) {
       stack(ribbonTool('fillet', true), ribbonTool('extend', true), ribbonTool('trim', true)), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))));
   }
   if (kind === 'compare') groups.push(group('Modify', stack(ribbonTool('copy', true), ribbonTool('stretch', true), ribbonTool('align', true)), ribbonTool('fillet', true), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))), shaping());
-  groups.push(group('Copy', btn('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate, { enabled: () => !!editable()?.sel.size })));
-  groups.push(group('Groups', btn('Group', ICONS.group, groupSel, { command: 'group', enabled: () => !!editable() && editable().sel.size > 1 && !wholeDrawingGroup(editable().raw.groups, editable().sel) }),
-    btn('Ungroup', ICONS.ungroup, ungroupSel, { command: 'ungroup', enabled: () => !!editable() && [...editable().sel].some((i) => groupOf(editable().raw.groups, i)) })));
+  groups.push(group('Groups', stack(btn('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate, { small: true, enabled: () => !!editable()?.sel.size }),
+    btn('Group', ICONS.group, groupSel, { small: true, command: 'group', enabled: () => !!editable() && editable().sel.size > 1 && !wholeDrawingGroup(editable().raw.groups, editable().sel) }),
+    btn('Ungroup', ICONS.ungroup, ungroupSel, { small: true, command: 'ungroup', enabled: () => !!editable() && [...editable().sel].some((i) => groupOf(editable().raw.groups, i)) }))));
   ui.ribbonLayer = h('select', { 'aria-label': 'Current layer', onchange: (e) => {
     const d = editable(); if (!d) return;
     d.curLayer = e.target.value; renderLayers(); renderCommand(); renderEdit();
   } });
   groups.push(group('Layers', stack(ribbonField('Layer', ui.ribbonLayer)), btn('+ Add layer', '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>', addLayerNow, { small: true, enabled: () => !!curDoc() && !curLay() && !cmpDoc() })));
   if (kind === 'drawing') {
-    ui.ribbonColour = h('select', { 'aria-label': 'Ribbon colour', onchange: (e) => e.target.value === 'custom' ? pickPropColour() : propSet('colour', e.target.value) });
-    ui.ribbonWidth = h('select', { 'aria-label': 'Ribbon line width', onchange: (e) => e.target.value === 'custom' ? ribbonCustomWidth() : propWidthSet(['ByLayer', 'Hairline'].includes(e.target.value) ? e.target.value : PL.parseMm(e.target.value)) });
+    // 438a1: the three fields live in a native popover under one button; a dialog they open must not sit under it, so it closes first
+    const flyBtn = h('button', { type: 'button', class: 'ribbon-big', popovertarget: 'ribbon-colourline', 'aria-label': 'Colour / Line', title: 'Colour, line width and line style' },
+      icon('<path d="M4 12l8-8 8 8-8 8zM4 12h16"/>', { size: 30, cap: 'round', join: 'round' }), h('span', null, 'Colour / Line'), h('span', { class: 'flyout' }, lineIcon(CHEV_DOWN, 10)));
+    const pickRibbonColour = () => { fly.hidePopover(); pickPropColour(); };
+    ui.ribbonColour = h('select', { 'aria-label': 'Ribbon colour', onchange: (e) => e.target.value === 'custom' ? pickRibbonColour() : propSet('colour', e.target.value) });
+    ui.ribbonWidth = h('select', { 'aria-label': 'Ribbon line width', onchange: (e) => e.target.value === 'custom' ? ribbonCustomWidth(ui.ribbonWidth, flyBtn) : propWidthSet(['ByLayer', 'Hairline'].includes(e.target.value) ? e.target.value : PL.parseMm(e.target.value)) });
     ui.ribbonLt = h('select', { 'aria-label': 'Ribbon line style', onchange: (e) => propSet('lt', e.target.value) });
     const colourField = ribbonField('Colour', ui.ribbonColour);
-    ui.ribbonSwatch = h('button', { class: 'ribbon-swatch', type: 'button', 'aria-label': 'Pick ribbon colour', onclick: pickPropColour });
+    ui.ribbonSwatch = h('button', { class: 'ribbon-swatch', type: 'button', 'aria-label': 'Pick ribbon colour', onclick: pickRibbonColour });
     colourField.insertBefore(ui.ribbonSwatch, ui.ribbonColour);
-    groups.push(group('Properties', stack(colourField, ribbonField('Line width', ui.ribbonWidth), ribbonField('Line style', ui.ribbonLt)),
+    const fly = h('div', { class: 'pop ribbon-pop', id: 'ribbon-colourline', popover: 'auto', role: 'group', 'aria-label': 'Colour / Line' }, colourField, ribbonField('Line width', ui.ribbonWidth), ribbonField('Line style', ui.ribbonLt));
+    fly.addEventListener('beforetoggle', (e) => {
+      if (e.newState !== 'open') return;
+      const r = flyBtn.getBoundingClientRect();
+      fly.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 224)) + 'px'; fly.style.top = r.bottom + 2 + 'px';
+    });
+    groups.push(group('Properties', flyBtn, fly,
       stack(...colourBtns(),
         btn('Readout', '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>', toggleReadout, { small: true, pressed: () => !!readout }))));
   }
@@ -1152,8 +1182,8 @@ function applyKind() {
   const d = curDoc(), lay = !!(d && d.lay), lib = state.panel === 'library';
   ui.canvas.classList.toggle('part', !lay);
   renderWorkArea();
-  for (const sec of [ui.partsSec, ui.jumboRow, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
-  ui.sizeStrip.hidden = !lay;
+  for (const sec of [ui.partsSec, ui.planSec, ui.jumboRow, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
+  ui.sheetPanel.hidden = !lay;
   ui.libSec.hidden = !lib;
   if (state.ptab === 'library' && !lib) state.ptab = 'drawing';
   if (state.ptab === 'step' && !lay) state.ptab = 'drawing';
@@ -1887,19 +1917,6 @@ function attachDrop() {
   });
 }
 
-function buildSelectionCommands() {
-  const button = (label, svg, action, title = label) => h('button', { class: 'ib', type: 'button', 'aria-label': label, title, onclick: action }, icon(svg, { size: 18, cap: 'round', join: 'round' }));
-  return h('div', { class: 'selection-commands', hidden: true },
-    h('div', { class: 'selection-shaping', role: 'group', 'aria-label': 'Shaping' }, ...['weld', 'trim', 'intersect', 'simplify', 'boundary', 'frontminus', 'backminus'].map((op) => button(SH.OPS[op].label,
-      { weld: '<path d="M3 5h12v4h6v12H9v-4H3z"/>', trim: TOOLS.find((t) => t.id === 'trim').svg,
-        intersect: '<path d="M3 5h12v12H3zM9 9h12v12H9z"/><path d="M9 9h6v8H9z" fill="currentColor"/>',
-        simplify: '<path d="M3 5h12v4H9v8H3zM9 9h12v12H9z"/>', boundary: '<path d="M3 5h12v4h6v12H9v-4H3z" stroke-dasharray="3 2"/>',
-        frontminus: '<path d="M15 9h6v12H9v-4h6z"/>', backminus: '<path d="M3 5h12v4H9v8H3z"/>' }[op], () => shapeSelection(op), SH.OPS[op].label + ': ' + SHAPING_TITLE[op]))),
-    h('div', { class: 'selection-arrange', role: 'group', 'aria-label': 'Align and distribute' },
-      ...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => button('Align ' + how, ICONS[how], () => arrange('align', how))),
-      ...['horizontal', 'vertical'].map((how) => button('Distribute ' + how + 'ly', ICONS[how], () => arrange('distribute', how)))));
-}
-
 /**
  * On a layout tab: the selected placed part with its place and turn on the sheet. X, Y (the lower-left of the part's box) and Angle are
  * typed; W and H are read-only. Mirror X / Mirror Y, and the Nudge step the arrow keys use.
@@ -1927,8 +1944,7 @@ function buildPartRibbon() {
     ribbonGroup('Nudge', ...[['left', 'Left', 'M19 12H5m6-6-6 6 6 6'], ['up', 'Up', 'M12 19V5m-6 6 6-6 6 6'], ['down', 'Down', 'M12 5v14m-6-6 6 6 6-6'], ['right', 'Right', 'M5 12h14m-6-6 6 6-6 6']].map(([dir, label, path]) => ribbonButton(label, '<path d="' + path + '"/>', () => nudgeSel(dir), { enabled: () => !selItems().some((x) => x.p.lock) })), ribbonStack(ribbonField('Step mm', ui.barNudge))),
     ribbonGroup('Arrange', gbtn('bar-group', 'Group', ICONS.group, () => (wholeGroup() ? ungroupSel() : groupSel())),
       gbtn('bar-lock', 'Lock', ICONS.lock, () => lockSel(!selItems().every((x) => x.p.lock)))),
-    ribbonGroup('Copy', ribbonButton('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate)),
-    ui.partCommands = buildSelectionCommands());
+    ribbonGroup('Copy', ribbonButton('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate)));
   ui.partRibbon = h('div', { class: 'ribbon-page', 'data-testid': 'part-ribbon' }, ui.pfields);
   ui.ribbonCache.append(ui.partRibbon);
 }
@@ -1943,12 +1959,7 @@ function buildSelbar() {
   };
   ui.selName = h('span', { class: 'name', 'data-testid': 'sel-name' });
   ui.selLayer = h('span', { class: 'lbl', 'data-testid': 'sel-layer' });
-  ui.selTransforms = h('span', { class: 'sel-transforms', hidden: true }, ...[
-    ['X', 'x', 'Lower-left X of the selection box, in the drawing unit'],
-    ['Y', 'y', 'Lower-left Y of the selection box, in the drawing unit'],
-    ['Rot °', 'rotation', 'Rotation in degrees, anticlockwise about the selection box centre; relative, resets to 0'],
-    ['Scale %', 'scale', 'Uniform scale about the selection box centre; resets to 100%']
-  ].map(([label, kind, title]) => {
+  const field = ([label, kind, title]) => {
     const input = ui['sel-' + kind] = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', 'data-testid': 'sel-' + kind, 'aria-label': title, title });
     input.addEventListener('change', () => selectionTyped(input, kind));
     input.addEventListener('keydown', (e) => {
@@ -1956,7 +1967,16 @@ function buildSelbar() {
       else if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
     });
     return labelled(label, input);
-  }), ...['x', 'y'].map((axis) => h('button', { class: 'btn sm', type: 'button', 'data-testid': 'sel-mirror-' + axis, 'aria-label': axis === 'x' ? 'Mirror H' : 'Mirror V', title: axis === 'x' ? 'Flip left to right about the selection box centre' : 'Flip top to bottom about the selection box centre', onclick: () => selectionMirror(axis) }, icon(TOOLS.find((t) => t.id === 'mirror').svg, { size: 16 }), axis === 'x' ? 'Mirror H' : 'Mirror V')),
+  };
+  // 438a1 board order: X Y, W H, then Rot, Scale, Mirror, Width. W and H stay with nothing selected, so the others are two spans
+  ui.selPos = h('span', { class: 'sel-transforms', hidden: true }, ...[
+    ['X', 'x', 'Lower-left X of the selection box, in the drawing unit'],
+    ['Y', 'y', 'Lower-left Y of the selection box, in the drawing unit'],
+  ].map(field));
+  ui.selTransforms = h('span', { class: 'sel-transforms', hidden: true }, ...[
+    ['Rot °', 'rotation', 'Rotation in degrees, anticlockwise about the selection box centre; relative, resets to 0'],
+    ['Scale %', 'scale', 'Uniform scale about the selection box centre; resets to 100%']
+  ].map(field), ...['x', 'y'].map((axis) => h('button', { class: 'btn sm', type: 'button', 'data-testid': 'sel-mirror-' + axis, 'aria-label': axis === 'x' ? 'Mirror H' : 'Mirror V', title: axis === 'x' ? 'Flip left to right about the selection box centre' : 'Flip top to bottom about the selection box centre', onclick: () => selectionMirror(axis) }, icon(TOOLS.find((t) => t.id === 'mirror').svg, { size: 16 }), axis === 'x' ? 'Mirror H' : 'Mirror V')),
   labelled('Width', ui.selWidth = h('select', { class: 'fld', 'data-testid': 'sel-width', 'aria-label': 'Outline width', onchange: (e) => {
     const d = editable();
     if (!d || moveLocked(d, d.sel, 'change outline width on')) { renderEdit(); return; }
@@ -1964,12 +1984,12 @@ function buildSelbar() {
     else propWidthSet(['ByLayer', 'Hairline'].includes(e.target.value) ? e.target.value : PL.parseMm(e.target.value));
   } })));
   return ui.selbar = h('div', { class: 'propbar selbar', hidden: true, 'data-testid': 'selbar' },
-    ui.selName, ui.selLayer, ui.selTransforms, ui.selCommands = buildSelectionCommands(), h('span', { class: 'lbl sizelbl', title: 'Resize the selection, or the whole drawing when nothing is selected, about its bottom-left' }, 'Size'), size('W', 'sel-w', 'w'), size('H', 'sel-h', 'h'), sizePadlock('size-padlock'),
+    ui.selName, ui.selLayer, ui.selPos, h('span', { class: 'lbl sizelbl', title: 'Resize the selection, or the whole drawing when nothing is selected, about its bottom-left' }, 'Size'), size('W', 'sel-w', 'w'), size('H', 'sel-h', 'h'), sizePadlock('size-padlock'), ui.selTransforms,
     ui.selContour = h('span', { class: 'lbl ctlabel', hidden: true, 'data-testid': 'sel-contour' }),
     ui.selArea = h('span', { class: 'lbl area', 'data-testid': 'sel-area', title: 'Area of the closed outlines (holes taken off) and the length of every line and arc selected' }),
+    ui.selUnit = h('span', { class: 'lbl unit' }, 'mm'),       // its auto margin pins the two actions to the right end
     ui.barKeep = h('button', { class: 'btn', type: 'button', 'data-testid': 'bar-keep', onclick: keepSelection }, 'Keep only'),
-    ui.barExtract = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'bar-extract', onclick: extractPart }, 'Extract part…'),
-    ui.selUnit = h('span', { class: 'lbl unit' }, 'mm'));
+    ui.barExtract = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'bar-extract', onclick: extractPart }, 'Extract part…'));
 }
 
 function buildRail() {
@@ -2514,6 +2534,8 @@ function openAutoPlanDialog(onSkip) {
   openAutoPlan({ onSkip, owner: d, stamp, onChip: (text) => planChipSet(d, text), title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     gridFixed: () => gridFixed(lay),
+    // TODO 438d2: the Before Run list's "Set jumbo…": the Print layout tab with the Jumbo section open and its first field focused
+    onSetJumbo: () => { setPtab('step'); docker.folds['jumbo-panel'] = false; applySectionFold(ui.jumboSec); ui.jumboSec.querySelector('input')?.focus(); },
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
       return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed, grippers: [st.gripTop, st.gripRight, st.gripBottom, st.gripLeft] } : null;
@@ -2702,18 +2724,20 @@ function buildPanel() {
     buildObjects());
   // Reuse the existing controls and their validation; only their docker and section containers change.
   ui.dockerPanes = Object.fromEntries(tabs.map(([id]) => [id, h('div', { class: 'docker-pane', 'data-docker': id })]));
-  ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'Transform'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6]);
-  ui.partJumps = buildPropertyJumps([
-    ['Arrange', 'sec-arrange', '<path d="M8 20V4L4 8m4-4 4 4m4-4v16l-4-4m4 4 4-4"/>'],
-    ['Transform', 'sec-transform', '<path d="M20 12a8 8 0 1 1-3-6M20 4v5h-5"/>'],
-    ['Duplicate', 'sec-duplicate', '<path d="M8 16H4V4h12v4"/><rect x="8" y="8" width="12" height="12"/>'],
-    ['Group/lock', 'sec-group', ICONS.lock]
-  ]);
-  ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
+  // 438d1: the panel's own order is Sheet, Selected part, Arrange, Plan, Select; what the part row does not cover (Rotate, Mirror, Nudge, the row of copies, Ungroup / Unlock) folds into "More" inside Selected part
+  ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'More'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6], ui.placedSecs[5], ui.placedSecs[2]);
+  ui.placedSecs[0].append(ui.partTransform);
+  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, cm', 'data-testid': 'size-strip' }, sheetField('sheetW'), sheetField('sheetH'));
+  ui.sheetPanel = h('section', { 'data-testid': 'sec-sheet', hidden: true }, h('h2', { class: 'sec' }, 'Sheet'), ui.sizeStrip);
+  ui.planSec = h('section', { 'data-testid': 'sec-plan', hidden: true }, h('h2', { class: 'sec' }, 'Plan'),
+    h('div', { class: 'btnrow wrap' },
+      h('button', { class: 'btn sm', type: 'button', 'data-testid': 'plan-autoplan', title: 'Search ups, gaps and grippers for the best print sizes', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
+      h('button', { class: 'btn sm', type: 'button', 'data-testid': 'plan-step', title: 'Step and repeat: the grid settings on the Print layout tab', onclick: () => DO.step() }, 'Step and repeat')));
+  ui.dockerPanes.drawing.append(ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.planSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
   ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, ui.gapSec, buildSizeSection(), ui.stepFoot);
-  ui.panelScroll.replaceChildren(...Object.values(ui.dockerPanes));
+  ui.panelScroll.replaceChildren(ui.sheetPanel, ...Object.values(ui.dockerPanes));       // 438d1: Sheet is on every layout tab
   for (const section of ui.panelScroll.querySelectorAll('section')) foldableSection(section);
   ui.secTitle = ui.placedSecs[0].querySelector('.section-title');
   ui.panelHide = h('button', { class: 'panel-hide', type: 'button', title: 'Hide panel', 'aria-label': 'Hide panel', 'data-testid': 'panel-hide', onclick: toggleProps }, domIcon('close', 12));
@@ -2729,11 +2753,9 @@ function buildPanel() {
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? enabled.length - 1 : (i + (['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : -1) + enabled.length) % enabled.length;
     enabled[next].click(); enabled[next].focus();
   });
-  // Sheet size (mm), pinned above the title bar and edge tabs.
-  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, cm', 'data-testid': 'size-strip', hidden: true }, sheetField('sheetW'), sheetField('sheetH'));
   ui.panelTitle = h('strong', { class: 'panel-title' });
   ui.panelEl = h('aside', { class: 'panel', 'aria-label': 'Right panel' },
-    buildPanelResize(), ui.sizeStrip, h('div', { class: 'panel-cols' },
+    buildPanelResize(), h('div', { class: 'panel-cols' },
       h('div', { class: 'panel-main' }, h('div', { class: 'panel-top' }, ui.panelTitle, ui.panelFold, ui.panelHide), ui.panelScroll), tabsEl));
   ui.panelShow = h('button', { class: 'panel-show', type: 'button', title: 'Show panel', 'aria-label': 'Show panel', 'data-testid': 'panel-show', onclick: toggleProps }, icon('<path d="M15 6l-6 6 6 6M5 4v16"/>', { size: 14 }));
   return h('div', { class: 'docker' }, ui.panelEl, ui.panelShow);
@@ -2762,7 +2784,8 @@ function foldableSection(section) {
 }
 
 function applySectionFold(section) {
-  const folded = docker.folds[section.dataset.section] ?? ['drawing-panel', 'tiny-panel', 'duplicates-panel', 'outlines-panel', 'guides-panel', 'sec-group', 'sec-rotate', 'sec-mirror', 'sec-duplicate', 'sec-nudge'].includes(section.dataset.section);
+  const folded = docker.folds[section.dataset.section] ?? (['drawing-panel', 'tiny-panel', 'duplicates-panel', 'outlines-panel', 'guides-panel', 'sec-group', 'sec-rotate', 'sec-mirror', 'sec-duplicate', 'sec-nudge', 'sec-transform'].includes(section.dataset.section)
+    || (section.dataset.section === 'props-select' && !!curLay() && ui.propBody.hidden));       // 438d1: on a layout Select is folded while it is the only thing under Properties
   section.classList.toggle('docker-folded', folded);
   const button = section.querySelector('.section-toggle');
   button.setAttribute('aria-expanded', String(!folded));
@@ -2845,18 +2868,30 @@ function buildPlacedPanel() {
   const ibtn = (kind, how, label) => h('button', { class: 'ib', type: 'button', 'data-testid': `${kind}-${how}`, 'aria-label': label, title: label, onclick: () => arrange(kind, how) }, icon(ICONS[how], { size: 18, cap: 'round', join: 'round' }));
   ui.relSel = select([['selection', 'Selection'], ['sheet', 'Sheet'], ['first', 'First selected'], ['last', 'Last selected'], ['point', 'Point...'], ['rectangle', 'Rectangle']], state.arrangeRel, setArrangeRel, { 'data-testid': 'arrange-rel', 'aria-label': 'Relative to' });
   ui.centreOnPage = h('button', { class: 'btn sm', type: 'button', 'data-testid': 'centre-on-page', 'aria-label': 'Centre on page', onclick: () => runCommand(CB.resolve('cp')) }, 'Centre on page');
-  ui.centreAxis = [['centre-page-h', 'cph', 'Centre to page horizontally'], ['centre-page-v', 'cpv', 'Centre to page vertically']].map(([id, alias, label]) => h('button', { class: 'btn sm', type: 'button', 'data-testid': id, 'aria-label': label, onclick: () => runCommand(CB.resolve(alias)) }, label));
+  ui.centreAxis = [['centre-page-h', 'cph', 'Centre to page horizontally', 'Horizontally'], ['centre-page-v', 'cpv', 'Centre to page vertically', 'Vertically']].map(([id, alias, label, text]) => h('button', { class: 'btn sm', type: 'button', 'data-testid': id, 'aria-label': label, onclick: () => runCommand(CB.resolve(alias)) }, text));       // 438d1: short words so the three sit in one row
+  const pact = (id, text, fn, title, svg) => ui[id] = h('button', { class: 'btn sm', type: 'button', 'data-testid': id, title, onclick: fn }, svg ? icon(svg, { size: 16, cap: 'round', join: 'round' }) : null, text);
   const gb = (id, text, ic, fn, title) => { const b = h('button', { class: 'btn sm', type: 'button', 'data-testid': id, title, onclick: fn }, icon(ICONS[ic], { size: 16, cap: 'round', join: 'round' }), text); ui[id] = b; return b; };
   ui.pivotRows = [labelled('Pivot', ui.pivotSel, 'field'), labelled('Pivot X (mm)', px, 'field'), labelled('Pivot Y (mm)', py, 'field')];
   ui.rotHelp = h('span', { class: 'lbl' }, 'Click the part again to turn it by hand; drag ◎ to move the pivot.');
+  const shapeIcons = { weld: '<path d="M3 5h12v4h6v12H9v-4H3z"/>', trim: TOOLS.find((t) => t.id === 'trim').svg,
+    intersect: '<path d="M3 5h12v12H3zM9 9h12v12H9z"/><path d="M9 9h6v8H9z" fill="currentColor"/>',
+    simplify: '<path d="M3 5h12v4H9v8H3zM9 9h12v12H9z"/>', boundary: '<path d="M3 5h12v4h6v12H9v-4H3z" stroke-dasharray="3 2"/>',
+    frontminus: '<path d="M15 9h6v12H9v-4h6z"/>', backminus: '<path d="M3 5h12v4H9v8H3z"/>' };
+  ui.shapeRow = h('div', { class: 'row arrow selection-shaping', role: 'group', 'aria-label': 'Shaping' }, h('span', { class: 'lbl rowname' }, 'Shaping'),
+    ...Object.entries(shapeIcons).map(([op, svg]) => h('button', { class: 'ib', type: 'button', 'aria-label': SH.OPS[op].label, title: SH.OPS[op].label + ': ' + SHAPING_TITLE[op], onclick: () => shapeSelection(op) }, icon(svg, { size: 18, cap: 'round', join: 'round' }))));
   ui.placedSecs = [
-    sec('Selected part', 'sec-part', h('div', { class: 'row between' }, h('span', { class: 'row' }, ui.ppName, ui.ppLock), ui.ppSize), ui.members, h('div', { class: 'grid2' }, labelled('X (mm)', fx, 'field'), labelled('Y (mm)', fy, 'field'))),
-    sec('Arrange', 'sec-arrange',
+    sec('Selected part', 'sec-part', h('div', { class: 'row between' }, h('span', { class: 'row' }, ui.ppName, ui.ppLock), ui.ppSize), ui.members, h('div', { class: 'grid2' }, labelled('X (mm)', fx, 'field'), labelled('Y (mm)', fy, 'field')),
+      h('div', { class: 'btnrow partacts', role: 'group', 'aria-label': 'Part actions' },       // 438d1: the part's actions sit in its own row
+        pact('part-delete', 'Delete', deletePlaced, 'Delete the selected parts (Del)'),
+        pact('part-dup', 'Duplicate', duplicate, 'One copy, 10 mm right and up (Ctrl+D). Drag it where it should go', '<path d="M8 16H4V4h12v4"/><rect x="8" y="8" width="12" height="12"/>'),
+        pact('part-group', 'Group', () => (wholeGroup() ? ungroupSel() : groupSel()), 'Group the selected parts (Ctrl+G)', ICONS.group),
+        pact('part-lock', 'Lock', () => lockSel(!selItems().every((x) => x.p.lock)), 'Lock: it cannot be moved, turned, mirrored or deleted', ICONS.lock))),
+    sec('Arrange', 'sec-arrange', ui.shapeRow,
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Align'), ...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => ibtn('align', how, 'Align ' + how))),
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Distribute'), ibtn('distribute', 'horizontal', 'Distribute horizontally'), ibtn('distribute', 'vertical', 'Distribute vertically'), h('span', { class: 'lbl' }, 'equal gaps')),
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Edges'), ...A.ALIGN_HOW.map((how) => ibtn('distribute', how, 'Distribute ' + how + ' edges'))),
       h('label', { class: 'lbl row' }, h('span', { class: 'rowname' }, 'Relative to'), ui.relSel),
-      ...[ui.centreOnPage, ...ui.centreAxis].map((b) => h('div', { class: 'btnrow' }, b))),
+      h('div', { class: 'btnrow', role: 'group', 'aria-label': 'Centre' }, ui.centreOnPage, ...ui.centreAxis)),
     sec('Group and lock', 'sec-group',
       h('div', { class: 'btnrow wrap' }, gb('grp-group', 'Group', 'group', groupSel, 'Group the selected parts (Ctrl+G)'), gb('grp-ungroup', 'Ungroup', 'ungroup', ungroupSel, 'Ungroup (Ctrl+Shift+G)'),
         gb('grp-lock', 'Lock', 'lock', () => lockSel(true), 'Lock: it cannot be moved, turned, mirrored or deleted'), gb('grp-unlock', 'Unlock', 'unlock', () => lockSel(false), 'Unlock')),
@@ -3869,7 +3904,7 @@ function layoutBoxSelect(r, e, area = null) {
   if (!lay) return;
   if (!area && !r.moved) {
     // an empty click with the Select (or Shape: its nodes go with it) tool clears; Ctrl/Cmd keeps; Stretch / Step / Contour picks stay
-    if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { state.gapSel = null; selectMany([]); update(); note('Selection cleared'); } else if (state.gapSel && !selIdxs().length) { state.gapSel = null; update(); } }       // update() prunes the picked gap's empty row (TODO 432)
+    if ((state.tool === 'select' || state.tool === 'step' || state.tool === 'shape') && !layModLive()) { if (selIdxs().length && !r.shift && !r.ctrl) { state.gapSel = null; selectMany([]); update(); if (state.tool === 'shape') { setTool('select'); note('Shape tool ended'); } else note('Selection cleared'); } else if (state.gapSel && !selIdxs().length) { state.gapSel = null; update(); } }       // update() prunes the picked gap's empty row (TODO 432)
     else if (selIdxs().length > 1 && !r.shift) { selectMany(groupIdxs(state.sel), state.sel); update(); note('Selection: just the main part'); }
     return;
   }
@@ -4413,6 +4448,8 @@ function placedMove(e) {
   p.label = { text: fmt1(lay.placed[p.idx].rot) + '°' };
   selLooseMany = p.idxs; queueUpdate();
 }
+const clickUp = { prev: null, at: null };       // TODO 437b: the last two left-button releases on the canvas (e.timeStamp, ms)
+const turnOk = () => turnAllowed(clickUp.prev, clickUp.at);
 function placedUp() {
   const p = pdrag;
   pdrag = null;
@@ -4436,6 +4473,7 @@ function placedUp() {
       if (cursorTool()?.layoutRotate && DI.hasTyped(cursorInput())) { cursorCommit(); return; }   // a typed Rotate angle: the click applies it
       if (one >= 0 && one !== state.sel) { const keep = selIdxs(); state.sel = one; state.picks = keep; }       // the turn arrows follow the part, not its contour (setting sel clears the picks)
       if (selectedPlaced().p.lock) { note(LOCKED); return; }
+      if (!turnOk()) return;                                       // TODO 437b: a click within 0.5 s of the last one is a double-click's
       state.mode = state.mode === 'rotate' ? 'select' : 'rotate'; state.pivot = centrePivot(); state.rotCopy = false; state.lref = null;
       update();
       if (state.mode === 'select') note('Rotate done');
@@ -4715,8 +4753,8 @@ function popMenu(x, y, items) {
   const m = h('div', { class: 'pop ctxmenu', role: 'menu', 'data-testid': 'ctx-menu' }, items.map((it) => {
     if (it instanceof HTMLElement) return it;
     if (it === '-') return h('div', { class: 'msep', role: 'separator' });
-    const [text, fn, hint, enabled, svg, title, submenu] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why)
-    const b = h('button', { class: 'mi', type: 'button', role: 'menuitem', disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
+    const [text, fn, hint, enabled, svg, title, submenu, checked] = it;         // svg: an icon on a 20 px box; title: the tooltip (a greyed item's why); checked: true / false makes it a tick item (Shaping > Keep originals)
+    const b = h('button', { class: 'mi', type: 'button', role: checked == null ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': checked == null ? null : String(checked), disabled: enabled === false, title },svg ? h('span', { class: 'mi-l' }, icon(svg, { size: 16, box: 20, cap: 'round', join: 'round' }), text) : text, hint ? h('span', { class: 'hint', 'aria-hidden': 'true' }, hint) : null);
     if (submenu) b.setAttribute('aria-haspopup', 'menu');
     b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -6396,6 +6434,8 @@ function drawTools() {
     const ghosts = pdrag && pdrag.ghosts;
     if (ghosts) for (const gh of ghosts) out.push(s('polygon', { class: 'ghost', points: poly(PL.corners(gh.part, gh.pl).map(Y)) }));
     for (const x of items) outline(x, { class: 'sel-box sel-multi', 'stroke-dasharray': '6 6' });
+    const gd = gripDoc();
+    if (gripOn(gd) && gripList(gd)[0]?.kind === 'bbox') { done(); return; }       // 438a2: the one box (gripOvl) takes the place of these squares, readout and numbers
     const ub = A.unionBox(items.map(boxOf)), pad = 8 * k, x0 = ub[0] - pad, x1 = ub[2] + pad, yT = H - ub[3] - pad, yB = H - ub[1] + pad, xm = (x0 + x1) / 2, ym = (yT + yB) / 2;
     out.push(s('g', { class: 'grip-sq' }, [[x0, yT], [xm, yT], [x1, yT], [x0, ym], [x1, ym], [x0, yB], [xm, yB], [x1, yB]].map((q) => s('rect', { x: q[0] - 6 * k, y: q[1] - 6 * k, width: 12 * k, height: 12 * k }))));
     const whole = wholeGroup(), text = whole ? `Group of ${items.length}` : `${items.length} parts · ${fmt(ub[2] - ub[0])} × ${fmt(ub[3] - ub[1])}`;
@@ -7173,6 +7213,7 @@ function attachCanvasEvents() {
     }
     pan = null; c.classList.remove('panning');
   };
+  c.addEventListener('pointerup', (e) => { if (e.button === 0) { clickUp.prev = clickUp.at; clickUp.at = e.timeStamp; } }, true);       // capture: before the handlers (and Compare's window one) read the gap
   c.addEventListener('pointerup', (e) => {
     if (outlineFirst && outlineFirst.press === press && (drag?.moved || pdrag?.moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 4)) outlineFirst = null;
     if (e.button === 0 && areaPointer === e.pointerId) {
@@ -7254,7 +7295,7 @@ function attachCanvasEvents() {
     if (areaPointer === null && curLay() && e.detail === 2) { textDblClick(e); if (state.text.ed?.dim || state.text.ed?.lsl) e.preventDefault(); }
   });
   let dblSeen;
-  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen) openPressedOutline(e); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick
+  c.addEventListener('mouseup', (e) => { if (areaPointer === null && !altPick && curLay() && e.button === 0 && e.detail === 2) { dblSeen = false; setTimeout(() => { if (!dblSeen && !balDbl(e) && !shapeDblClick(e)) openPressedOutline(e); }); } });       // TODO 418: drawSheet() replaces the pressed SVG node, so Chrome sends a layout no dblclick. TODO 437a: the dblclick handler's order (its text edit opens on this press's mousedown above)
   c.addEventListener('dblclick', (e) => {
     dblSeen = true;
     if (!areaUp) {
@@ -7334,7 +7375,7 @@ function renderCommandBase() {
   if (state.grip && (ed || lay)) {
     const gg = state.grip, M = gg.opt ? gg.opts[gg.opt].toUpperCase() : GM.MODES[gg.mode], acad = gg.hot || gg.mode > 0 || gg.copy;       // a hot grip or a cycled mode shows AutoCAD's header and prompt (155e1)
     ui.hist.textContent = `Command: ${acad ? M : GR.commandOf(gg.ent, gg.id)}   ${acad ? GM.header(M, gg.copy) + '   ' : ''}${gg.hot ? 'Hot grip: click the new place' : 'Dragging a grip'}` + (state.msg ? '   ' + state.msg : '');
-    ui.prompt.textContent = gg.baseAsk ? 'Specify base point:' : gg.ref ? refPrompt({ ref: gg.ref, kind: M.toLowerCase() }) : gg.opt ? GR.optionPrompt(gg.ent, gg.opts[gg.opt]) : GR.isRectEdge(gg.ent, gg.id) && !gg.mode ? 'Drag or click the new edge position. Shift keeps proportions. Esc cancels:' : acad ? GM.prompt(M) :'Specify the new point: click, or type x,y, @dx,dy or a length. Esc cancels:';
+    ui.prompt.textContent = gg.baseAsk ? 'Specify base point:' : gg.ref ? refPrompt({ ref: gg.ref, kind: M.toLowerCase() }) : gg.opt ? GR.optionPrompt(gg.ent, gg.opts[gg.opt]) : GR.isRectEdge(gg.ent, gg.id) && !gg.mode ? 'Drag or click the new edge position. Shift keeps proportions. Esc cancels:' : GR.isRectCorner(gg.ent, gg.id) && !gg.mode && !gg.hots ? 'Drag or click the new corner position, or type x,y or @dx,dy. Shift keeps proportions. Esc cancels:' : acad ? GM.prompt(M) :'Specify the new point: click, or type x,y, @dx,dy or a length. Esc cancels:';
     return;
   }
   if (state.tool === 'text' && (ed || lay)) { ui.hist.textContent = textStatus() + (state.msg ? '   ' + state.msg : ''); ui.prompt.textContent = textPrompt().prompt; return; }
@@ -7379,8 +7420,6 @@ function renderProps() {
   const items = p ? selItems() : [], many = items.length > 1, whole = many && wholeGroup();
   const locked = items.length > 0 && items.some((x) => x.p.lock), allLocked = items.length > 0 && items.every((x) => x.p.lock);
   ui.pfields.hidden = !p;
-  ui.partCommands.hidden = !many;
-  ui.partRibbon.classList.toggle('multi-selection', many);
   ui.partPivot.value = state.pivot.kind;
   ui.partName.textContent = many ? (whole ? `Group of ${items.length}` : `${items.length} parts selected`) : part ? part.name : '';
   ui.partName.title = ui.partName.textContent;
@@ -7392,7 +7431,7 @@ function renderProps() {
   }
   const secOn = { 'sec-arrange': true, 'sec-group': true };
   for (const sec of ui.placedSecs) sec.hidden = !p || library || (sec.dataset.testid in secOn && !secOn[sec.dataset.testid]);
-  ui.partJumps.hidden = ui.partTransform.hidden = !p || library;
+  ui.partTransform.hidden = !p || library;
   if (p) {
     ui.ppName.textContent = many ? (whole ? `Group of ${items.length}` : `${items.length} parts`) : part.name;
     ui.ppSize.textContent = `${fmtSize(b[2] - b[0])} × ${fmtSize(b[3] - b[1])}`;
@@ -7410,6 +7449,8 @@ function renderProps() {
     const gs = whole ? ['Ungroup', 'ungroup'] : ['Group', 'group', 'Group the selected parts'], ls = allLocked ? ['Unlock', 'unlock'] : ['Lock', 'lock', 'Lock: it cannot be moved, turned, mirrored or deleted'];
     ui['bar-group'].disabled = !many; ui['bar-group'].replaceChildren(icon(ICONS[gs[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, gs[0])); ui['bar-group'].title = commandTooltip(gs[0], gs[1], gs[2]); ui['bar-group'].setAttribute('aria-label', gs[0]);
     ui['bar-lock'].replaceChildren(icon(ICONS[ls[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, ls[0])); ui['bar-lock'].title = commandTooltip(ls[0], ls[1], ls[2]); ui['bar-lock'].setAttribute('aria-label', ls[0]);
+    ui['part-group'].disabled = !many; ui['part-group'].replaceChildren(icon(ICONS[gs[1]], { size: 16, cap: 'round', join: 'round' }), gs[0]);       // the part row: the same labels as the Part ribbon
+    ui['part-lock'].replaceChildren(icon(ICONS[ls[1]], { size: 16, cap: 'round', join: 'round' }), ls[0]);
   }
   ui.cmdUI.setHint('hint', !p ? '' : state.mode === 'rotate' ? 'Drag a corner arrow to rotate. Shift gives 15° steps. Drag ◎ to move the pivot. Esc ends'
     : whole ? 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups'
@@ -8548,10 +8589,11 @@ function clickSelect(d, p, shift) {
     else note(`Layer ${d.raw.entities[e].layer} is locked. Unlock it in the Objects tab to select this`);
     return;
   }
-  if (e < 0) { if (!shift && d.sel.size) setSel(d, new Set()); return; }
-  if (!shift && state.tool === 'select' && d.sel.has(e) && !groupOf(d.raw.groups, e)) {
+  if (e < 0) { if (!shift && d.sel.size) { setSel(d, new Set()); if (state.tool === 'shape') { setTool('select'); note('Shape tool ended'); } } return; }       // TODO 437a: a click on empty space ends Shape (Esc keeps the selection)
+  if (!shift && state.tool === 'select' && d.sel.has(e) && !groupOf(d.raw.groups, e) && !bigSel(d)) {       // 438a2: in a big selection a click picks that object alone
     const box = OB.boxOf(d.fl, [...d.sel]);
     if (box) {
+      if (!turnOk()) return;                                       // TODO 437b: a click within 0.5 s of the last one is a double-click's; the selection stays
       state.drawingRotate = state.drawingRotate ? null : { d, box, pivot: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] };
       state.gripHover = null; paintOverlay();
       note(state.drawingRotate ? 'Rotate: drag a corner arrow · Shift = 15° · drag ◎ to move the pivot · Esc ends' : 'Rotate done');
@@ -8922,7 +8964,7 @@ function sizeTyped(input, axis) {
     if (!commit(d, followDimensions(d.raw, r, d.factor), 'Resize ' + (selection ? 'selection' : 'drawing'))) { renderEdit(); return; }
     if (selection) setSel(d, selection);
     note('Resized ' + (selection ? 'selection' : 'drawing') + ' about its bottom-left. Ctrl+Z undoes this size change');
-  } catch (error) { note(error.message); renderEdit(); }
+  } catch (error) { note(error.message.startsWith('Cannot stretch:') ? error.message + '. Lock the padlock to scale proportionally.' : error.message); renderEdit(); }
 }
 
 // Set length: two points, then the real distance between them in mm
@@ -10179,6 +10221,7 @@ function drawOvl(paint = false) {
   const gh = d && (d.lay ? gd : d), hintGrips = gh && gripOn(gh) ? gripList(gh) : [];
   ui.cmdUI.setHint('grip', !hintGrips.length ? '' : reduceRun(gh) ? 'Release the slider or press Enter to apply · Esc cancels'
     : state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends'
+    : hintGrips[0].kind === 'bbox' ? 'Drag a corner to scale them all, a side to stretch one way · drag inside to move · click one object for its grips · Esc clears'
     : hintGrips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels'
     : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
   const t = ui.tip;
@@ -12818,7 +12861,9 @@ function layDimDoc(d) {
   return v;
 }
 /** Do grips show? On a drawing tab (or a layout's objects) with the Select tool, something selected (not too many things). A single text shows them with its handles: the grip takes the click (gripDown runs first). */
-const gripOn = (d) => !!d && !state.drawingRotate && !state.match && !state.colourTool && gripDoc() === d && (state.tool === 'select' || state.tool === 'shape') && !state.setlen && !!d.sel && d.sel !== d.txoSel && d.sel.size > 0 && (d.sel.size <= GR.MAX_SELECTED || !!wholeDrawingGroup(d.raw.groups, d.sel)) && !textEditing();
+const gripOn = (d) => !!d && !state.drawingRotate && !state.match && !state.colourTool && gripDoc() === d && (state.tool === 'select' || state.tool === 'shape') && !state.setlen && !!d.sel && d.sel !== d.txoSel && d.sel.size > 0 && (d.sel.size <= GR.MAX_SELECTED || bigSel(d) || !!wholeDrawingGroup(d.raw.groups, d.sel)) && !textEditing();
+/** 438a2: is d's selection past the limit, so it gets one box and no per-object grips (not in the Shape tool; a whole group keeps its own box)? */
+const bigSel = (d) => { const n = gripLimit(); return n > 0 && state.tool === 'select' && !d.layDim && !!d.sel && d.sel.size > n && !wholeDrawingGroup(d.raw.groups, d.sel); };
 /** 164a: the drawing's attribute display mode (0 none, 1 normal, 2 all): the block attribute grips follow it. */
 const attMode = (d) => { const v = Number(d.raw.header?.$ATTMODE ?? 1); return Number.isFinite(v) ? v : 1; };
 /** Does a dimension of d show grips: a drawing tab, a PDF sheet, Compare's linked drawing or a layout's selected dimension (layDimDoc, TODO 345b3)? Not a layout's objects-as-a-drawing (it has no dimensions). */
@@ -12827,7 +12872,14 @@ const dimGripsOk = (d) => !d.lay && (!d.vlay || !!d.layDim);
 function gripList(d) {
   const ents = d.raw.entities, shape = state.tool === 'shape';
   const keys = shape ? shapeKeys(d) : null;       // TODO 139e1: the handles of the selected nodes are listed too
-  if (d.gripCache && d.gripCache.sel === d.sel && d.gripCache.ents === ents && d.gripCache.blocks === d.raw.blocks && d.gripCache.groups === d.raw.groups && d.gripCache.shape === shape && d.gripCache.keys === keys) return d.gripCache.list;       // blocks: an edited dimension keeps its entity list
+  // 438a2: 'box' = the big selection's box; 'none' = a big one on a layout that also holds placed parts, which a box of the objects alone would leave behind
+  const big = !bigSel(d) ? '' : d.vlay && gripModeBlocked() ? 'none' : 'box';
+  if (d.gripCache && d.gripCache.sel === d.sel && d.gripCache.ents === ents && d.gripCache.blocks === d.raw.blocks && d.gripCache.groups === d.raw.groups && d.gripCache.shape === shape && d.gripCache.keys === keys && d.gripCache.big === big) return d.gripCache.list;       // blocks: an edited dimension keeps its entity list
+  if (big) {
+    const box = big === 'box' && OB.boxOf(d.fl, [...d.sel]), e = d.sel.values().next().value;
+    d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, big, list: box ? GR.boxGrips(box).map((g) => ({ ...g, e, kind: 'bbox', box })) : [] };
+    return d.gripCache.list;
+  }
   const list = [], grouped = new Set();
   if (shape) {       // TODO 139a: the Shape tool lists the nodes of the selected objects (shape.js), no group, dimension or leader grips
     for (const e of d.sel) {
@@ -12837,7 +12889,7 @@ function gripList(d) {
       for (const g of nodes) list.push({ e, ...g });
       if (ent.type === 'SPLINE') for (const g of SHP.handlesOf(ent, nodes.filter((n) => keys.has(e + ':' + n.id)).map((n) => n.id))) list.push({ e, ...g });       // a Bezier curve's handles, on its selected nodes only
     }
-    d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, list: GR.capGrips(list) };
+    d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, big, list: GR.capGrips(list) };
     return d.gripCache.list;
   }
   for (const g of d.raw.groups || []) {
@@ -12859,20 +12911,34 @@ function gripList(d) {
     for (const g of GR.gripsOf(ent, attMode(d))) list.push({ e, ...g });
   }
   const shown = GR.capGrips(list);
-  d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, list: shown };
+  d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, big, list: shown };
   return shown;
 }
 const sheetPx = (d, p) => { const [sx, sy] = toSheetPt(d, p), r = ui.canvas.getBoundingClientRect(); return [(sx - view.ox) * view.scale + r.left, (sy - view.oy) * view.scale + r.top]; };
 /** The grip under a pointer position (8 px), or null. */
 function gripAt(d, cx, cy) {
-  return GR.pickGrip(gripList(d).map((g) => { const [px, py] = sheetPx(d, [g.x, g.y]); return [g, Math.hypot(cx - px, cy - py)]; }));       // a tie with a dimension's grip goes to the other object; the dimension's origin goes with it (dimsOnGrip)
+  const list = gripList(d), hit = GR.pickGrip(list.map((g) => { const [px, py] = sheetPx(d, [g.x, g.y]); return [g, Math.hypot(cx - px, cy - py)]; }));       // a tie with a dimension's grip goes to the other object; the dimension's origin goes with it (dimsOnGrip)
+  if (hit || list[0]?.kind !== 'bbox') return hit;
+  // 438a2: empty space inside the box moves them all (a press on an object is left to the object's own drag, which moves them too)
+  const p = toDrawing(d, cx, cy), [x0, y0, x1, y1] = list[0].box;
+  const empty = p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 && Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d)) < 0 && !(d.vlay ? partAt(d, p) : ownSnap(d, p, d.sel));       // an object's own point (a circle's centre) grabs from there (340)
+  return empty ? { ...list[0], id: 'in', x: p[0], y: p[1], base: undefined } : null;
+}
+/** 438a2: a click (no drag) on the box's centre mark or empty inside is a plain click there: on an object, just that one. */
+function boxClick(d, e) {
+  const p = toDrawing(d, e.clientX, e.clientY);
+  if (!d.vlay) { clickSelect(d, p, false); paintOverlay(); return; }
+  const k = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d));
+  if (k < 0) { layoutBoxSelect({ x: e.clientX, y: e.clientY, shift: false, ctrl: false, moved: false }, e); return; }
+  const i = d.at.get(d.raw.entities[k]);
+  selectMany(groupIdxs(i), i); update();
 }
 /** The point under the pointer for a grip: the snaps (the 0.01 mm grid when free), and Shift / ORTHO along X or Y from where the rubber band starts. */
 function gripPick(g, cx, cy, shift, hover) {
   const d = g.d, f = d.factor, p = toDrawing(d, cx, cy);
   if (g.kind === 'handle') return p.length === 2 ? [Math.round(p[0] * f * 100) / 100 / f, Math.round(p[1] * f * 100) / 100 / f] : p;       // TODO 139e1: a Bezier handle goes where the pointer is: no snap, no tracking (grill R5)
-  let q = snapPoint(d, p, g.hots ? g.skip : g.e);                // not to the shape(s) being dragged: the old place is going away
-  const ref = g.mode || g.hots ? g.base : GR.refPoint(g.ent, g.id), base = ref && (g.mode || g.hots || !g.id.startsWith('e') && g.ent.type !== 'CIRCLE' && g.ent.type !== 'ARC') ? ref : null, straight = !!((shift || state.ortho) && base);       // a grip mode works from the hot grip itself
+  let q = snapPoint(d, p, g.skip || g.e);                // not to the shape(s) being dragged: the old place is going away
+  const ref = g.mode || g.hots ? g.base : GR.refPoint(g.ent, g.id), base = ref && (g.mode || g.hots || !g.id.startsWith('e') && g.ent.type !== 'CIRCLE' && g.ent.type !== 'ARC') ? ref : null, straight = !!((shift || state.ortho) && base && !g.pull);       // a grip mode works from the hot grip itself; a box handle (438a2) is never held to X / Y
   const tq = trackPick(d, p, q, base, straight, hover);
   if (tq) return tq;
   if (q.length === 2) q = [Math.round(q[0] * f * 100) / 100 / f, Math.round(q[1] * f * 100) / 100 / f];
@@ -12883,10 +12949,10 @@ function gripPick(g, cx, cy, shift, hover) {
 function gripAim(g, q, shift = false) {
   g.to = q; g.move = null;
   if (g.baseAsk || g.ref && g.ref.step !== 'new') { g.val = null; g.res = null; g.next = null; return; }       // picking a base point or the reference: nothing to preview yet
-  if (g.mode) { g.val = gripRefVal(g, GM.valueAt(GM.MODES[g.mode], g.base, q)); gripModeRun(g); return; }
+  if (g.mode) { g.val = gripRefVal(g, g.pull && !g.ref && GM.MODES[g.mode] === 'SCALE' ? GR.pullFactor(g.base, g.pull, q) : GM.valueAt(GM.MODES[g.mode], g.base, q)); gripModeRun(g); return; }
   if (g.hots) { gripStretchHots(g, q, shift); return; }
   const to = [g.pos[0] + q[0] - g.base[0], g.pos[1] + q[1] - g.base[1]];       // a Base point sets where the offset starts
-  const r = g.opt ? GR.dragOption(g.ent, g.id, g.opts[g.opt], to) : GR.dragGrip(g.ent, g.id, to, shift);
+  const r = g.opt ? GR.dragOption(g.ent, g.id, g.opts[g.opt], to) : GR.dragGrip(g.ent, g.id, to, shift, true);
   g.next = r ? r.ent : null; g.label = r ? r.label : null;
   // a text, hatch or block has no outline to draw: the canvas shows it moved, as when a selection is dragged (155e4); a layout paints it from its objects' drawing (g.d.fl)
   const fl = r && GR.movesWhole(g.ent, g.id) && !g.opt && g.d.fl;       // a hatch's Grip option (164b1) redraws the pattern instead (below)
@@ -12929,7 +12995,7 @@ function gripRefVal(g, v) {
 function gripModeRun(g) {
   g.res = null; g.err = null; g.next = null;
   if (g.val == null) return;
-  try { g.res = GM.apply(g.acc, g.sel, GM.MODES[g.mode], g.base, g.val, g.copy); } catch (err) { g.err = err.message; }       // g.acc: the drawing with the copies so far (d.raw when none)
+  try { g.res = g.axis && GM.MODES[g.mode] === 'SCALE' ? GM.stretch(g.acc, g.sel, g.base, g.val, g.axis, spaceOf(g.d.fl), g.copy) : GM.apply(g.acc, g.sel, GM.MODES[g.mode], g.base, g.val, g.copy); } catch (err) { g.err = err.message; }       // g.acc: the drawing with the copies so far (d.raw when none)
 }
 /** Space or Enter on a hot grip: the next grip mode, AutoCAD's header in the history and its prompt (the preview follows the pointer). */
 function gripCycle() {
@@ -12950,6 +13016,7 @@ function strandedDims() {
 const gripModeBlocked = () => curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims());
 function gripModeTo(g, i) {
   if (gripModeBlocked()) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here. Use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
+  if (g.kind === 'bbox') i ||= 1;       // 438a2: a big selection's box has no one shape to Stretch: Move instead
   g.mode = i; g.opt = 0; g.move = null; g.res = null; g.err = null; g.next = null; g.val = null; g.to = null; g.ref = null; g.baseAsk = false; g.cursorPreview = false; g.cursorInput = null;
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   state.msg = null; ui.cmdUI.message(GM.header(GM.MODES[g.mode])); renderCommand(); paintOverlay();
@@ -13051,7 +13118,7 @@ function gripHoverAt(e) {
   if (id === state.gripHover) return;
   state.gripHover = id; drawOvl();
   clearTimeout(gripOptTimer);
-  if (hit && !hit.group && hit.kind !== 'dim' && !ui.ctx && state.tool === 'select') gripOptTimer = setTimeout(() => gripOptionsOpen(hit), 300);       // 163a: the grip's options list after 300 ms of rest
+  if (hit && !hit.group && hit.kind !== 'dim' && hit.kind !== 'bbox' && !ui.ctx && state.tool === 'select') gripOptTimer = setTimeout(() => gripOptionsOpen(hit), 300);       // 163a: the grip's options list after 300 ms of rest
 }
 /** The hot grips (Shift-click) of d's selection as a Map 'e:id' → grip, or null when there are none or the selection / drawing changed since. */
 function hotsOf(d) {
@@ -13204,18 +13271,23 @@ function openOutlineNodes(e, prior) {
   if (state.tool !== 'select' || state.setlen || state.match || state.colourTool || textEditing()) return;
   const lay = curLay() && curDoc(), d = lay ? layObjDoc(lay) : editable();
   if (!d) return;
-  const outlineAt = (p) => Ed.hitEntity(edIndex(d), ...toDrawing(d, p.clientX, p.clientY), pickTol(d), true);
+  const outlineAt = (p, outline = true) => Ed.hitEntity(edIndex(d), ...toDrawing(d, p.clientX, p.clientY), pickTol(d), outline);
+  const pressed = e;
   let i = outlineAt(e);
   if (i < 0 && prior) { e = prior; i = outlineAt(e); }
+  const inside = i < 0;
+  if (inside) { e = pressed; i = outlineAt(e, false); }       // TODO 437a: the inside of a filled part opens its nodes too
   const ent = d.raw.entities[i];
-  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || lockedEnt(d, i) || !SHP.nodesOf(ent).length) return;
+  if (!['LWPOLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(ent?.type) || !SHP.nodesOf(ent).length) return;
+  if (lockedEnt(d, i)) { note(lay ? 'A locked object. Unlock it to edit its nodes' : `Layer ${ent.layer} is locked. Unlock it in the Objects tab to edit its nodes`); return; }
   if (lay) {
     const slot = d.at.get(ent), k = placedNow.findIndex((q) => q.src === 'loose' && q.i === slot);
     const hit = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-i]')).find(Boolean);
-    if (k < 0 || (hit && +hit.dataset.i !== k)) return;
+    if (k < 0 || (hit && +hit.dataset.i !== k) || groupIdxs(k).length > 1) return;       // a group opens no nodes, on its outline too (437a Q7, 437b)
     state.mode = 'select'; state.rotCopy = false;
     selectMany(groupIdxs(k), k); update();
-  } else setSel(d, new Set([i]));
+  } else if (groupOf(d.raw.groups, i)) return;
+  else setSel(d, new Set([i]));
   setTool('shape');
 }
 /** TODO 139b1: a double-click with the Shape tool on a selected object's outline (not on a node) adds a node there (shape.js addNode), one Undo step; the new node is the one selected. */
@@ -13316,6 +13388,7 @@ function gripDown(e) {
   if (!gripOn(d)) return false;
   const hit = gripAt(d, e.clientX, e.clientY);
   if (!hit) return false;
+  if (hit.id === 'in' && (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) return false;       // 438a2: Shift / Ctrl inside the box still selects with a window
   if (hit.kind === 'dim' && d.layDim) {       // a layout dimension's grip (TODO 345b3): the layout's own dimension drag (placedMove / layDimTextEnd), as dimGrab on a drawing tab
     const g = dimGrab(d, sheetAt(e.clientX, e.clientY), hit);
     if (g) pdrag = { kind: 'dimtext', moved: false, part: d.layDim.part, placed: d.vlay.lay.placed[d.layDim.p.i], g, cx: e.clientX, cy: e.clientY };
@@ -13333,7 +13406,9 @@ function gripStart(d, hit, e) {
   const map = hotsOf(d), bezier = state.tool === 'shape' && d.raw.entities[hit.e]?.type === 'SPLINE';       // TODO 139e1: a Bezier node or handle goes through shape.js dragNodes as hot grips do
   const hots = (!e.shiftKey || state.tool === 'shape') && map && map.size > 1 && map.has(key) && hit.kind !== 'handle' ? [...map.values()] : bezier ? [hit] : null;       // a click on one of several hot grips: Stretch moves them all; the Shape tool's Shift+drag on a selected node too (139b2)
   if (!e.shiftKey) state.hots = null;                                // Shift: decided on release (gripUp: a click makes it hot, 155e3) or on the first move (a drag keeps proportions)
-  state.grip = { tog: e.shiftKey ? hit : null, hots, skip: hots && new Set(hots.map((x) => x.e)), ents: hots && new Map(hots.map((x) => [x.e, ldrPseudo(d, x.e) || d.raw.entities[x.e]])), nexts: null, d, e: hit.e, id: hit.id, ent: ldrPseudo(d, hit.e) || d.raw.entities[hit.e], next: null, to: null, label: null, kind: hit.kind, hot: false, moved: false, px: [e.clientX, e.clientY], sel: new Set(d.sel), mode: 0, opt: 0, opts: hots || e.shiftKey || state.tool === 'shape' ? [] : GR.optionsOf(ldrPseudo(d, hit.e) || d.raw.entities[hit.e], hit.id), base: [hit.x, hit.y], pos: [hit.x, hit.y], copy: false, acc: d.raw, hist: [], baseAsk: false, ref: null };
+  state.grip = { tog: e.shiftKey ? hit : null, hots, skip: hots && new Set(hots.map((x) => x.e)), ents: hots && new Map(hots.map((x) => [x.e, ldrPseudo(d, x.e) || d.raw.entities[x.e]])), nexts: null, d, e: hit.e, id: hit.id, ent: ldrPseudo(d, hit.e) || d.raw.entities[hit.e], next: null, to: null, label: null, kind: hit.kind, hot: false, moved: false, px: [e.clientX, e.clientY], sel: new Set(d.sel), mode: 0, opt: 0, opts: hots || e.shiftKey || state.tool === 'shape' || hit.kind === 'bbox' ? [] : GR.optionsOf(ldrPseudo(d, hit.e) || d.raw.entities[hit.e], hit.id), base: [hit.x, hit.y], pos: [hit.x, hit.y], copy: false, acc: d.raw, hist: [], baseAsk: false, ref: null };
+  // 438a2: a box handle starts in Scale about the opposite one, the centre or the inside in Move
+  if (hit.kind === 'bbox') Object.assign(state.grip, { tog: null, hots: null, skip: new Set(d.sel), mode: GM.MODES.indexOf(hit.base ? 'SCALE' : 'MOVE'), base: hit.base || [hit.x, hit.y], pull: hit.base ? [hit.x, hit.y] : null, axis: hit.axis });       // 438a2b: a side handle's axis: Scale stretches that one
   state.msg = null; renderCommand(); renderEdit(); paintOverlay();       // renderEdit: the Undo button is on in a run
 }
 // ---- 163a Grip options: the list a line / arc grip offers after 300 ms of rest (AutoCAD's multifunctional grips) ----
@@ -13383,6 +13458,7 @@ function gripUp(e) {
   const g = state.grip;
   if (!g || g.hot) return;
   if (g.moved) { gripPut(g, e); return; }
+  if (g.kind === 'bbox' && !g.pull) { gripCancel(); boxClick(g.d, e); return; }
   if (state.tool === 'shape') {                                      // TODO 139a: a click selects the node alone, a Shift+click adds or removes it; no hot grip run
     if (g.kind === 'handle') { gripCancel(); return; }               // TODO 139e1: a click on a handle changes nothing
     const key = g.e + ':' + g.id, keys = new Set(g.tog ? shapeKeys(g.d) : []);
@@ -13396,7 +13472,7 @@ function gripUp(e) {
     paintOverlay(); return;
   }
   g.hot = true; g.cursor = [e.clientX, e.clientY];                  // a click on the grip: it is hot until the next click puts it down
-  ui.cmdUI.message(GM.header('STRETCH', g.copy)); renderCommand(); paintOverlay();
+  ui.cmdUI.message(GM.header(GM.MODES[g.mode], g.copy)); renderCommand(); paintOverlay();
 }
 function gripCancel() { state.grip = null; trackClear(); renderCommand(); renderEdit(); paintOverlay(); }
 /** Puts the dragged grip down: one undo step, named for what it did; the selection stays. */
@@ -13482,6 +13558,12 @@ function gripEvaluate(g, inp, raw) {
 /** Typed in an option (163a): Radius the radius, Lengthen on a line the distance ADDED, on an arc the end's new angle in degrees (AutoCAD); mm for the first two. */
 function gripOptionTyped(g, inp, raw) {
   const name = g.opts[g.opt], deg = name === 'Lengthen' && g.ent.type === 'ARC';
+  if (name === 'Stretch vertex') {                                                                     // 436: a point, as the click
+    const mm = DR.typedPoint(inp, g.base.map((v) => v * g.d.factor));
+    if (!mm) return 'Type the point as x,y or @dx,dy, or click it. Specify end point:';
+    gripAim(g, mm.map((v) => v / g.d.factor));
+    return g.next ? null : 'That is where the vertex is already. Specify end point:';
+  }
   if (name === 'Insert vertex' || name === 'Convert to Arc' || name === 'Origin Point') {             // 163b: a point, as the click
     const mm = DR.typedPoint(inp, g.base.map((v) => v * g.d.factor));
     if (!mm) return `Type the point as x,y or @dx,dy, or click it. ${GR.optionPrompt(g.ent, name)}`;
@@ -13536,8 +13618,29 @@ function gripModeOvl(d, out, grips, g, square) {
     const sh = previewShape(ent, f);
     if (sh) out.push(s('path', { class: 'gr-mode', transform: drawingTransform(d), d: DR.svgPath(sh, state.sheetH), 'data-testid': 'grip-preview' }));
   }
-  for (const x of gripList(d)) grips.push(square([x.x, x.y], x.e === g.e && x.id === g.id, x.e + ':' + x.id, x.tri));
+  const list = gripList(d);
+  if (list[0]?.kind === 'bbox') boxOvl(d, out, 1 / view.scale, grips, list, square, g.id);
+  else for (const x of list) grips.push(square([x.x, x.y], x.e === g.e && x.id === g.id, x.e + ':' + x.id, x.tri));
   return g.res && g.to ? { text: GM.readout(M, g.base, g.val, f, drawingUnit()), px: g.cursor || sheetPx(d, g.to) } : null;
+}
+/** 438a2: the one box of a big selection: dashed outline, "N objects" tag, 8 handles and the centre mark (it follows a drag of the objects). */
+function boxOvl(d, out, k, grips, list, square, hot) {
+  const move = state.entityDrag?.d === d ? state.entityDrag : null, dx = move?.dx || 0, dy = move?.dy || 0;
+  const [x0, y0, x1, y1] = list[0].box, cor = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => toSheetPt(d, [x + dx, y + dy]));
+  const left = Math.min(...cor.map((c) => c[0])), top = Math.min(...cor.map((c) => c[1])), text = `${d.sel.size} objects`, tw = (text.length * 7 + 18) * k;
+  out.push(s('polygon', { class: 'sel-box drawing-group-box', points: cor.map((c) => c.join(',')).join(' '), 'data-testid': 'sel-bbox' }),
+    s('rect', { class: 'group-tag', x: left, y: top - 30 * k, width: tw, height: 22 * k, rx: 4 * k }),
+    s('text', { class: 'group-tag-text', x: left + tw / 2, y: top - 14 * k, 'text-anchor': 'middle', 'font-size': 12 * k, 'data-testid': 'sel-bbox-tag' }, text));
+  for (const x of list) {
+    if (x.id === 'c') {
+      const [sx, sy] = toSheetPt(d, [x.x + dx, x.y + dy]), px = (sx - view.ox) / k, py = (sy - view.oy) / k;
+      grips.push(s('path', { class: 'gr-cross', d: `M${px - 5} ${py - 5}l10 10M${px + 5} ${py - 5}l-10 10`, 'data-testid': 'sel-bbox-centre' }));
+      continue;
+    }
+    const el = square([x.x + dx, x.y + dy], x.id === hot, x.e + ':' + x.id);
+    el.firstChild.setAttribute('data-testid', 'box-handle');
+    grips.push(el);
+  }
 }
 /** Grips, and while one is dragged: the original as a dashed ghost, the new shape dashed, the hot grip, and the readout. Returns the readout tip or null. */
 function gripOvl(d, out, k, grips) {
@@ -13596,6 +13699,7 @@ function gripOvl(d, out, k, grips) {
     return null;
   }
   const list = gripList(d);
+  if (list[0]?.kind === 'bbox') { boxOvl(d, out, k, grips, list, square); return null; }
   for (const x of list.filter((x) => x.group)) {
     const move = state.entityDrag?.d === d && x.group.members.every((i) => state.entityDrag.sel.has(i)) ? state.entityDrag : null;
     const dx = move?.dx || 0, dy = move?.dy || 0, pad = 7 * k;
@@ -14159,7 +14263,7 @@ function buildPropsSection() {
   ]);
   ui.propBody = h('div', { class: 'propbody' }, ui.propJumps, sec('General', 'general', ui.propCommon), sec('Outline', 'outline', ui.propWidth, ui.propLineEnds), ui.propFillSec, ui.propInfo);
   ui.propSec = h('section', { class: 'propbox', hidden: true, 'data-testid': 'props-panel' },
-    ui.propHead = h('div', { class: 'layers-head' }, h('h2', { class: 'sec' }, 'Properties'), ui.propChip), ui.propEmpty, ui.propBody, sec('Select', 'select', ui.propButtons, ui.selRow));
+    ui.propHead = h('div', { class: 'layers-head' }, h('h2', { class: 'sec' }, 'Properties'), ui.propChip), ui.propEmpty, ui.propBody, ui.propSelect = sec('Select', 'select', ui.propButtons, ui.selRow));
   return ui.propSec;
 }
 
@@ -14191,13 +14295,30 @@ function renderPropsPanel(d) {
   ui.dupGapLabel.firstChild.textContent = `Distance (${dupUnit})`;
   ui.dupGap.setAttribute('aria-label', `Distance between copies in ${dupUnit}`);
   ui.dupHelp.textContent = 'Distance is edge to edge.' + (lay ? ' Copies off the sheet are still placed.' : '');
-  ui.placedSecs[1].hidden = state.panel === 'library' || (lay ? selIdxs().length : d?.sel.size || 0) < 1;
+  const picked = lay ? selIdxs().length : d?.sel.size || 0;
+  ui.placedSecs[1].hidden = state.panel === 'library' || picked < 1;       // one object keeps Align and Centre on page (TODO 281, 291)
+  ui.shapeRow.hidden = picked < 2;
+  // 438d1: a layout keeps one order, Sheet, Selected part, Arrange, Plan, Select. 438a1 on the other tabs: with 2+ picked Arrange tops the panel; with one it stays in its old place (TODO 282b order)
+  const arr = ui.placedSecs[1], put = (el, after) => { if (after.nextElementSibling !== el) after.after(el); };
+  if (lay) { put(arr, ui.placedSecs[0]); put(ui.planSec, arr); put(ui.propSec, ui.planSec); put(dup, ui.placedSecs[6]); }
+  else {
+    put(ui.propSec, ui.placedSecs[0]);
+    if (picked < 2) { put(arr, ui.guideSec); put(ui.planSec, arr); }
+    else if (ui.dockerPanes.drawing.firstElementChild !== arr) ui.dockerPanes.drawing.prepend(arr);
+    put(dup, ui.planSec);       // a drawing's Duplicate (TODO 285) stays in the pane: More sits in Selected part, which is layout-only
+  }
   ui.centreOnPage.disabled = !lay;
   ui.centreOnPage.title = lay ? 'Centre the selection as one block on the whole sheet (CP)' : 'a drawing has no page';
   ui.centreAxis.forEach((b, i) => { b.disabled = !lay; b.title = lay ? `Centre the selection as one block on the sheet, ${i ? 'bottom to top' : 'left to right'} only (${i ? 'CPV' : 'CPH'})` : 'a drawing has no page'; });
   setSelect(ui.relSel, [['selection', 'Selection'], ...(lay ? [['sheet', 'Sheet']] : []), ['first', 'First selected'], ['last', 'Last selected'], ['point', 'Point...'], ['rectangle', 'Rectangle']], !lay && state.arrangeRel === 'sheet' ? 'selection' : state.arrangeRel);
   ui.propSec.hidden = !show;
   if (show && (!d || d !== selectionEditDoc)) renderPropsValues(d, lay);
+  // 438d1: a layout with no object picked shows Select alone: no empty Properties head over it, and no drawing-tab "N selected" row left over (it only follows a drawing's selection)
+  const bare = !!lay && ui.propBody.hidden;
+  ui.propHead.hidden = bare; ui.propSec.classList.toggle('bare', bare);
+  if (bare) { ui.propSec.classList.remove('docker-folded'); ui.propSec.querySelector('.section-body').inert = false; } else applySectionFold(ui.propSec);
+  if (lay) ui.selRow.hidden = true;
+  applySectionFold(ui.propSelect);
 }
 
 function renderPropsValues(d, lay = curLay()) {
@@ -14312,11 +14433,13 @@ function propLineEndSet(key, value) {
   propCommit(d, label, (ent) => ent[key] === value ? null : { ...ent, [key]: value }, true);
   renderEdit();
 }
-function ribbonCustomWidth(control = ui.ribbonWidth) {
+function ribbonCustomWidth(control, anchor = control) {
+  const r = control.getBoundingClientRect();
+  control.closest(':popover-open')?.hidePopover();       // the ribbon's flyout is in the top layer: the box would open under it
   renderEdit();                       // Custom… is an action; the list keeps showing the selection's width.
-  const value = control.value, r = control.getBoundingClientRect();
+  const value = control.value;
   const field = numField('Line width (mm)', 'ribbon-width-custom', { value: Number.isFinite(PL.parseMm(value)) ? value : '', onEnter: (raw) => {
-    hideMenu(); propWidthSet(PL.parseMm(raw), true); control.focus();
+    hideMenu(); propWidthSet(PL.parseMm(raw), true); anchor.focus();
   } });
   const menu = popMenu(r.left, r.bottom, [field]);
   menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Custom line width');
@@ -14895,8 +15018,6 @@ function outlinesOf(d) {
 function renderSelection(d) {
   const outs = outlinesOf(d), n = d.sel.size;
   const layer = n ? 'layer ' + d.raw.entities[d.sel.values().next().value].layer : '';
-  ui.selCommands.hidden = n < 2;
-  ui.selbar.classList.toggle('multi-selection', n >= 2);
   ui.selLayer.title = layer;
   if (d !== selectionEditDoc) renderSelectionProps(d);
   ui.outList.replaceChildren(...(outs ? outs.map((o, k) => h('button', { class: 'orow', type: 'button', 'data-outline': k + 1, onclick: () => setSel(d, new Set(o.set)) },
@@ -15096,13 +15217,14 @@ function recheckPreflight(check) {
   ui.preflightNote = h('p', { class: 'lbl', 'data-testid': 'preflight-note' },
     (ui.preflightSource !== pfSource(d) ? (d.lay ? 'Layout' : 'Drawing') + ' changed · Recheck for other counts.' : d.lay ? 'Whole layout · checked just now.' : 'Whole drawing · checked just now.') + ' Cut layer: name contains “cut” (any case).');
   ui.preflight.replaceChildren(
-    h('div', { class: 'pfhead' }, h('strong', {}, 'Preflight'), h('span', { class: 'chip', 'data-testid': 'preflight-flagged' }, `${rows.filter((r) => r.count).length} checks flagged`)),
+    h('div', { class: 'pfhead' }, h('strong', {}, 'Preflight'), h('span', { class: `chip${rows.some((r) => r.count) ? ' warn' : ''}`, 'data-testid': 'preflight-flagged' }, `${rows.filter((r) => r.count).length} checks flagged`)),
     h('div', { class: 'pfbody' }, ui.preflightNote,
       h('div', { class: 'pfrow pfcols', 'aria-hidden': 'true' }, ['Check', 'Count', 'Select', 'Fix'].map((label) => h('span', {}, label))),
-      rows.map((r) => h('div', { class: 'pfrow', 'data-testid': `preflight-${r.id}` }, h('span', {}, r.label),
-        h('span', { class: 'pfcount', 'data-testid': `preflight-${r.id}-count` }, r.count ?? 'n/a (no sheet)'),
+      // TODO 438d2: flagged rows first (a stable split keeps each group's own order), a 0 or "n/a" count grey
+      [...rows.filter((r) => r.count), ...rows.filter((r) => !r.count)].map((r) => h('div', { class: 'pfrow', 'data-testid': `preflight-${r.id}` }, h('span', {}, r.label),
+        h('span', { class: `pfcount${r.count ? '' : ' none'}`, 'data-testid': `preflight-${r.id}-count` }, r.count ?? 'n/a (no sheet)'),
         button('Select', `preflight-${r.id}-select`, () => select(r.id), !r.count),
-        r.fix && !(r.placed && r.placed === r.count) ? Object.assign(button(r.fix, `preflight-${r.id}-fix`, () => fix(r.id), !r.count), r.placed ? { title: 'Fixes loose objects only: fix a placed part in its drawing' } : {}) : h('span', { class: 'pfmanual' }, r.placed ? 'fix in its drawing' : 'Manual'))),
+        r.fix && !(r.placed && r.placed === r.count) ? Object.assign(button(r.fix, `preflight-${r.id}-fix`, () => fix(r.id), !r.count), r.placed ? { title: 'Fixes loose objects only: fix a placed part in its drawing' } : {}) : h('span', { class: 'pfmanual' }, r.placed ? 'fix in its drawing' : 'Fix by hand'))),
       h('p', { class: 'lbl' }, `Tiny gaps use Drawing scale’s ${state.gapMm} mm tolerance. Hairline: 0.05 mm. ${d.lay ? 'Locked objects are checked; hidden ones are skipped' : 'Hidden / locked objects are checked'}; fixes skip locks. Warnings only; output is never blocked.`)),
     h('div', { class: 'pfbuttons' }, button('Recheck', 'preflight-recheck', () => recheckPreflight()), button('Close', 'preflight-close', closePreflight))
   );
@@ -15151,7 +15273,7 @@ function renderEdit() {
   const shape = state.tool === 'shape' && !!curDoc();
   ui.shapebar.hidden = !shape;
   if (shape) renderShapeBar();
-  ui.selTransforms.hidden = !on || !d.sel.size;
+  ui.selPos.hidden = ui.selTransforms.hidden = !on || !d.sel.size;
   ui.selbar.hidden = !on || tb;                             // always there on a drawing tab (or the text bar in its place), so the drawing does not jump when something is picked
   ui.textbar.hidden = !tb; if (tb) renderTextBar();
   ui.canvas.classList.toggle('texttool', on && state.tool === 'text');
@@ -15608,7 +15730,7 @@ function cmpDown(e) {
     if (x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad) return false;
   }
   const source = editable(), p = source && toDrawing(source, e.clientX, e.clientY);
-  if (source && (e.target.closest('[data-rot], [data-pivot]') || gripOn(source) && gripAt(source, e.clientX, e.clientY) || dimGrab(source, p)?.text)) return false;       // a press on the selected dimension's text moves it in its drawing (TODO 345a); on its line the snapshot moves, as before
+  if (source && (e.target.closest('[data-rot], [data-pivot]') || gripOn(source) && (gripAt(source, e.clientX, e.clientY) || gripList(source)[0]?.kind === 'bbox' && (source.sel.has(hitAt(source, p)) || ownSnap(source, p, source.sel))) || dimGrab(source, p)?.text)) return false;       // a press on the selected dimension's text moves it in its drawing (TODO 345a); on its line the snapshot moves, as before, except in a big selection (438a2: its objects move)
   const target = ref === item ? c.items.find((x) => x !== item && x.checked && x.visible) : ref?.visible ? ref : null;
   let grab, g;                        // looked up at the first move, so a click builds no snap index (150 000 entities: 350 ms, TODO 327)
   c.moving = true;

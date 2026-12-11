@@ -123,7 +123,6 @@ a { color: var(--accenttext); } a:hover { color: var(--text); }
   .ribbon-body[data-contents='drawingHome'] .ribbon-group { padding-inline: 3px; }
   .ribbon-body[data-contents='drawingHome'] .ribbon-gtitle { margin-inline: -3px; }
   .ribbon-body[data-contents='drawingHome'] .ribbon-big { width: 40px; }
-  .ribbon-body[data-contents='drawingHome'] [data-panel='Copy'] .ribbon-big { width: auto; min-width: 40px; }  /* 139a: "Duplicate" is wider than 40 px; it grows with the font instead of spilling out */
   .ribbon-body[data-contents='drawingHome'] .ribbon-small { gap: 3px; padding-inline: 3px; }
   .ribbon-body[data-contents='drawingHome'] .ribbon-groupbody { gap: 1px; }   /* 140a: the Pen button is one more big tool in Draw: 1 px less between tools keeps 50 px spare at 1024 */
   .ribbon-body[data-contents='drawingHome'] .ribbon-field select { width: 84px; }
@@ -363,7 +362,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 /* right panel */
 .docker { display: flex; flex-shrink: 0; min-height: 0; }
 .panel { width: 290px; flex-shrink: 0; min-height: 0; position: relative; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
-.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 0; }
+.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 0; display: flex; flex-direction: column; }
+.panel-scroll > [data-testid=sec-sheet] { flex: none; }
 .panel-cols { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .panel-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .panel-folded .panel-main, .panel-folded .size-strip, .panel-folded .panel-resize { display: none; }
@@ -377,7 +377,7 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .panel .row.arrow { gap: 4px; }
 .panel .row.arrow .rowname { flex-basis: 100%; }
 .panel .row.arrow .ib { width: 24px; height: 26px; }
-.docker-pane { display: flex; flex-direction: column; min-height: 100%; }
+.docker-pane { display: flex; flex-direction: column; flex: 1 0 auto; }
 .panel section { flex-shrink: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); }
 .panel section > .sec, .panel section > .layers-head { margin: 0; padding: 0 10px; min-height: 28px; }
 .panel section > .sec { display: flex; }
@@ -415,6 +415,27 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .size-strip[hidden] { display: none; }
 .size-strip .field { flex: 1 1 40px; min-width: 0; row-gap: 1px; font-size: 11px; }
 .size-strip .fld { width: 100%; min-width: 0; height: 20px; padding: 0 4px; box-sizing: border-box; font-size: 12px; }
+[data-testid=sec-sheet] > .section-body { padding-top: 0; }       /* 438d1: the sheet size is the panel's first section, not a strip above it */
+[data-testid=sec-sheet] .size-strip { padding: 0; background: none; border-bottom: 0; }
+/* 438d1: the five sections of a layout's panel fit one 768 px screen: labels sit beside their fields, the part's actions and Arrange's rows are one line each */
+.btnrow.partacts { gap: 4px; flex-wrap: nowrap; }
+.btnrow.partacts .btn { flex: 1 1 0; min-width: min-content; padding: 0 6px; }
+[data-testid=sec-part] > .section-body > .grid2 .field { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+[data-testid=sec-part] > .section-body > .grid2 .field .fld { flex: 1 1 0; min-width: 0; }
+[data-testid=sec-sheet] .size-strip .field { flex: 1 1 150px; }
+[data-testid=sec-sheet] .numstep { grid-template: auto / auto 26px minmax(0, 1fr) 26px; align-items: center; gap: 0; }
+[data-testid=sec-sheet] .numstep > :is(.btn, .fld) { grid-row: 1; height: 28px; }
+[data-testid=sec-sheet] .numstep > .fld.nbox { font-size: 12px; }
+[data-testid=sec-sheet] .numstep > .btn { width: 26px; }
+[data-testid=sec-arrange] .row.arrow .rowname { flex-basis: auto; }
+[data-testid=sec-arrange] > .section-body > label.row { flex-wrap: nowrap; }
+[data-testid=sec-arrange] > .section-body > label.row select { flex: 1 1 auto; min-width: 0; }
+[data-testid=sec-arrange] > .section-body, [data-testid=sec-sheet] > .section-body, [data-testid=sec-part] > .section-body, [data-testid=sec-plan] > .section-body { gap: 4px; padding-bottom: 6px; }
+.panel :is([data-testid=sec-arrange], [data-testid=sec-sheet], [data-testid=sec-part], [data-testid=sec-plan]) { gap: 0; }
+.panel :is([data-testid=sec-arrange], [data-testid=sec-sheet], [data-testid=sec-part], [data-testid=sec-plan], [data-testid=props-select]) > .sec { min-height: 26px; }
+.panel :is([data-testid=sec-arrange], [data-testid=sec-sheet], [data-testid=sec-part], [data-testid=sec-plan], [data-testid=props-select]) > .sec .section-toggle { min-height: 26px; }
+.propbox.bare > .section-body { padding: 0; }
+[data-testid=sec-arrange] .btnrow .btn { flex: 1 1 0; min-width: 0; padding: 0 4px; }
 .panel-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; z-index: 5; }
 .panel-resize::before { content: ''; position: absolute; left: 2px; top: calc(50% - 17px); height: 34px; width: 2px; background: var(--line2); box-shadow: 3px 0 var(--line2); border-radius: 4px; }
 .panel-resize:hover, .panel-resize:focus-visible { background: var(--sel); outline: 1px solid var(--focus); }
@@ -495,6 +516,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .pfcols { min-height: 30px; border: 0; color: var(--muted); font-size: 11px; }
 .pfrow .btn { padding: 0 7px; font-size: 12px; }
 .pfcount { color: var(--mark); font-family: var(--mono); font-weight: 600; text-align: center; }
+.pfcount.none { color: var(--muted); font-weight: 400; }
+.chip.warn { color: var(--mark); border-color: var(--mark); }
 .pfmanual { text-align: center; color: var(--muted); font-size: 11px; }
 .pfbuttons { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .selrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; border-radius: var(--r); background: var(--sel); }
@@ -631,13 +654,10 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .sel-transforms { display: inline-flex; align-items: center; gap: 8px; }
 .sel-transforms .fld { width: 56px; }
 .sel-transforms .btn svg { display: none; }
-.selection-commands, .selection-shaping, .selection-arrange { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.selection-commands[hidden] { display: none; }
-.selection-commands .ib { width: 24px; height: 26px; }
-.selection-arrange { border-left: 1px solid var(--line2); padding-left: 3px; margin-left: 2px; }
-[data-testid=part-ribbon] .selection-commands { padding: 3px; align-items: start; }
-[data-testid=part-ribbon] .selection-shaping, [data-testid=part-ribbon] .selection-arrange { display: grid; grid-template-rows: repeat(3, 24px); grid-auto-flow: column; }
-[data-testid=part-ribbon] .selection-commands .ib { height: 24px; }
+.selection-shaping[hidden] { display: none; }
+.ribbon-pop { position: fixed; inset: auto; margin: 0; padding: 6px 8px; color: var(--text); }
+.ribbon-pop:popover-open { display: flex; flex-direction: column; gap: 4px; }
+.ribbon .ribbon-body .ribbon-pop .ribbon-field select { width: 132px; }
 .selbar .name, .selbar [data-testid=sel-layer] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 120px; }
 .selbar .name { flex-shrink: 0; }
 .selbar > label, .sel-transforms, .selbar > .btn { flex-shrink: 0; }
@@ -651,7 +671,6 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
   .sel-transforms [data-testid=sel-scale] { width: 40px; }
   .sel-transforms [data-testid=sel-width] { width: 82px; }
   .selbar .btn { padding-inline: 8px; }
-  .selbar .selection-commands .ib { width: 22px; }
 }
 @media (max-width: 1250px) {
   .selbar { gap: 4px; padding: 0 20px 0 8px; }   /* 20 px kept clear on the right: with a wider font the layer label (min-width 0, ellipsis) gives way first */
@@ -663,25 +682,10 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
   .sel-transforms [data-testid=sel-width] { width: 76px; }
   .selbar .btn { padding-inline: 6px; font-size: 11px; }
   .selbar .sizelbl { display: none; }
-  .selbar .selection-commands .ib { width: 20px; }   /* 15 buttons: 60 px of slack at 1024 so wider CI fonts still fit */
   .selbar .name, .selbar [data-testid=sel-layer] { max-width: 70px; }
-  .selbar.multi-selection .name, .selbar.multi-selection [data-testid=sel-layer], .selbar.multi-selection .area, .selbar.multi-selection .ctlabel { display: none; }
-  .selbar.multi-selection, .selbar.multi-selection .sel-transforms { gap: 2px; }
-  .selbar.multi-selection > label .fld { width: 44px; }
-  .selbar.multi-selection .sel-transforms :is(.lbl.inline, .btn) { text-indent: -100vw; }
-  .selbar.multi-selection .sel-transforms .lbl.inline { gap: 0; }
-  .selbar.multi-selection .sel-transforms .fld { width: 36px; font-size: 11px; padding-inline: 3px; text-indent: 0; }
-  .selbar.multi-selection .sel-transforms [data-testid=sel-width] { width: 65px; }
-  .selbar.multi-selection .sel-transforms [data-testid=sel-x], .selbar.multi-selection .sel-transforms [data-testid=sel-y] { width: 44px; }
-  .selbar.multi-selection .sel-transforms [data-testid=sel-scale] { width: 40px; }
-  .selbar.multi-selection .sel-transforms .btn { padding: 3px; }
-  .selbar.multi-selection .sel-transforms .btn svg { display: block; }
   /* Font-proof at 1024: the part name and the field labels take fixed widths and cut with an ellipsis (the name keeps its full-text title) */
   [data-testid=part-ribbon] .name { width: 0; min-width: 0; flex-grow: 1; }
   [data-testid=part-ribbon] .ribbon-field > span { width: 50px; overflow: hidden; text-overflow: ellipsis; }
-  [data-testid=part-ribbon].multi-selection .ribbon-big { width: 28px; }
-  [data-testid=part-ribbon].multi-selection .ribbon-big svg { width: 24px; height: 24px; }
-  [data-testid=part-ribbon].multi-selection .ribbon-field input { width: 60px; }
 }
 .pop { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
 .ctxmenu { position: fixed; z-index: 75; min-width: 190px; padding: 4px 0; display: flex; flex-direction: column; max-height: calc(100vh - 8px); overflow-y: auto; }       /* the Edit menu is long: it scrolls in a short window (388b) */
@@ -754,6 +758,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .dropdown button { display: flex; justify-content: space-between; align-items: center; gap: 24px; white-space: nowrap; }
 .dropdown button:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
 .dropdown button:disabled:hover { background: none; }
+.dropdown .mhd { padding: 3px 10px 1px; font-size: 11px; color: var(--muted); }       /* a group heading (Modify: Move and copy / Edit edges / Outlines) */
+.dropdown { max-height: calc(100vh - 40px); overflow-y: auto; }       /* a small window scrolls the menu instead of cutting it */
 .dropdown .hint { color: var(--muted); font-size: 12px; }
 /* read-only numbers in the bars read as text, not as fields to type in (they become editable in Build B) */
 .propbar .fld[readonly] { background: transparent; border-color: transparent; padding: 0 2px; opacity: 1; cursor: default; width: 64px; font-weight: 500; }
@@ -1188,6 +1194,9 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable tbody tr.apgap { cursor: default; }
 .aptable tbody tr.apgap td { border: 0; padding: 6px 0 2px; text-align: left; background: var(--canvas); color: var(--muted); font-weight: 600; }
 .apstale { color: var(--mark); font-weight: 600; }
+.ap-before { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
+.ap-before[hidden] { display: none; }
+.ap-before-row { display: flex; align-items: center; gap: 8px; }
 .nestdlg { width: min(1000px, 100%); height: min(700px, 100%); }
 .nestdlg .pd-left { width: 340px; gap: 10px; }
 .nestdlg .pd-left > * { flex-shrink: 0; }   /* a long parts list scrolls (see .nlist) instead of squashing the rows after it */
@@ -1250,7 +1259,7 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .ptab { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 24px; padding: 8px 0; border: 0; border-radius: 0 4px 4px 0; background: none; color: var(--muted); font: 12px var(--sans); cursor: pointer; }
 .ptab.on { color: var(--text); background: var(--sel); font-weight: 600; }
 .ptab:disabled { color: var(--disabled); border-color: var(--line2); cursor: default; }
-.docker-pane[data-docker='objects'] { height: 100%; }
+.docker-pane[data-docker='objects'] { flex: 1 1 0; min-height: 0; }
 .objpanel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .objpanel[hidden] { display: none; }
 .omtop { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); flex-shrink: 0; }

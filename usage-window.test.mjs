@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { activeBreaks, codexWindow, fiveHourForecast, isClosed, isTodayIst, newestTime, paceForecast, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-site/public/usage-window.js';
+import { activeBreaks, activeWaits, codexWindow, fiveHourForecast, isClosed, isTodayIst, newestTime, paceForecast, resetLabel, rookReply, sentence, stripChips, upcomingBreaks, weeklyForecast, windowReading } from './usage-site/public/usage-window.js';
+
+test('TODO 440b: active waits exclude expired and invalid rows and end soonest first', () => {
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  const pace = { account: 'king', kind: 'pace', to: '2026-12-11T18:00:00+05:30', why: '' };
+  const wake = { account: 'rook', kind: 'wake', to: '2026-12-11T12:33:00Z', why: '<img src=x>' };
+  const rows = [wake, null, { ...pace, to: '2026-12-11T17:30:00+05:30' }, { ...pace, to: 'bad' }, { ...pace, kind: 'other' }, pace];
+  assert.deepEqual(activeWaits({ rows }, now), [pace, wake].map((row) => ({ ...row, to: Date.parse(row.to) })));
+  assert.deepEqual(activeWaits(undefined, now), []);
+});
 
 test('TODO 353b2: Done today is today\'s IST date; a blank or bad end time is not today', () => {
   const now = Date.parse('2026-11-21T20:00:00Z'); // 21 Nov 01:30 IST on the 22nd
