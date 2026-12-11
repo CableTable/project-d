@@ -414,6 +414,27 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .size-strip[hidden] { display: none; }
 .size-strip .field { flex: 1 1 40px; min-width: 0; row-gap: 1px; font-size: 11px; }
 .size-strip .fld { width: 100%; min-width: 0; height: 20px; padding: 0 4px; box-sizing: border-box; font-size: 12px; }
+[data-testid=sec-sheet] > .section-body { padding-top: 0; }       /* 438d1: the sheet size is the panel's first section, not a strip above it */
+[data-testid=sec-sheet] .size-strip { padding: 0; background: none; border-bottom: 0; }
+/* 438d1: the five sections of a layout's panel fit one 768 px screen: labels sit beside their fields, the part's actions and Arrange's rows are one line each */
+.btnrow.partacts { gap: 4px; flex-wrap: nowrap; }
+.btnrow.partacts .btn { flex: 1 1 0; min-width: min-content; padding: 0 6px; }
+[data-testid=sec-part] > .section-body > .grid2 .field { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+[data-testid=sec-part] > .section-body > .grid2 .field .fld { flex: 1 1 0; min-width: 0; }
+[data-testid=sec-sheet] .size-strip .field { flex: 1 1 120px; }
+[data-testid=sec-sheet] .numstep { grid-template: auto / auto 26px minmax(0, 1fr) 26px; align-items: center; gap: 0; }
+[data-testid=sec-sheet] .numstep > :is(.btn, .fld) { grid-row: 1; height: 28px; }
+[data-testid=sec-sheet] .numstep > .fld.nbox { font-size: 12px; }
+[data-testid=sec-sheet] .numstep > .btn { width: 26px; }
+[data-testid=sec-arrange] .row.arrow .rowname { flex-basis: auto; }
+[data-testid=sec-arrange] > .section-body > label.row { flex-wrap: nowrap; }
+[data-testid=sec-arrange] > .section-body > label.row select { flex: 1 1 auto; min-width: 0; }
+[data-testid=sec-arrange] > .section-body, [data-testid=sec-sheet] > .section-body, [data-testid=sec-part] > .section-body, [data-testid=sec-plan] > .section-body { gap: 4px; padding-bottom: 6px; }
+.panel :is([data-testid=sec-arrange], [data-testid=sec-sheet], [data-testid=sec-part], [data-testid=sec-plan]) { gap: 0; }
+.panel :is([data-testid=sec-arrange], [data-testid=sec-sheet], [data-testid=sec-part], [data-testid=sec-plan], [data-testid=props-select]) > .sec { min-height: 26px; }
+.panel :is([data-testid=sec-arrange], [data-testid=sec-sheet], [data-testid=sec-part], [data-testid=sec-plan], [data-testid=props-select]) > .sec .section-toggle { min-height: 26px; }
+.propbox.bare > .section-body { padding: 0; }
+[data-testid=sec-arrange] .btnrow .btn { flex: 1 1 0; min-width: 0; padding: 0 4px; }
 .panel-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; z-index: 5; }
 .panel-resize::before { content: ''; position: absolute; left: 2px; top: calc(50% - 17px); height: 34px; width: 2px; background: var(--line2); box-shadow: 3px 0 var(--line2); border-radius: 4px; }
 .panel-resize:hover, .panel-resize:focus-visible { background: var(--sel); outline: 1px solid var(--focus); }

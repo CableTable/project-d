@@ -3882,8 +3882,8 @@ try {
       await q('size-strip').waitFor();
       await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
       assert.equal(await q('ptab-step').isDisabled(), false);
-      assert.ok((await q('size-strip').boundingBox()).y < (await p.locator('.panel-top').boundingBox()).y);
-      assert.deepEqual(await titles(), ['Properties', 'Parts on this layout']);
+      assert.ok((await q('size-strip').boundingBox()).y > (await p.locator('.panel-top').boundingBox()).y, 'the sheet strip is in the panel (438d1)');
+      assert.deepEqual(await titles(), ['Sheet', 'Plan', 'Properties', 'Parts on this layout']);
       for (const id of ['ptab-objects', 'panel-library', 'ptab-step', 'ptab-drawing']) {
         await q(id).click(); await fit(290); await fit(220);
         assert.equal(await p.locator('.panel-title').textContent(), await q(id).textContent());
@@ -3891,8 +3891,8 @@ try {
       await q('panel-fold').click(); assert.equal(await q('size-strip').isVisible(), false);
       await q('ptab-drawing').click(); assert.equal(await q('size-strip').isVisible(), true);
       await p.locator('[data-i="0"] .part-hit').click({ force: true });
-      assert.deepEqual(await titles(), ['Selected part', 'Properties', 'Arrange', 'Transform', 'Duplicate', 'Group and lock']);
-      for (const id of ['sec-rotate', 'sec-mirror', 'sec-nudge', 'sec-duplicate', 'sec-group']) await q(id).locator('.section-toggle').click();
+      assert.deepEqual(await titles(), ['Sheet', 'Selected part', 'Arrange', 'Plan', 'Properties']);
+      for (const id of ['sec-transform', 'sec-rotate', 'sec-mirror', 'sec-nudge', 'sec-duplicate', 'sec-group']) await q(id).locator(':scope > .sec .section-toggle').click();
       await fit(290); await fit(220);
       for (const theme of ['light', 'dark']) {
         await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
@@ -5411,11 +5411,10 @@ try {
     const f = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     const prompt = () => t('cmd-prompt').textContent();
     const values = () => Promise.all(['sheetW', 'gripLeft', 'sheetH'].map((k) => f(k).inputValue()));
-    await layoutTab(); await t('ptab-step').click();
-    // pinned: the panel scrolled to the bottom, the strip is still on screen, above the docker tabs
-    await page.locator('.panel-scroll').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await layoutTab(); await t('ptab-drawing').click();
+    // 438d1: the strip is the Sheet section, the first on the Properties tab (no longer pinned above the tabs)
     const box = await t('size-strip').boundingBox(), tabs = await page.locator('.panel .panel-top').boundingBox();
-    assert.ok(await t('size-strip').isVisible() && box.y >= 0 && box.y + box.height <= tabs.y + 1, 'strip on screen, above the docker tabs');
+    assert.ok(await t('size-strip').isVisible() && box.y >= tabs.y + tabs.height - 1, 'strip on screen, inside the panel under the docker tabs');
     // TODO 364a: the strip holds the sheet size; the grippers are on the Print layout tab, next to the gaps
     assert.deepEqual(await page.locator('.size-strip input').evaluateAll((l) => l.map((i) => i.dataset.key)), ['sheetW', 'sheetH']);
     assert.deepEqual(await page.locator('[data-testid=step-panel] [data-testid=grippers] input').evaluateAll((l) => l.map((i) => i.dataset.key)), ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']);
@@ -5443,7 +5442,7 @@ try {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
       await page.setViewportSize({ width: size[0], height: size[1] });
       const r = await t('size-strip').evaluate((e) => ({ rows: new Set([...e.querySelectorAll('input')].map((i) => Math.round(i.getBoundingClientRect().top))).size, over: e.scrollWidth > e.clientWidth, h: e.getBoundingClientRect().height, right: e.getBoundingClientRect().right, panel: e.closest('aside').getBoundingClientRect().right }));
-      assert.ok(r.rows <= 2 && !r.over && r.h < 70 && r.right <= size[0] && r.panel <= size[0], `${name}: strip fits ${JSON.stringify(r)}`);
+      assert.ok(r.rows <= 2 && !r.over && r.h < 80 &&r.right <= size[0] && r.panel <= size[0], `${name}: strip fits ${JSON.stringify(r)}`);
       await page.screenshot({ path: shotDir + `/s282a-strip-${name}.png` });
     }
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
@@ -11692,7 +11691,7 @@ try {
     assert.equal(await t('nudge-step').inputValue(), '1.0');
     // the right panel: Selected part, Arrange, Group and lock, Rotate, Mirror, Duplicate, Nudge, above the layout settings (TODO 281: Arrange at 1+ part on a layout)
     const heads = await page.locator('[data-docker=drawing] section.placedsec:not([hidden]) h2.sec').allTextContents();      // 282b Q6 (board A2): Rotate, Mirror, Nudge sit in Transform
-    assert.deepEqual(heads, ['Selected part', 'Arrange', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock']);
+    assert.deepEqual(heads, ['Selected part', 'More', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock', 'Arrange']);       // 438d1: More (the old Transform sections) sits in Selected part; Arrange follows it
     assert.equal(await t('pp-name').textContent(), 'Plate A');
     assert.equal(await t('pp-size').textContent(), '100 × 60');
     assert.equal(await t('pp-x').inputValue(), '450.00');
@@ -12258,7 +12257,7 @@ try {
     await waitTab(page, 'read-426-part.dxf');
     await typeCmd('all'); await page.keyboard.press('Control+c');
     await t('new-layout').click(); await t('ptab-step').click();
-    const field = (k) => page.locator(`[data-key=${k}]`);
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
@@ -12668,7 +12667,7 @@ try {
     await waitTab(page, 'size-box.dxf');
     await typeCmd('all'); await page.keyboard.press('Control+c');
     await t('new-layout').click(); await t('ptab-step').click();
-    const field = (k) => page.locator(`[data-key=${k}]`);
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
     const box = () => t('size-panel').innerText();
     const has = (id, re) => page.waitForFunction(([i, src]) => new RegExp(src).test(document.querySelector(`[data-testid=${i}]`)?.innerText ?? ''), [id, re.source], { timeout: 10000 });
@@ -12805,7 +12804,7 @@ try {
     await waitTab(page, 'his-376.dxf');
     await typeCmd('all'); await page.keyboard.press('Control+c');
     await t('new-layout').click(); await t('ptab-step').click();
-    const field = (k) => page.locator(`[data-key=${k}]`);
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`));
     await field('jumboL').fill('65'); await field('jumboW').fill('40');
     await field('sheetW').fill('65'); await field('sheetH').fill('40');
     for (const k of ['gripTop', 'gripRight', 'gripBottom', 'gripLeft']) await field(k).fill('15');
@@ -12835,7 +12834,7 @@ try {
     await waitTab(page, 'jumbo-view.dxf');
     await typeCmd('all'); await page.keyboard.press('Control+c');
     await t('new-layout').click(); await t('ptab-step').click();
-    const field = (k) => page.locator(`[data-key=${k}]`), sw = t('jumbo-view-switch'), view = t('jumbo-view');
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`)), sw = t('jumbo-view-switch'), view = t('jumbo-view');
     const says = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-testid=jumbo-view-text]')?.textContent ?? ''), re.source, { timeout: 10000 });
     const sheets = () => view.locator('.jv-sheet').count();
     const count = async () => Number(await t('count').textContent());
@@ -12846,7 +12845,7 @@ try {
     await blur(); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
-    await field('sheetW').fill('41'); await field('sheetH').fill('14');
+    await field('sheetW').fill('41'); await field('sheetH').fill('14'); await t('ptab-step').click();       // 438d1: the sheet boxes are on Properties
     await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     assert.equal(await t('jumbo-view-pick').isVisible(), false, 'one jumbo: no pick');
     await sw.check(); await view.waitFor();
@@ -12937,11 +12936,11 @@ try {
     await waitTab(page, 'print-data-part.dxf');
     await typeCmd('all'); await page.keyboard.press('Control+c');
     await t('new-layout').click(); await t('ptab-step').click();
-    const field = (k) => page.locator(`[data-key=${k}]`), dlg = t('pdf-dialog');
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`)), dlg = t('pdf-dialog');
     await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+v');
     await page.waitForFunction(() => Number(document.querySelector('[data-testid=count]').textContent) > 4, null, { timeout: 10000 });
     await field('jumboL').fill('123'); await field('jumboW').fill('42');
-    await field('sheetW').fill('41'); await field('sheetH').fill('14');
+    await field('sheetW').fill('41'); await field('sheetH').fill('14'); await t('ptab-step').click();       // 438d1: the sheet boxes are on Properties
     await page.waitForSelector('[data-testid=jumbo-view-switch]:not([disabled])');
     const ups = Number(await t('count').textContent());
     const grips = [];
@@ -15279,7 +15278,7 @@ try {
     const open = async (file, made) => { await t('picker').setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) }); await waitTab(page, file); };
     await open('steppers.dxf', steppers('Steppers'));
     await t('ptab-step').click();
-    const field = (k) => page.locator(`[data-key=${k}]`), value = (k) => field(k).inputValue(), swap = t('swap-rc');
+    const field = (k) => panelControl(page, page.locator(`[data-key=${k}]`)), value = (k) => field(k).inputValue(), swap = t('swap-rc');
     const btn = (name) => page.locator('aside.panel').getByRole('button', { name, exact: true });
     const both = async () => [await value('rows'), await value('cols')];
     const undo = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); };
@@ -15332,7 +15331,9 @@ try {
     assert.equal(await value('gapY'), '100000', 'never past the cap');
     assert.equal(await btn('Increase Gap Y').isDisabled(), true);
     await field('gapY').fill('5');
+    await t('ptab-drawing').click();       // 438d1: the sheet boxes are on Properties
     await btn('Increase Width').click(); assert.equal(await value('sheetW'), '101');
+    await t('ptab-step').click();
     await btn('Increase Sheet L').click(); assert.equal(await value('jumboL'), '1');
     await btn('Increase Roll width').click({ modifiers: ['Shift'] }); assert.equal(await value('rollW'), '10');
     await btn('Increase Roll length').click(); assert.equal(await value('rollLen'), '1');
@@ -15606,7 +15607,7 @@ try {
     assert.equal(await t('members').locator('li').count(), 3);
     assert.equal(await messageKind('hint').textContent(), 'Rubber-band or Shift-click to select several parts · the number shows the selection order');
     const heads = await page.locator('[data-docker=drawing] section.placedsec:not([hidden]) h2.sec').allTextContents();      // 282b Q6 (board A2): Rotate, Mirror, Nudge sit in Transform
-    assert.deepEqual(heads.slice(0, 7), ['Arrange', 'Selected parts', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock']);       // 438a1: Arrange is on top
+    assert.deepEqual(heads, ['Selected parts', 'More', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock', 'Arrange']);       // 438d1: Arrange follows Selected parts
     assert.deepEqual(await page.locator('[data-testid=sec-arrange] .section-body button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
       ['Weld', 'Trim', 'Intersect', 'Simplify', 'Create boundary', 'Front minus back', 'Back minus front', 'Align left', 'Align centre', 'Align right', 'Align top', 'Align middle', 'Align bottom', 'Distribute horizontally', 'Distribute vertically', 'Distribute left edges', 'Distribute centre edges', 'Distribute right edges', 'Distribute top edges', 'Distribute middle edges', 'Distribute bottom edges', 'Centre on page', 'Centre to page horizontally', 'Centre to page vertically']);
     assert.deepEqual(await t('arrange-rel').locator('option').allTextContents(), ['Selection', 'Sheet', 'First selected', 'Last selected', 'Point...', 'Rectangle']);
@@ -15818,7 +15819,7 @@ try {
     assert.match(await prompt(), /^Grouped 3 parts\. Click one to select the group\. The group moves, turns and copies as one part\. Ctrl\+Shift\+G ungroups:?$/);
     assert.equal(await t('placed-name').textContent(), 'Group of 3');
     assert.equal(await t('pp-name').textContent(), 'Group of 3');
-    assert.equal(await page.locator('[data-testid=sec-part] h2').textContent(), 'Selected group');
+    assert.equal(await page.locator('[data-testid=sec-part] > h2').textContent(), 'Selected group');
     assert.equal(await t('bar-group').innerText(), 'Ungroup');
     assert.equal(await t('sel-readout').textContent(), 'Group of 3');
     assert.equal(await page.locator('[data-group=tools] .group-tag').count(), 1);
@@ -15827,7 +15828,7 @@ try {
     assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}Group of 3\. /);
     assert.equal(await messageKind('hint').textContent(), 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups');
     const heads = await page.locator('[data-docker=drawing] > section.placedsec:not([hidden]) h2.sec').allTextContents();
-    assert.deepEqual(heads.slice(0, 4), ['Arrange', 'Selected group', 'Duplicate', 'Group and lock']);      // 282b Q6 (board A2 order); 438a1: Arrange on top with 2+
+    assert.deepEqual(heads, ['Selected group', 'More', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock', 'Arrange']);      // 438d1: More holds the old Transform sections; Arrange follows Selected part
     assert.equal(await t('grp-group').isDisabled(), true); assert.equal(await t('grp-ungroup').isDisabled(), false);
     assert.equal(await t('grp-lock').isDisabled(), false); assert.equal(await t('grp-unlock').isDisabled(), true);
     // a click elsewhere selects the lone Dial; a click on a member selects the whole group
@@ -23484,7 +23485,8 @@ try {
       await dialog.getByRole('button', { name: 'Cancel' }).click();
     }
     await menuItem('View', 'Theme: light');
-    await typeCmd('newlayout'); assert.equal(await t('prop-qselect').isVisible(), true, 'Quick Select is available on Layouts');
+    await typeCmd('newlayout'); await panelControl(page, t('prop-qselect')).waitFor();       // 438d1: Select is a folded section on a layout
+    assert.equal(await t('prop-qselect').isVisible(), true, 'Quick Select is available on Layouts');
     await typeCmd('QSELECT'); assert.equal(await dialog.count(), 1); await page.keyboard.press('Escape');
     await closeTabs(/./);
   });
@@ -23542,6 +23544,7 @@ try {
   };
   await step('TODO 162b: Layouts Properties button and typed QSELECT, Layer scope, mixed Append / replace, Cancel / Esc, source edit and Undo; light and dark', async () => {
     await openLayout162b();
+    await panelControl(page, t('prop-qselect')).waitFor();       // 438d1: Select is a folded section on a layout
     assert.equal(await t('prop-qselect').isVisible(), true);
     const dialog = page.getByRole('dialog', { name: 'Quick Select', exact: true });
     const combo = (name) => dialog.getByRole(name === 'Properties' ? 'listbox' : 'combobox', { name, exact: true });
@@ -24218,6 +24221,7 @@ try {
     await frames(); await page.locator('[data-tool=select]').click(); await propsOnNow();
     const noFields = async () => {
       for (const id of ['prop-chip', 'prop-layer', 'prop-colour', 'prop-geo', 'prop-match', 'prop-empty']) assert.equal(await t(id).isVisible(), false, id);
+      await panelControl(page, t('prop-qselect')).waitFor();       // 438d1: Select is folded while it is all there is under Properties
       assert.equal(await t('prop-qselect').isVisible(), true);
     };
     await page.keyboard.press('Escape'); await frames();
@@ -43572,7 +43576,8 @@ try {
       };
       const arrangeWorks = async (where) => {
         const sec = q('sec-arrange');
-        assert.equal(await sec.evaluate((n) => n === n.parentElement.firstElementChild), true, where + ': Arrange tops the panel');
+        // 438d1: on a layout Sheet and Selected part come first, Arrange follows them
+        assert.equal(await sec.evaluate((n, lay) => lay ? n.previousElementSibling?.dataset.testid === 'sec-part' : n === n.parentElement.firstElementChild, where === 'Layouts'), true, where + ': Arrange tops the panel');
         for (const label of ['Align left', 'Weld']) {
           await p.keyboard.press('Control+a');
           const before = await probe();

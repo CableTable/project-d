@@ -1182,8 +1182,8 @@ function applyKind() {
   const d = curDoc(), lay = !!(d && d.lay), lib = state.panel === 'library';
   ui.canvas.classList.toggle('part', !lay);
   renderWorkArea();
-  for (const sec of [ui.partsSec, ui.jumboRow, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
-  ui.sizeStrip.hidden = !lay;
+  for (const sec of [ui.partsSec, ui.planSec, ui.jumboRow, ui.jumboSec, ui.stepSec, ui.sizeSec, ui.stepFoot, ui.gapSec]) sec.hidden = !lay || lib;
+  ui.sheetPanel.hidden = !lay;
   ui.libSec.hidden = !lib;
   if (state.ptab === 'library' && !lib) state.ptab = 'drawing';
   if (state.ptab === 'step' && !lay) state.ptab = 'drawing';
@@ -2722,14 +2722,16 @@ function buildPanel() {
     buildObjects());
   // Reuse the existing controls and their validation; only their docker and section containers change.
   ui.dockerPanes = Object.fromEntries(tabs.map(([id]) => [id, h('div', { class: 'docker-pane', 'data-docker': id })]));
-  ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'Transform'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6]);
-  ui.partJumps = buildPropertyJumps([
-    ['Arrange', 'sec-arrange', '<path d="M8 20V4L4 8m4-4 4 4m4-4v16l-4-4m4 4 4-4"/>'],
-    ['Transform', 'sec-transform', '<path d="M20 12a8 8 0 1 1-3-6M20 4v5h-5"/>'],
-    ['Duplicate', 'sec-duplicate', '<path d="M8 16H4V4h12v4"/><rect x="8" y="8" width="12" height="12"/>'],
-    ['Group/lock', 'sec-group', ICONS.lock]
-  ]);
-  ui.dockerPanes.drawing.append(ui.partJumps, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.partTransform, ui.placedSecs[5], ui.placedSecs[2], ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
+  // 438d1: the panel's own order is Sheet, Selected part, Arrange, Plan, Select; what the part row does not cover (Rotate, Mirror, Nudge, the row of copies, Ungroup / Unlock) folds into "More" inside Selected part
+  ui.partTransform = h('section', { 'data-testid': 'sec-transform', hidden: true }, h('h2', { class: 'sec' }, 'More'), ui.placedSecs[3], ui.placedSecs[4], ui.placedSecs[6], ui.placedSecs[5], ui.placedSecs[2]);
+  ui.placedSecs[0].append(ui.partTransform);
+  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, cm', 'data-testid': 'size-strip' }, sheetField('sheetW'), sheetField('sheetH'));
+  ui.sheetPanel = h('section', { 'data-testid': 'sec-sheet', hidden: true }, h('h2', { class: 'sec' }, 'Sheet'), ui.sizeStrip);
+  ui.planSec = h('section', { 'data-testid': 'sec-plan', hidden: true }, h('h2', { class: 'sec' }, 'Plan'),
+    h('div', { class: 'btnrow wrap' },
+      h('button', { class: 'btn sm', type: 'button', 'data-testid': 'plan-autoplan', title: 'Search ups, gaps and grippers for the best print sizes', onclick: () => openAutoPlanDialog() }, 'Auto plan…'),
+      h('button', { class: 'btn sm', type: 'button', 'data-testid': 'plan-step', title: 'Step and repeat: the grid settings on the Print layout tab', onclick: () => DO.step() }, 'Step and repeat')));
+  ui.dockerPanes.drawing.append(ui.sheetPanel, ui.placedSecs[0], ui.propSec, ui.partsSec, ui.guideSec, ui.placedSecs[1], ui.planSec, ui.drawSec, ui.outSec, ui.tinySec, ui.dupsSec, ui.balSelBox, ui.balNumBox, ui.cmpSec, ui.diffSec);
   ui.dockerPanes.objects.append(ui.objPanel);
   ui.dockerPanes.library.append(ui.libSec);
   ui.dockerPanes.step.append(buildJumboSwitch(), buildJumboSection(), ui.stepSec, ui.gapSec, buildSizeSection(), ui.stepFoot);
@@ -2749,11 +2751,9 @@ function buildPanel() {
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? enabled.length - 1 : (i + (['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : -1) + enabled.length) % enabled.length;
     enabled[next].click(); enabled[next].focus();
   });
-  // Sheet size (mm), pinned above the title bar and edge tabs.
-  ui.sizeStrip = h('div', { class: 'size-strip', role: 'group', 'aria-label': 'Sheet size, cm', 'data-testid': 'size-strip', hidden: true }, sheetField('sheetW'), sheetField('sheetH'));
   ui.panelTitle = h('strong', { class: 'panel-title' });
   ui.panelEl = h('aside', { class: 'panel', 'aria-label': 'Right panel' },
-    buildPanelResize(), ui.sizeStrip, h('div', { class: 'panel-cols' },
+    buildPanelResize(), h('div', { class: 'panel-cols' },
       h('div', { class: 'panel-main' }, h('div', { class: 'panel-top' }, ui.panelTitle, ui.panelFold, ui.panelHide), ui.panelScroll), tabsEl));
   ui.panelShow = h('button', { class: 'panel-show', type: 'button', title: 'Show panel', 'aria-label': 'Show panel', 'data-testid': 'panel-show', onclick: toggleProps }, icon('<path d="M15 6l-6 6 6 6M5 4v16"/>', { size: 14 }));
   return h('div', { class: 'docker' }, ui.panelEl, ui.panelShow);
@@ -2782,7 +2782,8 @@ function foldableSection(section) {
 }
 
 function applySectionFold(section) {
-  const folded = docker.folds[section.dataset.section] ?? ['drawing-panel', 'tiny-panel', 'duplicates-panel', 'outlines-panel', 'guides-panel', 'sec-group', 'sec-rotate', 'sec-mirror', 'sec-duplicate', 'sec-nudge'].includes(section.dataset.section);
+  const folded = docker.folds[section.dataset.section] ?? (['drawing-panel', 'tiny-panel', 'duplicates-panel', 'outlines-panel', 'guides-panel', 'sec-group', 'sec-rotate', 'sec-mirror', 'sec-duplicate', 'sec-nudge', 'sec-transform'].includes(section.dataset.section)
+    || (section.dataset.section === 'props-select' && !!curLay() && ui.propBody.hidden));       // 438d1: on a layout Select is folded while it is the only thing under Properties
   section.classList.toggle('docker-folded', folded);
   const button = section.querySelector('.section-toggle');
   button.setAttribute('aria-expanded', String(!folded));
@@ -2865,7 +2866,8 @@ function buildPlacedPanel() {
   const ibtn = (kind, how, label) => h('button', { class: 'ib', type: 'button', 'data-testid': `${kind}-${how}`, 'aria-label': label, title: label, onclick: () => arrange(kind, how) }, icon(ICONS[how], { size: 18, cap: 'round', join: 'round' }));
   ui.relSel = select([['selection', 'Selection'], ['sheet', 'Sheet'], ['first', 'First selected'], ['last', 'Last selected'], ['point', 'Point...'], ['rectangle', 'Rectangle']], state.arrangeRel, setArrangeRel, { 'data-testid': 'arrange-rel', 'aria-label': 'Relative to' });
   ui.centreOnPage = h('button', { class: 'btn sm', type: 'button', 'data-testid': 'centre-on-page', 'aria-label': 'Centre on page', onclick: () => runCommand(CB.resolve('cp')) }, 'Centre on page');
-  ui.centreAxis = [['centre-page-h', 'cph', 'Centre to page horizontally'], ['centre-page-v', 'cpv', 'Centre to page vertically']].map(([id, alias, label]) => h('button', { class: 'btn sm', type: 'button', 'data-testid': id, 'aria-label': label, onclick: () => runCommand(CB.resolve(alias)) }, label));
+  ui.centreAxis = [['centre-page-h', 'cph', 'Centre to page horizontally', 'Horizontally'], ['centre-page-v', 'cpv', 'Centre to page vertically', 'Vertically']].map(([id, alias, label, text]) => h('button', { class: 'btn sm', type: 'button', 'data-testid': id, 'aria-label': label, onclick: () => runCommand(CB.resolve(alias)) }, text));       // 438d1: short words so the three sit in one row
+  const pact = (id, text, fn, title, svg) => ui[id] = h('button', { class: 'btn sm', type: 'button', 'data-testid': id, title, onclick: fn }, svg ? icon(svg, { size: 16, cap: 'round', join: 'round' }) : null, text);
   const gb = (id, text, ic, fn, title) => { const b = h('button', { class: 'btn sm', type: 'button', 'data-testid': id, title, onclick: fn }, icon(ICONS[ic], { size: 16, cap: 'round', join: 'round' }), text); ui[id] = b; return b; };
   ui.pivotRows = [labelled('Pivot', ui.pivotSel, 'field'), labelled('Pivot X (mm)', px, 'field'), labelled('Pivot Y (mm)', py, 'field')];
   ui.rotHelp = h('span', { class: 'lbl' }, 'Click the part again to turn it by hand; drag ◎ to move the pivot.');
@@ -2876,13 +2878,18 @@ function buildPlacedPanel() {
   ui.shapeRow = h('div', { class: 'row arrow selection-shaping', role: 'group', 'aria-label': 'Shaping' }, h('span', { class: 'lbl rowname' }, 'Shaping'),
     ...Object.entries(shapeIcons).map(([op, svg]) => h('button', { class: 'ib', type: 'button', 'aria-label': SH.OPS[op].label, title: SH.OPS[op].label + ': ' + SHAPING_TITLE[op], onclick: () => shapeSelection(op) }, icon(svg, { size: 18, cap: 'round', join: 'round' }))));
   ui.placedSecs = [
-    sec('Selected part', 'sec-part', h('div', { class: 'row between' }, h('span', { class: 'row' }, ui.ppName, ui.ppLock), ui.ppSize), ui.members, h('div', { class: 'grid2' }, labelled('X (mm)', fx, 'field'), labelled('Y (mm)', fy, 'field'))),
+    sec('Selected part', 'sec-part', h('div', { class: 'row between' }, h('span', { class: 'row' }, ui.ppName, ui.ppLock), ui.ppSize), ui.members, h('div', { class: 'grid2' }, labelled('X (mm)', fx, 'field'), labelled('Y (mm)', fy, 'field')),
+      h('div', { class: 'btnrow partacts', role: 'group', 'aria-label': 'Part actions' },       // 438d1: the part's actions sit in its own row
+        pact('part-delete', 'Delete', deletePlaced, 'Delete the selected parts (Del)'),
+        pact('part-dup', 'Duplicate', duplicate, 'One copy, 10 mm right and up (Ctrl+D). Drag it where it should go', '<path d="M8 16H4V4h12v4"/><rect x="8" y="8" width="12" height="12"/>'),
+        pact('part-group', 'Group', () => (wholeGroup() ? ungroupSel() : groupSel()), 'Group the selected parts (Ctrl+G)', ICONS.group),
+        pact('part-lock', 'Lock', () => lockSel(!selItems().every((x) => x.p.lock)), 'Lock: it cannot be moved, turned, mirrored or deleted', ICONS.lock))),
     sec('Arrange', 'sec-arrange', ui.shapeRow,
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Align'), ...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => ibtn('align', how, 'Align ' + how))),
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Distribute'), ibtn('distribute', 'horizontal', 'Distribute horizontally'), ibtn('distribute', 'vertical', 'Distribute vertically'), h('span', { class: 'lbl' }, 'equal gaps')),
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Edges'), ...A.ALIGN_HOW.map((how) => ibtn('distribute', how, 'Distribute ' + how + ' edges'))),
       h('label', { class: 'lbl row' }, h('span', { class: 'rowname' }, 'Relative to'), ui.relSel),
-      ...[ui.centreOnPage, ...ui.centreAxis].map((b) => h('div', { class: 'btnrow' }, b))),
+      h('div', { class: 'btnrow', role: 'group', 'aria-label': 'Centre' }, ui.centreOnPage, ...ui.centreAxis)),
     sec('Group and lock', 'sec-group',
       h('div', { class: 'btnrow wrap' }, gb('grp-group', 'Group', 'group', groupSel, 'Group the selected parts (Ctrl+G)'), gb('grp-ungroup', 'Ungroup', 'ungroup', ungroupSel, 'Ungroup (Ctrl+Shift+G)'),
         gb('grp-lock', 'Lock', 'lock', () => lockSel(true), 'Lock: it cannot be moved, turned, mirrored or deleted'), gb('grp-unlock', 'Unlock', 'unlock', () => lockSel(false), 'Unlock')),
@@ -7422,7 +7429,7 @@ function renderProps() {
   }
   const secOn = { 'sec-arrange': true, 'sec-group': true };
   for (const sec of ui.placedSecs) sec.hidden = !p || library || (sec.dataset.testid in secOn && !secOn[sec.dataset.testid]);
-  ui.partJumps.hidden = ui.partTransform.hidden = !p || library;
+  ui.partTransform.hidden = !p || library;
   if (p) {
     ui.ppName.textContent = many ? (whole ? `Group of ${items.length}` : `${items.length} parts`) : part.name;
     ui.ppSize.textContent = `${fmtSize(b[2] - b[0])} × ${fmtSize(b[3] - b[1])}`;
@@ -7440,6 +7447,8 @@ function renderProps() {
     const gs = whole ? ['Ungroup', 'ungroup'] : ['Group', 'group', 'Group the selected parts'], ls = allLocked ? ['Unlock', 'unlock'] : ['Lock', 'lock', 'Lock: it cannot be moved, turned, mirrored or deleted'];
     ui['bar-group'].disabled = !many; ui['bar-group'].replaceChildren(icon(ICONS[gs[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, gs[0])); ui['bar-group'].title = commandTooltip(gs[0], gs[1], gs[2]); ui['bar-group'].setAttribute('aria-label', gs[0]);
     ui['bar-lock'].replaceChildren(icon(ICONS[ls[1]], { size: 30, cap: 'round', join: 'round' }), h('span', { class: 't' }, ls[0])); ui['bar-lock'].title = commandTooltip(ls[0], ls[1], ls[2]); ui['bar-lock'].setAttribute('aria-label', ls[0]);
+    ui['part-group'].disabled = !many; ui['part-group'].replaceChildren(icon(ICONS[gs[1]], { size: 16, cap: 'round', join: 'round' }), gs[0]);       // the part row: the same labels as the Part ribbon
+    ui['part-lock'].replaceChildren(icon(ICONS[ls[1]], { size: 16, cap: 'round', join: 'round' }), ls[0]);
   }
   ui.cmdUI.setHint('hint', !p ? '' : state.mode === 'rotate' ? 'Drag a corner arrow to rotate. Shift gives 15° steps. Drag ◎ to move the pivot. Esc ends'
     : whole ? 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups'
@@ -14252,7 +14261,7 @@ function buildPropsSection() {
   ]);
   ui.propBody = h('div', { class: 'propbody' }, ui.propJumps, sec('General', 'general', ui.propCommon), sec('Outline', 'outline', ui.propWidth, ui.propLineEnds), ui.propFillSec, ui.propInfo);
   ui.propSec = h('section', { class: 'propbox', hidden: true, 'data-testid': 'props-panel' },
-    ui.propHead = h('div', { class: 'layers-head' }, h('h2', { class: 'sec' }, 'Properties'), ui.propChip), ui.propEmpty, ui.propBody, sec('Select', 'select', ui.propButtons, ui.selRow));
+    ui.propHead = h('div', { class: 'layers-head' }, h('h2', { class: 'sec' }, 'Properties'), ui.propChip), ui.propEmpty, ui.propBody, ui.propSelect = sec('Select', 'select', ui.propButtons, ui.selRow));
   return ui.propSec;
 }
 
@@ -14287,15 +14296,26 @@ function renderPropsPanel(d) {
   const picked = lay ? selIdxs().length : d?.sel.size || 0;
   ui.placedSecs[1].hidden = state.panel === 'library' || picked < 1;       // one object keeps Align and Centre on page (TODO 281, 291)
   ui.shapeRow.hidden = picked < 2;
-  const arr = ui.placedSecs[1];                       // 438a1: with 2+ picked Arrange tops the panel; with one it stays in its old place (TODO 282b order)
-  if (picked < 2) { if (arr.nextElementSibling !== ui.partTransform) ui.partTransform.before(arr); }
-  else if (ui.dockerPanes.drawing.firstElementChild !== arr) ui.dockerPanes.drawing.prepend(arr);
+  // 438d1: a layout keeps one order, Sheet, Selected part, Arrange, Plan, Select. 438a1 on the other tabs: with 2+ picked Arrange tops the panel; with one it stays in its old place (TODO 282b order)
+  const arr = ui.placedSecs[1], put = (el, after) => { if (after.nextElementSibling !== el) after.after(el); };
+  if (lay) { put(arr, ui.placedSecs[0]); put(ui.planSec, arr); put(ui.propSec, ui.planSec); }
+  else {
+    put(ui.propSec, ui.placedSecs[0]);
+    if (picked < 2) { put(arr, ui.guideSec); put(ui.planSec, arr); }
+    else if (ui.dockerPanes.drawing.firstElementChild !== arr) ui.dockerPanes.drawing.prepend(arr);
+  }
   ui.centreOnPage.disabled = !lay;
   ui.centreOnPage.title = lay ? 'Centre the selection as one block on the whole sheet (CP)' : 'a drawing has no page';
   ui.centreAxis.forEach((b, i) => { b.disabled = !lay; b.title = lay ? `Centre the selection as one block on the sheet, ${i ? 'bottom to top' : 'left to right'} only (${i ? 'CPV' : 'CPH'})` : 'a drawing has no page'; });
   setSelect(ui.relSel, [['selection', 'Selection'], ...(lay ? [['sheet', 'Sheet']] : []), ['first', 'First selected'], ['last', 'Last selected'], ['point', 'Point...'], ['rectangle', 'Rectangle']], !lay && state.arrangeRel === 'sheet' ? 'selection' : state.arrangeRel);
   ui.propSec.hidden = !show;
   if (show && (!d || d !== selectionEditDoc)) renderPropsValues(d, lay);
+  // 438d1: a layout with no object picked shows Select alone: no empty Properties head over it, and no drawing-tab "N selected" row left over (it only follows a drawing's selection)
+  const bare = !!lay && ui.propBody.hidden;
+  ui.propHead.hidden = bare; ui.propSec.classList.toggle('bare', bare);
+  if (bare) { ui.propSec.classList.remove('docker-folded'); ui.propSec.querySelector('.section-body').inert = false; } else applySectionFold(ui.propSec);
+  if (lay) ui.selRow.hidden = true;
+  applySectionFold(ui.propSelect);
 }
 
 function renderPropsValues(d, lay = curLay()) {
