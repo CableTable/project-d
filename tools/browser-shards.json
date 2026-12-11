@@ -886,6 +886,7 @@
   "TODO 437b: Layouts click again turns rotate on only 0.5 s after the last click; a fast double-click opens nodes, a group opens none": 6,
   "TODO 437b: Compare click again turns rotate on only 0.5 s after the last click; a fast double-click opens nodes": 4,
   "TODO 438a2: above 10 objects one box replaces the grips (a handle scales all, inside moves all, one Undo, Esc cancels, a click picks one); the limit is a saved setting; Layouts and Compare too": 12,
+  "TODO 438a2b: a big selection box side handle stretches one axis (widths change, heights do not, one Undo); a corner scales both; a circle in the selection refuses it": 3,
   "TODO 424a: the real Sparrow worker nests a 2-part job under the app CSP": 1.5,
   "TODO 424b: the real Sparrow worker gives Auto plan a shorter roll row that applies": 6,
   "TODO 430a: dialogs 8 px, controls 4 px, three chrome greys, ribbon group titles 11 px, Options number box in the app field font": 4,

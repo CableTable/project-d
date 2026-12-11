@@ -21967,7 +21967,7 @@ try {
       await undo();
       near(await span(), a, where + ': one Undo takes the scale back');
       await drag([a[2], (a[1] + a[3]) / 2], [a[0] + w * 1.4, (a[1] + a[3]) / 2]);
-      near(await span(), [a[0], a[1] - h * 0.2, a[0] + w * 1.4, a[3] + h * 0.2], where + ': a side handle scales about the opposite side', 4);
+      near(await span(), [a[0], a[1], a[0] + w * 1.4, a[3]], where + ': a side handle stretches its own axis only, about the opposite side (438a2b)', 4);
       await undo();
       const mid = [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2];       // the centre mark
       await drag(mid, [mid[0] + 60, mid[1]]);
@@ -22051,6 +22051,47 @@ try {
     assert.equal(await handles(), 0, 'Layouts: a click on one object drops the box');
     assert.equal(await gripCount(), 3);
     await page.evaluate(() => localStorage.removeItem('pd-grip-limit'));
+    await closeTabs(/./);
+  });
+
+  await step('TODO 438a2b: a big selection box side handle stretches one axis (widths change, heights do not, one Undo); a corner scales both; a circle in the selection refuses it', async () => {
+    const lines = (n, extra = []) => { const raw = newDoc(4); addEntities(raw, ...Array.from({ length: n }, (_, i) => dxfLine(20, 20 + i * 8, 80, 20 + i * 8)), ...extra); return writeDxf(raw); };
+    const drag = async (a, b) => { await page.mouse.move(a[0], a[1]); await page.mouse.down(); await page.mouse.move(b[0], b[1], { steps: 5 }); await frames(); await page.mouse.up(); await frames(); };
+    const span = () => page.evaluate(() => {
+      const c = [...document.querySelectorAll('[data-testid=box-handle]')].map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      return [Math.min(...c.map((p) => p[0])), Math.min(...c.map((p) => p[1])), Math.max(...c.map((p) => p[0])), Math.max(...c.map((p) => p[1]))];
+    });
+    const box = async () => {       // the saved lines' right end and heights, in mm
+      const ents = (await savedDoc()).entities.filter((e) => e.type === 'LINE');
+      return { x1: Math.max(...ents.map((e) => GR.get(e.r, 11))), ys: ents.map((e) => GR.get(e.r, 20) + '/' + GR.get(e.r, 21)) };
+    };
+    const near = (a, b, why) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= 4), `${why}: ${a.map(Math.round)} vs ${b.map(Math.round)}`);
+    await openGrips(lines(12), 'box-438a2b.dxf');
+    await page.keyboard.press('Control+a'); await frames();
+    const a = await span(), w = a[2] - a[0], h = a[3] - a[1], mid = (a[1] + a[3]) / 2, midX = (a[0] + a[2]) / 2;
+    const before = await box();
+    await drag([a[2], mid], [a[0] + w * 2, mid]);
+    near(await span(), [a[0], a[1], a[0] + w * 2, a[3]], 'right-middle: width doubles, height stays');
+    const after = await box();
+    assert.ok(Math.abs((after.x1 - 20) - 2 * (before.x1 - 20)) < 0.05, `saved: the lines are twice as long (${before.x1} -> ${after.x1})`);
+    assert.deepEqual(after.ys, before.ys, 'saved: the line heights (Y) did not change');
+    await page.keyboard.press('Control+z'); await frames(); await page.keyboard.press('Control+a'); await frames();
+    near(await span(), a, 'one Undo restores');
+    assert.deepEqual(await box(), before, 'and the saved lines are as they were');
+    await drag([midX, a[1]], [midX, a[3] - h * 2]);       // the top handle pulled up to twice the height: Y only, about the bottom side
+    const ys = await span();
+    assert.ok(Math.abs(ys[0] - a[0]) < 4 && Math.abs(ys[2] - a[2]) < 4 && Math.abs((ys[3] - ys[1]) - h * 2) < 8, `top / bottom middle: height changes, width stays (${ys.map(Math.round)})`);
+    await page.keyboard.press('Control+z'); await frames(); await page.keyboard.press('Control+a'); await frames();
+    await drag([a[2], a[1]], [a[0] + w * 1.5, a[3] - h * 1.5]);
+    near(await span(), [a[0], a[3] - h * 1.5, a[0] + w * 1.5, a[3]], 'a corner still scales both');
+    await closeTabs(/./);
+
+    await openGrips(lines(12, [dxfCircle(50, 60, 5)]), 'box-438a2b-circle.dxf');
+    await page.keyboard.press('Control+a'); await frames();
+    const c = await span();
+    await drag([c[2], (c[1] + c[3]) / 2], [c[0] + (c[2] - c[0]) * 2, (c[1] + c[3]) / 2]);
+    near(await span(), c, 'a circle in the selection: the side handle changes nothing');
+    await page.waitForFunction(() => document.body.textContent.includes('Cannot resize CIRCLE'));
     await closeTabs(/./);
   });
 

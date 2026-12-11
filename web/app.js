@@ -10210,7 +10210,7 @@ function drawOvl(paint = false) {
   const gh = d && (d.lay ? gd : d), hintGrips = gh && gripOn(gh) ? gripList(gh) : [];
   ui.cmdUI.setHint('grip', !hintGrips.length ? '' : reduceRun(gh) ? 'Release the slider or press Enter to apply · Esc cancels'
     : state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends'
-    : hintGrips[0].kind === 'bbox' ? 'Drag a box handle to scale them all · drag inside to move · click one object for its grips · Esc clears'
+    : hintGrips[0].kind === 'bbox' ? 'Drag a corner to scale them all, a side to stretch one way · drag inside to move · click one object for its grips · Esc clears'
     : hintGrips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels'
     : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
   const t = ui.tip;
@@ -12984,7 +12984,7 @@ function gripRefVal(g, v) {
 function gripModeRun(g) {
   g.res = null; g.err = null; g.next = null;
   if (g.val == null) return;
-  try { g.res = GM.apply(g.acc, g.sel, GM.MODES[g.mode], g.base, g.val, g.copy); } catch (err) { g.err = err.message; }       // g.acc: the drawing with the copies so far (d.raw when none)
+  try { g.res = g.axis && GM.MODES[g.mode] === 'SCALE' ? GM.stretch(g.acc, g.sel, g.base, g.val, g.axis, spaceOf(g.d.fl)) : GM.apply(g.acc, g.sel, GM.MODES[g.mode], g.base, g.val, g.copy); } catch (err) { g.err = err.message; }       // g.acc: the drawing with the copies so far (d.raw when none)
 }
 /** Space or Enter on a hot grip: the next grip mode, AutoCAD's header in the history and its prompt (the preview follows the pointer). */
 function gripCycle() {
@@ -13397,7 +13397,7 @@ function gripStart(d, hit, e) {
   if (!e.shiftKey) state.hots = null;                                // Shift: decided on release (gripUp: a click makes it hot, 155e3) or on the first move (a drag keeps proportions)
   state.grip = { tog: e.shiftKey ? hit : null, hots, skip: hots && new Set(hots.map((x) => x.e)), ents: hots && new Map(hots.map((x) => [x.e, ldrPseudo(d, x.e) || d.raw.entities[x.e]])), nexts: null, d, e: hit.e, id: hit.id, ent: ldrPseudo(d, hit.e) || d.raw.entities[hit.e], next: null, to: null, label: null, kind: hit.kind, hot: false, moved: false, px: [e.clientX, e.clientY], sel: new Set(d.sel), mode: 0, opt: 0, opts: hots || e.shiftKey || state.tool === 'shape' || hit.kind === 'bbox' ? [] : GR.optionsOf(ldrPseudo(d, hit.e) || d.raw.entities[hit.e], hit.id), base: [hit.x, hit.y], pos: [hit.x, hit.y], copy: false, acc: d.raw, hist: [], baseAsk: false, ref: null };
   // 438a2: a box handle starts in Scale about the opposite one, the centre or the inside in Move
-  if (hit.kind === 'bbox') Object.assign(state.grip, { tog: null, hots: null, skip: new Set(d.sel), mode: GM.MODES.indexOf(hit.base ? 'SCALE' : 'MOVE'), base: hit.base || [hit.x, hit.y], pull: hit.base ? [hit.x, hit.y] : null });
+  if (hit.kind === 'bbox') Object.assign(state.grip, { tog: null, hots: null, skip: new Set(d.sel), mode: GM.MODES.indexOf(hit.base ? 'SCALE' : 'MOVE'), base: hit.base || [hit.x, hit.y], pull: hit.base ? [hit.x, hit.y] : null, axis: hit.axis });       // 438a2b: a side handle's axis: Scale stretches that one
   state.msg = null; renderCommand(); renderEdit(); paintOverlay();       // renderEdit: the Undo button is on in a run
 }
 // ---- 163a Grip options: the list a line / arc grip offers after 300 ms of rest (AutoCAD's multifunctional grips) ----

@@ -49,13 +49,13 @@ export const MAX_GRIPS = 5000;    // shortcut: hide all grips above 5000 handles
 /** The grips to show: all of them, or none when there are too many handles. */
 export const capGrips = (list) => (list.length > MAX_GRIPS ? [] : list);
 export const BOX_LIMIT = 10;                 // 438a2: above this many objects one box replaces their grips (a setting; 0 = never)
-/** 438a2: the grips of a big selection's box [x0, y0, x1, y1]: 8 handles, each with `base` (the opposite one, which stays put), and the centre 'c'. A flat box drops the handles that sit on their own base. */
+/** 438a2: the grips of a big selection's box [x0, y0, x1, y1]: 8 handles, each with `base` (the opposite one, which stays put) and, for a side handle, `axis` ('x' left / right, 'y' top / bottom: it stretches that axis only; a corner scales both), and the centre 'c'. A flat box drops the handles that sit on their own base. */
 export function boxGrips([x0, y0, x1, y1]) {
   const xs = [x0, (x0 + x1) / 2, x1], ys = [y0, (y0 + y1) / 2, y1], list = [];
   for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
     const x = xs[i], y = ys[j], base = [xs[2 - i], ys[2 - j]];
     if (i === 1 && j === 1) list.push({ id: 'c', x, y });
-    else if (Math.hypot(x - base[0], y - base[1]) > 1e-9) list.push({ id: `h${i}${j}`, x, y, base });
+    else if (Math.hypot(x - base[0], y - base[1]) > 1e-9) list.push({ id: `h${i}${j}`, x, y, base, ...(i === 1 ? { axis: 'y' } : j === 1 ? { axis: 'x' } : {}) });       // 438a2b: a side handle stretches its own axis only
   }
   return list;
 }
