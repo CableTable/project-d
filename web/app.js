@@ -927,6 +927,7 @@ function ribbonTool(id, small = false) {
     b.setAttribute('aria-haspopup', 'menu');
     modeButton(b, id, true);
   }
+  if (id === 'divide') b.querySelector('span').textContent = 'Points';      // 438a1: short on the ribbon; the name and tooltip still say both commands
   if (id === 'break' || id === 'divide') {
     const label = id === 'divide' ? 'Divide / Measure points' : 'Break options';
     b.append(h('span', { class: 'flyout', title: label, 'aria-label': label, 'data-testid': `${id}-flyout` }, lineIcon(CHEV_DOWN, 10)));
@@ -1033,22 +1034,32 @@ function ribbonContents(kind) {
       stack(ribbonTool('fillet', true), ribbonTool('extend', true), ribbonTool('trim', true)), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))));
   }
   if (kind === 'compare') groups.push(group('Modify', stack(ribbonTool('copy', true), ribbonTool('stretch', true), ribbonTool('align', true)), ribbonTool('fillet', true), ribbonTool('break'), ribbonTool('join'), stack(ribbonTool('shape', true), ribbonTool('close', true)), stack(ribbonTool('reverse', true), ribbonTool('lengthen', true))), shaping());
-  groups.push(group('Copy', btn('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate, { enabled: () => !!editable()?.sel.size })));
-  groups.push(group('Groups', btn('Group', ICONS.group, groupSel, { command: 'group', enabled: () => !!editable() && editable().sel.size > 1 && !wholeDrawingGroup(editable().raw.groups, editable().sel) }),
-    btn('Ungroup', ICONS.ungroup, ungroupSel, { command: 'ungroup', enabled: () => !!editable() && [...editable().sel].some((i) => groupOf(editable().raw.groups, i)) })));
+  groups.push(group('Groups', stack(btn('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate, { small: true, enabled: () => !!editable()?.sel.size }),
+    btn('Group', ICONS.group, groupSel, { small: true, command: 'group', enabled: () => !!editable() && editable().sel.size > 1 && !wholeDrawingGroup(editable().raw.groups, editable().sel) }),
+    btn('Ungroup', ICONS.ungroup, ungroupSel, { small: true, command: 'ungroup', enabled: () => !!editable() && [...editable().sel].some((i) => groupOf(editable().raw.groups, i)) }))));
   ui.ribbonLayer = h('select', { 'aria-label': 'Current layer', onchange: (e) => {
     const d = editable(); if (!d) return;
     d.curLayer = e.target.value; renderLayers(); renderCommand(); renderEdit();
   } });
   groups.push(group('Layers', stack(ribbonField('Layer', ui.ribbonLayer)), btn('+ Add layer', '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>', addLayerNow, { small: true, enabled: () => !!curDoc() && !curLay() && !cmpDoc() })));
   if (kind === 'drawing') {
-    ui.ribbonColour = h('select', { 'aria-label': 'Ribbon colour', onchange: (e) => e.target.value === 'custom' ? pickPropColour() : propSet('colour', e.target.value) });
-    ui.ribbonWidth = h('select', { 'aria-label': 'Ribbon line width', onchange: (e) => e.target.value === 'custom' ? ribbonCustomWidth() : propWidthSet(['ByLayer', 'Hairline'].includes(e.target.value) ? e.target.value : PL.parseMm(e.target.value)) });
+    // 438a1: the three fields live in a native popover under one button; a dialog they open must not sit under it, so it closes first
+    const flyBtn = h('button', { type: 'button', class: 'ribbon-big', popovertarget: 'ribbon-colourline', 'aria-label': 'Colour / Line', title: 'Colour, line width and line style' },
+      icon('<path d="M4 12l8-8 8 8-8 8zM4 12h16"/>', { size: 30, cap: 'round', join: 'round' }), h('span', null, 'Colour / Line'), h('span', { class: 'flyout' }, lineIcon(CHEV_DOWN, 10)));
+    const pickRibbonColour = () => { fly.hidePopover(); pickPropColour(); };
+    ui.ribbonColour = h('select', { 'aria-label': 'Ribbon colour', onchange: (e) => e.target.value === 'custom' ? pickRibbonColour() : propSet('colour', e.target.value) });
+    ui.ribbonWidth = h('select', { 'aria-label': 'Ribbon line width', onchange: (e) => e.target.value === 'custom' ? ribbonCustomWidth(ui.ribbonWidth, flyBtn) : propWidthSet(['ByLayer', 'Hairline'].includes(e.target.value) ? e.target.value : PL.parseMm(e.target.value)) });
     ui.ribbonLt = h('select', { 'aria-label': 'Ribbon line style', onchange: (e) => propSet('lt', e.target.value) });
     const colourField = ribbonField('Colour', ui.ribbonColour);
-    ui.ribbonSwatch = h('button', { class: 'ribbon-swatch', type: 'button', 'aria-label': 'Pick ribbon colour', onclick: pickPropColour });
+    ui.ribbonSwatch = h('button', { class: 'ribbon-swatch', type: 'button', 'aria-label': 'Pick ribbon colour', onclick: pickRibbonColour });
     colourField.insertBefore(ui.ribbonSwatch, ui.ribbonColour);
-    groups.push(group('Properties', stack(colourField, ribbonField('Line width', ui.ribbonWidth), ribbonField('Line style', ui.ribbonLt)),
+    const fly = h('div', { class: 'pop ribbon-pop', id: 'ribbon-colourline', popover: 'auto', role: 'group', 'aria-label': 'Colour / Line' }, colourField, ribbonField('Line width', ui.ribbonWidth), ribbonField('Line style', ui.ribbonLt));
+    fly.addEventListener('beforetoggle', (e) => {
+      if (e.newState !== 'open') return;
+      const r = flyBtn.getBoundingClientRect();
+      fly.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 224)) + 'px'; fly.style.top = r.bottom + 2 + 'px';
+    });
+    groups.push(group('Properties', flyBtn, fly,
       stack(...colourBtns(),
         btn('Readout', '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>', toggleReadout, { small: true, pressed: () => !!readout }))));
   }
@@ -1895,19 +1906,6 @@ function attachDrop() {
   });
 }
 
-function buildSelectionCommands() {
-  const button = (label, svg, action, title = label) => h('button', { class: 'ib', type: 'button', 'aria-label': label, title, onclick: action }, icon(svg, { size: 18, cap: 'round', join: 'round' }));
-  return h('div', { class: 'selection-commands', hidden: true },
-    h('div', { class: 'selection-shaping', role: 'group', 'aria-label': 'Shaping' }, ...['weld', 'trim', 'intersect', 'simplify', 'boundary', 'frontminus', 'backminus'].map((op) => button(SH.OPS[op].label,
-      { weld: '<path d="M3 5h12v4h6v12H9v-4H3z"/>', trim: TOOLS.find((t) => t.id === 'trim').svg,
-        intersect: '<path d="M3 5h12v12H3zM9 9h12v12H9z"/><path d="M9 9h6v8H9z" fill="currentColor"/>',
-        simplify: '<path d="M3 5h12v4H9v8H3zM9 9h12v12H9z"/>', boundary: '<path d="M3 5h12v4h6v12H9v-4H3z" stroke-dasharray="3 2"/>',
-        frontminus: '<path d="M15 9h6v12H9v-4h6z"/>', backminus: '<path d="M3 5h12v4H9v8H3z"/>' }[op], () => shapeSelection(op), SH.OPS[op].label + ': ' + SHAPING_TITLE[op]))),
-    h('div', { class: 'selection-arrange', role: 'group', 'aria-label': 'Align and distribute' },
-      ...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => button('Align ' + how, ICONS[how], () => arrange('align', how))),
-      ...['horizontal', 'vertical'].map((how) => button('Distribute ' + how + 'ly', ICONS[how], () => arrange('distribute', how)))));
-}
-
 /**
  * On a layout tab: the selected placed part with its place and turn on the sheet. X, Y (the lower-left of the part's box) and Angle are
  * typed; W and H are read-only. Mirror X / Mirror Y, and the Nudge step the arrow keys use.
@@ -1935,8 +1933,7 @@ function buildPartRibbon() {
     ribbonGroup('Nudge', ...[['left', 'Left', 'M19 12H5m6-6-6 6 6 6'], ['up', 'Up', 'M12 19V5m-6 6 6-6 6 6'], ['down', 'Down', 'M12 5v14m-6-6 6 6 6-6'], ['right', 'Right', 'M5 12h14m-6-6 6 6-6 6']].map(([dir, label, path]) => ribbonButton(label, '<path d="' + path + '"/>', () => nudgeSel(dir), { enabled: () => !selItems().some((x) => x.p.lock) })), ribbonStack(ribbonField('Step mm', ui.barNudge))),
     ribbonGroup('Arrange', gbtn('bar-group', 'Group', ICONS.group, () => (wholeGroup() ? ungroupSel() : groupSel())),
       gbtn('bar-lock', 'Lock', ICONS.lock, () => lockSel(!selItems().every((x) => x.p.lock)))),
-    ribbonGroup('Copy', ribbonButton('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate)),
-    ui.partCommands = buildSelectionCommands());
+    ribbonGroup('Copy', ribbonButton('Duplicate', '<rect x="3" y="3" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>', duplicate)));
   ui.partRibbon = h('div', { class: 'ribbon-page', 'data-testid': 'part-ribbon' }, ui.pfields);
   ui.ribbonCache.append(ui.partRibbon);
 }
@@ -1951,12 +1948,7 @@ function buildSelbar() {
   };
   ui.selName = h('span', { class: 'name', 'data-testid': 'sel-name' });
   ui.selLayer = h('span', { class: 'lbl', 'data-testid': 'sel-layer' });
-  ui.selTransforms = h('span', { class: 'sel-transforms', hidden: true }, ...[
-    ['X', 'x', 'Lower-left X of the selection box, in the drawing unit'],
-    ['Y', 'y', 'Lower-left Y of the selection box, in the drawing unit'],
-    ['Rot °', 'rotation', 'Rotation in degrees, anticlockwise about the selection box centre; relative, resets to 0'],
-    ['Scale %', 'scale', 'Uniform scale about the selection box centre; resets to 100%']
-  ].map(([label, kind, title]) => {
+  const field = ([label, kind, title]) => {
     const input = ui['sel-' + kind] = h('input', { class: 'fld', type: 'text', inputmode: 'decimal', 'data-testid': 'sel-' + kind, 'aria-label': title, title });
     input.addEventListener('change', () => selectionTyped(input, kind));
     input.addEventListener('keydown', (e) => {
@@ -1964,7 +1956,16 @@ function buildSelbar() {
       else if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
     });
     return labelled(label, input);
-  }), ...['x', 'y'].map((axis) => h('button', { class: 'btn sm', type: 'button', 'data-testid': 'sel-mirror-' + axis, 'aria-label': axis === 'x' ? 'Mirror H' : 'Mirror V', title: axis === 'x' ? 'Flip left to right about the selection box centre' : 'Flip top to bottom about the selection box centre', onclick: () => selectionMirror(axis) }, icon(TOOLS.find((t) => t.id === 'mirror').svg, { size: 16 }), axis === 'x' ? 'Mirror H' : 'Mirror V')),
+  };
+  // 438a1 board order: X Y, W H, then Rot, Scale, Mirror, Width. W and H stay with nothing selected, so the others are two spans
+  ui.selPos = h('span', { class: 'sel-transforms', hidden: true }, ...[
+    ['X', 'x', 'Lower-left X of the selection box, in the drawing unit'],
+    ['Y', 'y', 'Lower-left Y of the selection box, in the drawing unit'],
+  ].map(field));
+  ui.selTransforms = h('span', { class: 'sel-transforms', hidden: true }, ...[
+    ['Rot °', 'rotation', 'Rotation in degrees, anticlockwise about the selection box centre; relative, resets to 0'],
+    ['Scale %', 'scale', 'Uniform scale about the selection box centre; resets to 100%']
+  ].map(field), ...['x', 'y'].map((axis) => h('button', { class: 'btn sm', type: 'button', 'data-testid': 'sel-mirror-' + axis, 'aria-label': axis === 'x' ? 'Mirror H' : 'Mirror V', title: axis === 'x' ? 'Flip left to right about the selection box centre' : 'Flip top to bottom about the selection box centre', onclick: () => selectionMirror(axis) }, icon(TOOLS.find((t) => t.id === 'mirror').svg, { size: 16 }), axis === 'x' ? 'Mirror H' : 'Mirror V')),
   labelled('Width', ui.selWidth = h('select', { class: 'fld', 'data-testid': 'sel-width', 'aria-label': 'Outline width', onchange: (e) => {
     const d = editable();
     if (!d || moveLocked(d, d.sel, 'change outline width on')) { renderEdit(); return; }
@@ -1972,12 +1973,12 @@ function buildSelbar() {
     else propWidthSet(['ByLayer', 'Hairline'].includes(e.target.value) ? e.target.value : PL.parseMm(e.target.value));
   } })));
   return ui.selbar = h('div', { class: 'propbar selbar', hidden: true, 'data-testid': 'selbar' },
-    ui.selName, ui.selLayer, ui.selTransforms, ui.selCommands = buildSelectionCommands(), h('span', { class: 'lbl sizelbl', title: 'Resize the selection, or the whole drawing when nothing is selected, about its bottom-left' }, 'Size'), size('W', 'sel-w', 'w'), size('H', 'sel-h', 'h'), sizePadlock('size-padlock'),
+    ui.selName, ui.selLayer, ui.selPos, h('span', { class: 'lbl sizelbl', title: 'Resize the selection, or the whole drawing when nothing is selected, about its bottom-left' }, 'Size'), size('W', 'sel-w', 'w'), size('H', 'sel-h', 'h'), sizePadlock('size-padlock'), ui.selTransforms,
     ui.selContour = h('span', { class: 'lbl ctlabel', hidden: true, 'data-testid': 'sel-contour' }),
     ui.selArea = h('span', { class: 'lbl area', 'data-testid': 'sel-area', title: 'Area of the closed outlines (holes taken off) and the length of every line and arc selected' }),
+    ui.selUnit = h('span', { class: 'lbl unit' }, 'mm'),       // its auto margin pins the two actions to the right end
     ui.barKeep = h('button', { class: 'btn', type: 'button', 'data-testid': 'bar-keep', onclick: keepSelection }, 'Keep only'),
-    ui.barExtract = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'bar-extract', onclick: extractPart }, 'Extract part…'),
-    ui.selUnit = h('span', { class: 'lbl unit' }, 'mm'));
+    ui.barExtract = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'bar-extract', onclick: extractPart }, 'Extract part…'));
 }
 
 function buildRail() {
@@ -2857,9 +2858,15 @@ function buildPlacedPanel() {
   const gb = (id, text, ic, fn, title) => { const b = h('button', { class: 'btn sm', type: 'button', 'data-testid': id, title, onclick: fn }, icon(ICONS[ic], { size: 16, cap: 'round', join: 'round' }), text); ui[id] = b; return b; };
   ui.pivotRows = [labelled('Pivot', ui.pivotSel, 'field'), labelled('Pivot X (mm)', px, 'field'), labelled('Pivot Y (mm)', py, 'field')];
   ui.rotHelp = h('span', { class: 'lbl' }, 'Click the part again to turn it by hand; drag ◎ to move the pivot.');
+  const shapeIcons = { weld: '<path d="M3 5h12v4h6v12H9v-4H3z"/>', trim: TOOLS.find((t) => t.id === 'trim').svg,
+    intersect: '<path d="M3 5h12v12H3zM9 9h12v12H9z"/><path d="M9 9h6v8H9z" fill="currentColor"/>',
+    simplify: '<path d="M3 5h12v4H9v8H3zM9 9h12v12H9z"/>', boundary: '<path d="M3 5h12v4h6v12H9v-4H3z" stroke-dasharray="3 2"/>',
+    frontminus: '<path d="M15 9h6v12H9v-4h6z"/>', backminus: '<path d="M3 5h12v4H9v8H3z"/>' };
+  ui.shapeRow = h('div', { class: 'row arrow selection-shaping', role: 'group', 'aria-label': 'Shaping' }, h('span', { class: 'lbl rowname' }, 'Shaping'),
+    ...Object.entries(shapeIcons).map(([op, svg]) => h('button', { class: 'ib', type: 'button', 'aria-label': SH.OPS[op].label, title: SH.OPS[op].label + ': ' + SHAPING_TITLE[op], onclick: () => shapeSelection(op) }, icon(svg, { size: 18, cap: 'round', join: 'round' }))));
   ui.placedSecs = [
     sec('Selected part', 'sec-part', h('div', { class: 'row between' }, h('span', { class: 'row' }, ui.ppName, ui.ppLock), ui.ppSize), ui.members, h('div', { class: 'grid2' }, labelled('X (mm)', fx, 'field'), labelled('Y (mm)', fy, 'field'))),
-    sec('Arrange', 'sec-arrange',
+    sec('Arrange', 'sec-arrange', ui.shapeRow,
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Align'), ...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => ibtn('align', how, 'Align ' + how))),
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Distribute'), ibtn('distribute', 'horizontal', 'Distribute horizontally'), ibtn('distribute', 'vertical', 'Distribute vertically'), h('span', { class: 'lbl' }, 'equal gaps')),
       h('div', { class: 'row arrow' }, h('span', { class: 'lbl rowname' }, 'Edges'), ...A.ALIGN_HOW.map((how) => ibtn('distribute', how, 'Distribute ' + how + ' edges'))),
@@ -7391,8 +7398,6 @@ function renderProps() {
   const items = p ? selItems() : [], many = items.length > 1, whole = many && wholeGroup();
   const locked = items.length > 0 && items.some((x) => x.p.lock), allLocked = items.length > 0 && items.every((x) => x.p.lock);
   ui.pfields.hidden = !p;
-  ui.partCommands.hidden = !many;
-  ui.partRibbon.classList.toggle('multi-selection', many);
   ui.partPivot.value = state.pivot.kind;
   ui.partName.textContent = many ? (whole ? `Group of ${items.length}` : `${items.length} parts selected`) : part ? part.name : '';
   ui.partName.title = ui.partName.textContent;
@@ -14215,7 +14220,12 @@ function renderPropsPanel(d) {
   ui.dupGapLabel.firstChild.textContent = `Distance (${dupUnit})`;
   ui.dupGap.setAttribute('aria-label', `Distance between copies in ${dupUnit}`);
   ui.dupHelp.textContent = 'Distance is edge to edge.' + (lay ? ' Copies off the sheet are still placed.' : '');
-  ui.placedSecs[1].hidden = state.panel === 'library' || (lay ? selIdxs().length : d?.sel.size || 0) < 1;
+  const picked = lay ? selIdxs().length : d?.sel.size || 0;
+  ui.placedSecs[1].hidden = state.panel === 'library' || picked < 1;       // one object keeps Align and Centre on page (TODO 281, 291)
+  ui.shapeRow.hidden = picked < 2;
+  const arr = ui.placedSecs[1];                       // 438a1: with 2+ picked Arrange tops the panel; with one it stays in its old place (TODO 282b order)
+  if (picked < 2) { if (arr.nextElementSibling !== ui.partTransform) ui.partTransform.before(arr); }
+  else if (ui.dockerPanes.drawing.firstElementChild !== arr) ui.dockerPanes.drawing.prepend(arr);
   ui.centreOnPage.disabled = !lay;
   ui.centreOnPage.title = lay ? 'Centre the selection as one block on the whole sheet (CP)' : 'a drawing has no page';
   ui.centreAxis.forEach((b, i) => { b.disabled = !lay; b.title = lay ? `Centre the selection as one block on the sheet, ${i ? 'bottom to top' : 'left to right'} only (${i ? 'CPV' : 'CPH'})` : 'a drawing has no page'; });
@@ -14336,11 +14346,13 @@ function propLineEndSet(key, value) {
   propCommit(d, label, (ent) => ent[key] === value ? null : { ...ent, [key]: value }, true);
   renderEdit();
 }
-function ribbonCustomWidth(control = ui.ribbonWidth) {
+function ribbonCustomWidth(control, anchor = control) {
+  const r = control.getBoundingClientRect();
+  control.closest(':popover-open')?.hidePopover();       // the ribbon's flyout is in the top layer: the box would open under it
   renderEdit();                       // Custom… is an action; the list keeps showing the selection's width.
-  const value = control.value, r = control.getBoundingClientRect();
+  const value = control.value;
   const field = numField('Line width (mm)', 'ribbon-width-custom', { value: Number.isFinite(PL.parseMm(value)) ? value : '', onEnter: (raw) => {
-    hideMenu(); propWidthSet(PL.parseMm(raw), true); control.focus();
+    hideMenu(); propWidthSet(PL.parseMm(raw), true); anchor.focus();
   } });
   const menu = popMenu(r.left, r.bottom, [field]);
   menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Custom line width');
@@ -14919,8 +14931,6 @@ function outlinesOf(d) {
 function renderSelection(d) {
   const outs = outlinesOf(d), n = d.sel.size;
   const layer = n ? 'layer ' + d.raw.entities[d.sel.values().next().value].layer : '';
-  ui.selCommands.hidden = n < 2;
-  ui.selbar.classList.toggle('multi-selection', n >= 2);
   ui.selLayer.title = layer;
   if (d !== selectionEditDoc) renderSelectionProps(d);
   ui.outList.replaceChildren(...(outs ? outs.map((o, k) => h('button', { class: 'orow', type: 'button', 'data-outline': k + 1, onclick: () => setSel(d, new Set(o.set)) },
@@ -15175,7 +15185,7 @@ function renderEdit() {
   const shape = state.tool === 'shape' && !!curDoc();
   ui.shapebar.hidden = !shape;
   if (shape) renderShapeBar();
-  ui.selTransforms.hidden = !on || !d.sel.size;
+  ui.selPos.hidden = ui.selTransforms.hidden = !on || !d.sel.size;
   ui.selbar.hidden = !on || tb;                             // always there on a drawing tab (or the text bar in its place), so the drawing does not jump when something is picked
   ui.textbar.hidden = !tb; if (tb) renderTextBar();
   ui.canvas.classList.toggle('texttool', on && state.tool === 'text');

@@ -54,6 +54,8 @@ const server = spawn(process.execPath, ['serve.mjs', String(PORT)], { stdio: ['i
 let browser, page, webglBrowser;
 const said = async (re) => (await page.waitForFunction((s) => { const x = document.querySelector('[data-testid=cmd-prompt]').textContent; return new RegExp(s).test(x) && x; }, re.source)).jsonValue();
 const waitTab = (p, name) => p.waitForFunction((n) => document.querySelector('.dtab.on .tname')?.textContent === n, name); // ?.: a fresh page boots on Start with no tab (TODO 343)
+// TODO 438a1: Colour, Line width and Line style are in the Home ribbon's Colour / Line flyout
+const colourLine = async (p) => { if (!await p.locator('#ribbon-colourline').isVisible()) await p.getByRole('button', { name: 'Colour / Line', exact: true }).click(); };
 const stop = () => { try { server.kill(); } catch { /* already gone */ } };
 process.on('exit', stop);
 
@@ -1546,7 +1548,8 @@ try {
   });
   await step('TODO 411a: ribbon, selection and Command fit at 1440 × 900 and 1920 × 1080', async () => {
     // Control counts measured on 6d0ee4e8. The Part tab has one placed part selected.
-    const drawing = { Home: 42, Draw: 16, Modify: 30, Annotate: 6, View: 14, Output: 4 };
+    // 438a1: Drawings Home is 39: the colour swatch and three lists moved into the Colour / Line flyout (popover), its button added.
+    const drawing = { Home: 39, Draw: 16, Modify: 30, Annotate: 6, View: 14, Output: 4 };
     const layout = { Home: 40, Layout: 10, View: 14, Output: 4, Part: 18 };
     const compare = { Home: 36, Compare: 9, View: 14, Output: 4 };
     const raw = newDoc(4);
@@ -1592,7 +1595,7 @@ try {
         for (const [name, count] of Object.entries(counts)) {
           await tab(name).click();
           // A single placed part lacks the controls that require a multi-selection.
-          await fits(rb.locator(':is(button, input, select):not([hidden], [hidden] *)'), count, `${kind} / ${name} ribbon`);
+          await fits(rb.locator(':is(button, input, select):not([hidden], [hidden] *, [popover] *)'), count, `${kind} / ${name} ribbon`);
         }
         await tab('Home').click();
       };
@@ -1665,7 +1668,7 @@ try {
     };
     const expected = {
       Drawings: {
-        Home: `${clipboard}|${draw}|Move|Rotate|Mirror|Copy|Stretch|Scale|Offset|Array|Fillet|Extend|Trim|Break|Join|Shape|Close|Reverse|Lengthen|Duplicate|Group|Ungroup|+ Add layer|Pick ribbon colour|Fill|Eyedropper|Readout`,
+        Home: `${clipboard}|${draw}|Move|Rotate|Mirror|Copy|Stretch|Scale|Offset|Array|Fillet|Extend|Trim|Break|Join|Shape|Close|Reverse|Lengthen|Duplicate|Group|Ungroup|+ Add layer|Colour / Line|Fill|Eyedropper|Readout`,
         Draw: 'Line|Polyline|Pen|Rectangle|Rounded rectangle|Circle|Ellipse|Arc|Text|Text to outlines|Dimension|Leader|Balloon|Measure|Select|Pan',
         Modify: `Move|Rotate|Mirror|Copy|Stretch|Scale|Offset|Fillet|Extend|Trim|Array|Break|Join|Shape|Close|Reverse|Lengthen|Explode|Break Apart|Combine|Contour|Text to outlines|${shaping}`,
         Annotate: 'Text|Dimension|Leader|Balloon|Dimension style…|Measure', ...common
@@ -2634,7 +2637,7 @@ try {
       await q('picker').setInputFiles({ name: 'custom-colour.dxf', mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
       await waitTab(p, 'custom-colour.dxf');
       await p.locator('.coords').click(); await p.keyboard.press('Control+a');
-      const ribbonColour = p.getByRole('combobox', { name: 'Ribbon colour', exact: true });
+      const ribbonColour = p.getByLabel('Ribbon colour', { exact: true });
       for (const select of [q('prop-colour'), ribbonColour]) assert.equal(await select.locator('option:checked').textContent(), 'Colour 30');
       await q('prop-similar').click(); await p.getByRole('menuitem', { name: 'Colour (1)', exact: true }).click();
       assert.match(await q('cmd-prompt').textContent(), /Selected 1 shape in colour colour 30/);
@@ -2642,15 +2645,17 @@ try {
       await q('cmd-message-text').filter({ hasText: /Line \(0, Colour 30, ByLayer\)/ }).waitFor();
       await p.keyboard.press('Escape');
       for (const [control, hex, rgb, label = hex] of [[q('prop-colour'), '#FFBF00', 'rgb(255, 191, 0)', 'Colour 40'], [q('prop-colour'), '#FF8800', 'rgb(255, 136, 0)'], [ribbonColour, '#123456', 'rgb(18, 52, 86)']]) {
+        if (control === ribbonColour) await colourLine(p);
         await control.selectOption('custom');
         await q('colour-hex').fill(hex); await q('colour-ok').click();
         for (const select of [q('prop-colour'), ribbonColour]) {
           assert.equal(await select.locator('option:checked').textContent(), label);
           assert.equal(await select.locator('option[value=custom]').textContent(), 'Colour picker…');
         }
-        for (const swatch of [q('prop-swatch'), p.getByRole('button', { name: 'Pick ribbon colour', exact: true })]) {
+        for (const swatch of [q('prop-swatch'), p.locator('[aria-label="Pick ribbon colour"]')]) {
           assert.equal(await swatch.evaluate((el) => el.style.backgroundColor), rgb);
         }
+        if (control === ribbonColour) await colourLine(p);
         await control.selectOption('custom'); await q('colour-cancel').click();
         assert.equal(await control.locator('option:checked').textContent(), label, 'Cancel restores the current value');
       }
@@ -3042,12 +3047,13 @@ try {
       await p.keyboard.press('Escape');
       await swatch('standard', 'aci:5').click({ button: 'right' });
       await p.locator('[data-ribbon-tab=Home]').click();
-      assert.equal(await p.getByRole('combobox', { name: 'Ribbon colour', exact: true }).inputValue(), 'aci:5');
+      assert.equal(await p.getByLabel('Ribbon colour', { exact: true }).inputValue(), 'aci:5');
       await recent('aci:5');
       await command('L'); await command('150,150'); await command('180,180'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
       const drawn = await save(); assert.equal(drawn.entities.length, 2); assert.equal(drawn.entities[1].aci, 5, 'new line uses the ribbon current colour');
       await selectAll();
       await q('prop-colour').selectOption('aci:3'); await recent('aci:3');
+      await colourLine(p);
       await p.getByRole('combobox', { name: 'Ribbon colour', exact: true }).selectOption('aci:1'); await recent('aci:1');
       await q('prop-swatch').click(); await q('colour-hex').fill('#ff8800');
       await q('colour-add').click(); await p.waitForFunction(() => document.querySelector('[data-testid=colour-status]').textContent === 'Added to Swatches');
@@ -3115,7 +3121,7 @@ try {
       await swatch('standard', 'aci:1').click({ button: 'right' }); await recent('aci:1');
       assert.equal((await save()).entities[0].aci, 1, 'strip still recolours when localStorage throws');
       await p.keyboard.press('Escape'); await swatch('standard', 'aci:5').click({ button: 'right' }); await recent('aci:5');
-      assert.equal(await p.getByRole('combobox', { name: 'Ribbon colour', exact: true }).inputValue(), 'aci:5', 'current colour still works without storage');
+      assert.equal(await p.getByLabel('Ribbon colour', { exact: true }).inputValue(), 'aci:5', 'current colour still works without storage');
     } catch (e) {
       await p.screenshot({ path: `${shotDir}/todo148b-failure.png` }); throw e;
     } finally { await context.close(); }
@@ -3234,6 +3240,7 @@ try {
         else if (entry === 'Properties picker') await q('prop-colour').selectOption('custom');
         else {
           await p.locator('[data-ribbon-tab=Home]').click();
+          await colourLine(p);
           if (entry === 'Ribbon swatch') await p.getByRole('button', { name: 'Pick ribbon colour', exact: true }).click();
           else await p.getByRole('combobox', { name: 'Ribbon colour', exact: true }).selectOption('custom');
         }
@@ -3302,6 +3309,7 @@ try {
       await p.keyboard.press('Escape'); assert.equal(await q('colour-dialog').count(), 0);
       // The ribbon's colour box opens the same draft; Enter commits it.
       await p.locator('[data-ribbon-tab=Home]').click();
+      await colourLine(p);
       await p.getByRole('button', { name: 'Pick ribbon colour', exact: true }).click();
       await q('colour-hex').fill('3399cc'); await p.keyboard.press('Enter');
       const saved = await save(); assert.equal(readDxf(saved).entities[0].tc, 0x3399cc);
@@ -4284,6 +4292,7 @@ try {
       await q('picker').setInputFiles('fixtures/outline.dxf');
       await waitTab(p, 'outline.dxf');
       await p.keyboard.press('Control+a');
+      await colourLine(p);
       await rb.getByLabel('Ribbon line width').selectOption('0.25');
       await p.keyboard.press('Control+1');
       assert.equal(await q('prop-width').locator('[data-width="0.25"]').getAttribute('aria-pressed'), 'true');
@@ -15597,9 +15606,9 @@ try {
     assert.equal(await t('members').locator('li').count(), 3);
     assert.equal(await messageKind('hint').textContent(), 'Rubber-band or Shift-click to select several parts · the number shows the selection order');
     const heads = await page.locator('[data-docker=drawing] section.placedsec:not([hidden]) h2.sec').allTextContents();      // 282b Q6 (board A2): Rotate, Mirror, Nudge sit in Transform
-    assert.deepEqual(heads.slice(0, 7), ['Selected parts', 'Arrange', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock']);
+    assert.deepEqual(heads.slice(0, 7), ['Arrange', 'Selected parts', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock']);       // 438a1: Arrange is on top
     assert.deepEqual(await page.locator('[data-testid=sec-arrange] .section-body button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
-      ['Align left', 'Align centre', 'Align right', 'Align top', 'Align middle', 'Align bottom', 'Distribute horizontally', 'Distribute vertically', 'Distribute left edges', 'Distribute centre edges', 'Distribute right edges', 'Distribute top edges', 'Distribute middle edges', 'Distribute bottom edges', 'Centre on page', 'Centre to page horizontally', 'Centre to page vertically']);
+      ['Weld', 'Trim', 'Intersect', 'Simplify', 'Create boundary', 'Front minus back', 'Back minus front', 'Align left', 'Align centre', 'Align right', 'Align top', 'Align middle', 'Align bottom', 'Distribute horizontally', 'Distribute vertically', 'Distribute left edges', 'Distribute centre edges', 'Distribute right edges', 'Distribute top edges', 'Distribute middle edges', 'Distribute bottom edges', 'Centre on page', 'Centre to page horizontally', 'Centre to page vertically']);
     assert.deepEqual(await t('arrange-rel').locator('option').allTextContents(), ['Selection', 'Sheet', 'First selected', 'Last selected', 'Point...', 'Rectangle']);
     assert.equal(await t('arrange-rel').inputValue(), 'selection');
     // the bar and the panel say what is selected
@@ -15818,7 +15827,7 @@ try {
     assert.match(await t('cmd-hist').textContent(), /^Command: SELECT {3}Group of 3\. /);
     assert.equal(await messageKind('hint').textContent(), 'A group moves, rotates and copies as one part. Ctrl+Shift+G ungroups');
     const heads = await page.locator('[data-docker=drawing] > section.placedsec:not([hidden]) h2.sec').allTextContents();
-    assert.deepEqual(heads.slice(0, 4), ['Selected group', 'Arrange', 'Duplicate', 'Group and lock']);      // 282b Q6 (board A2 order)
+    assert.deepEqual(heads.slice(0, 4), ['Arrange', 'Selected group', 'Duplicate', 'Group and lock']);      // 282b Q6 (board A2 order); 438a1: Arrange on top with 2+
     assert.equal(await t('grp-group').isDisabled(), true); assert.equal(await t('grp-ungroup').isDisabled(), false);
     assert.equal(await t('grp-lock').isDisabled(), false); assert.equal(await t('grp-unlock').isDisabled(), true);
     // a click elsewhere selects the lone Dial; a click on a member selects the whole group
@@ -24480,17 +24489,19 @@ try {
     const box = page.getByRole('dialog', { name: 'Custom line width', exact: true });
     const input = box.getByRole('textbox');
     const recent = () => page.evaluate(() => JSON.parse(localStorage.getItem('pd-recent-widths')));
+    const choose = async (value) => { await colourLine(page); await width.selectOption(value); };
     const typeWidth = async (value) => {
-      await width.selectOption('custom'); await input.fill(value); await input.press('Enter');
+      await choose('custom'); await input.fill(value); await input.press('Enter');
       await box.waitFor({ state: 'detached' });
     };
     assert.equal(await width.locator('option').last().textContent(), 'Custom…');
-    await width.selectOption('custom'); assert.equal(await input.inputValue(), '', 'ByLayer has no numeric prefill');
+    await choose('custom'); assert.equal(await input.inputValue(), '', 'ByLayer has no numeric prefill');
     await input.press('Escape'); assert.equal(await width.inputValue(), 'ByLayer');
-    await width.selectOption('0.5');
+    await choose('0.5');
     const before = (await histLabels()).length;
-    await width.selectOption('custom'); assert.equal(await input.inputValue(), '0.5');
-    const anchor = await width.boundingBox(), pop = await box.boundingBox();
+    await colourLine(page); const anchor = await width.boundingBox();
+    await choose('custom'); assert.equal(await input.inputValue(), '0.5');
+    const pop = await box.boundingBox();
     assert.ok(Math.abs(pop.y - anchor.y - anchor.height) < 2, 'popover sits under the width list');
     await input.fill('0.37'); await input.press('Enter');
     assert.equal((await savedDoc()).entities[0].lw, 37);
@@ -24499,7 +24510,7 @@ try {
     await page.keyboard.press('Control+z');
     assert.equal((await savedDoc()).entities[0].lw, 50);
     await click(70, 30); await frames();
-    await width.selectOption('0.37');
+    await choose('0.37');
     assert.equal((await savedDoc()).entities[0].lw, 37, 'recent width applies like a preset');
     const saved = await savedDoc();
     await page.reload(); await t('count').waitFor({ state: 'attached' });
@@ -24514,17 +24525,17 @@ try {
     assert.equal((await savedDoc()).entities[0].lw, 37);
     assert.deepEqual(await histLabels(), history);
     assert.deepEqual(await recent(), [.37], 'invalid width adds nothing');
-    await width.selectOption('custom'); assert.equal(await input.inputValue(), '0.37');
+    await choose('custom'); assert.equal(await input.inputValue(), '0.37');
     await input.fill('0.91'); await input.press('Escape'); await box.waitFor({ state: 'detached' });
     assert.equal(await width.inputValue(), '0.37');
     assert.equal((await savedDoc()).entities[0].lw, 37);
-    await width.selectOption('custom'); await input.fill('0.92');
+    await choose('custom'); await input.fill('0.92');
     await page.locator('[data-ribbon-tab=Home]').click(); await box.waitFor({ state: 'detached' });
     assert.equal(await width.inputValue(), '0.37');
     assert.deepEqual(await recent(), [.37], 'Escape and click away add nothing');
     await click(190, 100, { shift: true }); await frames();
     assert.equal(await width.locator('option:checked').textContent(), '*varies*');
-    await width.selectOption('custom'); assert.equal(await input.inputValue(), '', 'mixed widths have no prefill');
+    await choose('custom'); assert.equal(await input.inputValue(), '', 'mixed widths have no prefill');
     await input.press('Escape'); await page.keyboard.press('Escape');
     await click(80, 30); await frames();
     for (const value of ['0.31', '0.32', '0.33', '0.34', '0.35', '0.36']) await typeWidth(value);
@@ -24539,7 +24550,7 @@ try {
     await t('prop-width-custom').fill('328'); await t('prop-width-custom').press('Enter');
     assert.deepEqual(await recent(), [.89, .34, .36, .35, .33], 'invalid Properties input adds nothing');
     for (const theme of ['light', 'dark']) {
-      await menuItem('View', 'Theme: ' + theme); await width.selectOption('custom');
+      await menuItem('View', 'Theme: ' + theme); await choose('custom');
       await page.screenshot({ path: `${shotDir}/todo213-custom-width-${theme}.png` });
       assert.ok(readFileSync(`${shotDir}/todo213-custom-width-${theme}.png`).length > 1000);
       await input.press('Escape');
@@ -43251,16 +43262,17 @@ try {
     };
     try {
       for (const kind of ['drawing', 'compare', 'layout']) {
-        const bar = t(kind === 'layout' ? 'part-ribbon' : 'selbar'), commands = bar.locator('.selection-commands');
+        const bar = t(kind === 'layout' ? 'part-ribbon' : 'selbar'), commands = t('sec-arrange'), shaping = commands.locator('.selection-shaping');
         const raw = newDoc(4);
         addEntities(raw, dxfPoly([[100, 100], [140, 100], [140, 140], [100, 140]], { closed: true }),
           dxfPoly([[120, 120], [160, 120], [160, 160], [120, 160]], { closed: true }));
         await open(raw, kind, 'weld294b-' + kind);
-        assert.equal(await commands.count(), 1, 'selection commands exist on ' + kind);
+        assert.equal(await shaping.count(), 1, 'selection commands exist on ' + kind);
         for (const ids of [[], [0], [0, 1]]) {
-          await pick(ids); assert.equal(await commands.isVisible(), ids.length >= 2);
+          await pick(ids); assert.equal(await shaping.isVisible(), ids.length >= 2);
         }
-        assert.deepEqual(await commands.getByRole('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))), labels);
+        assert.equal(await bar.getByRole('button', { name: /^(Weld|Align |Distribute )/ }).count(), 0, 'the bar keeps no Shaping or Align icon');
+        assert.deepEqual((await commands.getByRole('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')))).filter((n) => labels.includes(n)), labels);
         const before = await probe();
         await commands.getByRole('button', { name: 'Weld', exact: true }).click(); await frames();
         const welded = await probe();
@@ -43323,6 +43335,7 @@ try {
           if (menu) await menuItem('Object', 'Shaping: Weld'); else await t('align-left').click();
           const message = await prompt();
           if (kind === 'layout') await page.locator('[data-ribbon-tab=Part]').click();
+          await t('ptab-drawing').click();
           await commands.getByRole('button', { name: label, exact: true }).click();
           assert.equal(await said(/./), message); assert.deepEqual(await probe(), locked);
         }
@@ -43341,6 +43354,121 @@ try {
       await page.unroute('**/app.js', route294b); await page.reload();
       await page.waitForSelector('[data-testid=count]', { state: 'attached' });
     }
+  });
+
+  await step('TODO 438a1: 1366 × 768 Home ribbon has no scrollbar, the bar holds values, Arrange is in the panel on every tab', async () => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, colorScheme: 'light' });
+    try {
+      const p = await context.newPage(), q = (id) => p.getByTestId(id), rb = p.locator('.ribbon-body');
+      p.on('pageerror', (e) => errors.push(String(e)));
+      await p.route('**/app.js', (route) => route.fulfill({ contentType: 'text/javascript', body: readFileSync('web/app.js', 'utf8') + `
+        window.probe438 = () => curLay()
+          ? { ents: LD.objectDoc(curLay()).raw.entities, undo: layHist(curDoc()).labels().past.length }
+          : { ents: editable().raw.entities, undo: editable().hist.labels().past.length };
+      ` }));
+      await p.goto(URL_); await q('count').waitFor({ state: 'attached' });
+      const probe = () => p.evaluate(() => window.probe438());
+      const raw = newDoc(4);
+      addEntities(raw, dxfPoly([[100, 100], [140, 100], [140, 140], [100, 140]], { closed: true }),
+        dxfPoly([[120, 120], [160, 120], [160, 160], [120, 160]], { closed: true }));
+      const lay = newLayout('Fit 438');
+      raw.entities.forEach((ent, i) => { const id = 'o' + i; lay.parts[id] = objectPart(id, 'Object ' + i, ent, raw.layers); lay.placed.push(objectPlacement(lay.parts[id])); });
+      const open = async (name, doc) => {
+        await q('picker').setInputFiles({ name, mimeType: 'application/dxf', buffer: Buffer.from(writeDxf(doc)) });
+        await waitTab(p, name);
+      };
+      // CI (Linux) has no Segoe UI: the wider fallback font overflows, so the width checks need it (as TODO 411a).
+      const segoe = await p.evaluate(() => {
+        const w = (f) => { const c = document.createElement('canvas').getContext('2d'); c.font = `12px ${f}`; return c.measureText('Wmil0 Select layer 1234567890').width; };
+        return w('"Segoe UI", monospace') !== w('monospace');
+      });
+      const noScroll = async (where) => {
+        const over = await rb.evaluate((n) => n.scrollWidth - n.clientWidth);
+        if (segoe) assert.ok(over <= 0, `${where}: the Home ribbon scrolls by ${over} px`);
+      };
+      const barFits = async (where) => {
+        const ids = ['sel-x', 'sel-y', 'sel-w', 'sel-h', 'sel-rotation', 'sel-scale', 'sel-mirror-x', 'sel-mirror-y', 'sel-width', 'bar-keep', 'bar-extract'];
+        for (const id of ids) assert.equal(await q(id).isVisible(), true, `${where}: ${id} visible`);
+        const cut = await q('selbar').evaluate((bar, ids) => ids.filter((id) => {
+          const el = bar.querySelector(`[data-testid=${id}]`), r = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+          return r.left < b.left || r.right > Math.min(b.right, innerWidth) || (el.tagName === 'BUTTON' && el.scrollWidth > el.clientWidth);
+        }), ids);
+        if (segoe) assert.deepEqual(cut, [], where + ': nothing cut');
+        assert.equal(await q('selbar').getByRole('button', { name: /^(Weld|Trim|Intersect|Align |Distribute )/ }).count(), 0, where + ': no Shaping or Align icon in the bar');
+      };
+      const shots = async (name) => {
+        for (const theme of ['light', 'dark']) {
+          await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+          const path = `${shotDir}/todo438a1-${name}-1366-${theme}.png`;
+          await p.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
+        }
+      };
+      const arrangeWorks = async (where) => {
+        const sec = q('sec-arrange');
+        assert.equal(await sec.evaluate((n) => n === n.parentElement.firstElementChild), true, where + ': Arrange tops the panel');
+        for (const label of ['Align left', 'Weld']) {
+          await p.keyboard.press('Control+a');
+          const before = await probe();
+          await sec.getByRole('button', { name: label, exact: true }).click();
+          await p.waitForFunction((n) => window.probe438().undo === n, before.undo + 1);
+          const after = await probe();
+          if (label === 'Weld') assert.equal(after.ents.length, 1, where + ': Weld makes one outline');
+          else assert.deepEqual(after.ents.map((e) => fieldOf(e, 10)), [100, 100], where + ': both left edges at 100');
+          await p.keyboard.press('Control+z');
+          await p.waitForFunction((n) => window.probe438().undo === n, before.undo);
+          assert.deepEqual((await probe()).ents, before.ents, `${where}: one Undo restores ${label}`);
+        }
+        await p.keyboard.press('Control+a');
+      };
+
+      await open('fit438.dxf', raw);
+      await p.locator('[data-ribbon-tab=Home]').click();
+      await noScroll('Drawings, nothing selected');
+      await p.keyboard.press('Control+a');
+      await noScroll('Drawings');
+      await barFits('Drawings');
+      await arrangeWorks('Drawings');
+      await shots('drawing');
+      assert.equal(await rb.locator('[data-panel=Copy]').count(), 0);
+      for (const name of ['Duplicate', 'Group', 'Ungroup']) assert.equal(await rb.locator('[data-panel=Groups]').getByRole('button', { name, exact: true }).isVisible(), true, name + ' in Groups');
+      await becomes(() => rb.getByRole('button', { name: 'Divide / Measure points', exact: true }).textContent(), 'Points', 'the ribbon says Points');
+      await q('divide-flyout').click();
+      assert.deepEqual(await p.getByRole('menuitem').allTextContents(), ['DivideDIV', 'Measure pointsME']);
+      await p.keyboard.press('Escape');
+      const fly = p.locator('#ribbon-colourline');
+      for (const name of ['Ribbon colour', 'Ribbon line width', 'Ribbon line style']) assert.equal(await p.getByRole('combobox', { name, exact: true }).count(), 0, name + ' is folded away');
+      await p.keyboard.press('Control+a');
+      await colourLine(p);
+      for (const name of ['Ribbon colour', 'Ribbon line width', 'Ribbon line style']) assert.equal(await fly.getByRole('combobox', { name, exact: true }).isVisible(), true, name);
+      assert.equal(await fly.getByRole('button', { name: 'Pick ribbon colour', exact: true }).isVisible(), true);
+      const undo = (await probe()).undo;
+      await fly.getByRole('combobox', { name: 'Ribbon line width', exact: true }).selectOption('0.5');
+      await p.waitForFunction((n) => window.probe438().undo === n, undo + 1);
+      assert.deepEqual((await probe()).ents.map((e) => fieldOf(e, 43)), [.5, .5], 'the flyout width list edits the selection');
+      await shots('colourline');
+      await rb.getByRole('button', { name: 'Colour / Line', exact: true }).click();
+      assert.equal(await fly.isVisible(), false, 'the button closes the flyout again');
+      await p.keyboard.press('Control+z');
+
+      await p.locator('[data-menu=File]').click();
+      await p.getByRole('menuitem', { name: 'Compare drawings…', exact: true }).click();
+      await waitTab(p, 'Compare');
+      await p.keyboard.press('Control+a');
+      await barFits('Compare');
+      await p.locator('[data-ribbon-tab=Home]').click();
+      await noScroll('Compare');
+      await arrangeWorks('Compare');
+      await shots('compare');
+
+      await open('fit438-layout.dxf', layoutRaw(lay));
+      await p.keyboard.press('Control+a');
+      await p.locator('[data-ribbon-tab=Home]').click();
+      // No scrollbar check on a layout's Home ribbon: it was already wider than 1366 and #4 A only changes the Drawings one.
+      await p.locator('[data-ribbon-tab=Part]').click();
+      assert.equal(await q('part-ribbon').getByRole('button', { name: /^(Weld|Trim|Intersect|Align |Distribute )/ }).count(), 0, 'Layouts: no Shaping or Align icon in the Part ribbon');
+      await arrangeWorks('Layouts');
+      await shots('layout');
+    } finally { await context.close(); }
   });
 
   await step('TODO 285: Ctrl+D duplicates a line on a drawing tab', async () => {
@@ -43785,7 +43913,7 @@ try {
     await open97c(doc97i2(), 'arrange97i2.dxf'); await key97c('Control+a');
     assert.equal(await t('sec-arrange').isVisible(), true);
     assert.deepEqual(await t('sec-arrange').locator('.section-body button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
-      ['Align left', 'Align centre', 'Align right', 'Align top', 'Align middle', 'Align bottom', 'Distribute horizontally', 'Distribute vertically', 'Distribute left edges', 'Distribute centre edges', 'Distribute right edges', 'Distribute top edges', 'Distribute middle edges', 'Distribute bottom edges', 'Centre on page', 'Centre to page horizontally', 'Centre to page vertically']);
+      ['Weld', 'Trim', 'Intersect', 'Simplify', 'Create boundary', 'Front minus back', 'Back minus front', 'Align left', 'Align centre', 'Align right', 'Align top', 'Align middle', 'Align bottom', 'Distribute horizontally', 'Distribute vertically', 'Distribute left edges', 'Distribute centre edges', 'Distribute right edges', 'Distribute top edges', 'Distribute middle edges', 'Distribute bottom edges', 'Centre on page', 'Centre to page horizontally', 'Centre to page vertically']);
     await t('arrange-rel').selectOption('selection');
     mkdirSync('shots-97i2', { recursive: true });
     for (const theme of ['light', 'dark']) {
