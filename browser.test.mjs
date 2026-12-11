@@ -13583,7 +13583,8 @@ try {
 
     // no jumbo, one part: the reason, Run off (several parts plan on this sheet: TODO 373c)
     await typeCmd('autoplan'); await dlg.waitFor();
-    await shows('ap-warn', 'Set a jumbo (sheet or roll) to plan.');
+    await becomes(() => t('ap-before').textContent(), 'Before Run✕Jumbo (sheet or roll) not setSet jumbo…');       // TODO 438d2: the list, not the orange line
+    await shows('ap-warn', '');
     await becomes(() => t('ap-run').isDisabled(), true);
     await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
 
@@ -13752,6 +13753,73 @@ try {
       await tick('Plan B').check(); await tick('Plan C').check();
       await becomes(() => t('ap-part').textContent(), '3 parts ticked');
     }
+  });
+
+  await step('TODO 438d2: Auto plan Run and Stop take turns in one place (Stop, Esc and the chip); no jumbo shows the Before Run list and Set jumbo… opens the Jumbo section', async () => {
+    await closeTabs(/./);
+    const made = newLayout('Plan one place');
+    for (const [id, name, w, ht] of [['a', 'Plan A', 100, 60], ['b', 'Plan B', 50, 40], ['c', 'Plan C', 30, 30]]) {
+      const doc = newDoc(4); addEntities(doc, roundRect(0, 0, w, ht, 0));
+      made.parts[id] = makePart(id, name, doc, 1);
+    }
+    Object.assign(made.s, { gridPart: 'a' });
+    made.placed = ['b', 'c'].map((partId, i) => ({ partId, x: i * 60, y: 0, rot: 0, mirrorX: false, mirrorY: false }));
+    await t('picker').setInputFiles({ name: 'plan-oneplace.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(made))) });
+    await waitTab(page, 'plan-oneplace.dxf');
+    await t('ptab-step').click();
+    const dlg = t('ap-dialog');
+    const openDlg = async () => { await typeCmd('autoplan'); await dlg.waitFor(); };
+    const shut = async () => { await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' }); };
+    const state = async () => [await t('ap-run').isVisible(), await t('ap-run').isDisabled(), await t('ap-stop').isVisible(), await t('ap-before').isVisible(), await t('ap-notready').isVisible()];
+    const status = () => t('ap-status').textContent();
+    const inRound = (n) => page.waitForFunction((x) => new RegExp(`^Round ${x} · best Utilisation \\d`).test(document.querySelector('[data-testid=ap-status]').textContent), n, { timeout: 90000 });
+    const looks = async (what) => {
+      for (const [name, theme, width] of [['light', 'light', 1440], ['dark', 'dark', 1440], ['1024', 'light', 1024]]) {
+        await page.setViewportSize({ width, height: width === 1024 ? 700 : 900 });
+        await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shotDir}/todo438d2-${what}-${name}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    };
+
+    // no jumbo: the list, Run grey, no Stop
+    await openDlg();
+    await becomes(() => t('ap-before').textContent(), 'Before Run✕Jumbo (sheet or roll) not setSet jumbo…');
+    assert.deepEqual(await state(), [true, true, false, true, true], 'Run grey, Stop not shown, the list and the footer line');
+    await looks('missing');
+    await t('ap-set-jumbo').click(); await dlg.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => !!document.activeElement.closest('[data-testid=jumbo-panel]')), true, 'Set jumbo… lands in the Jumbo section');
+    for (const [key, value] of [['jumboL', '123'], ['jumboW', '42'], ['rollW', '100']]) await page.locator(`[data-key=${key}]`).fill(value);
+
+    // jumbo set: Run, no Stop, no list
+    await openDlg();
+    await becomes(async () => await state(), [true, false, false, false, false]);
+    const tick = (name) => t('ap-list').locator('.nrow', { hasText: name }).locator('input');
+    await tick('Plan B').check(); await tick('Plan C').check();
+    await becomes(() => t('ap-part').textContent(), '3 parts ticked');
+    for (const key of ['printL', 'printW']) { await t(`ap-${key}-min`).fill('20'); await t(`ap-${key}-max`).fill('30'); }
+    await t('ap-nolimit').check();
+    await looks('idle');
+
+    // running: Stop in Run's place; Stop ends it, Run is back with the focus
+    await t('ap-run').click(); await inRound(1);
+    assert.deepEqual(await state(), [false, true, true, false, false], 'running: Stop shown, Run not');
+    await looks('running');
+    await t('ap-stop').click(); await becomes(() => status(), 'Stopped');
+    assert.deepEqual(await state(), [true, false, false, false, false], 'Stop: Run again');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'ap-run', 'the focus moved to Run');
+
+    // Esc minimises the run (it goes on), the chip brings the dialog back with Stop; finishing it shows Run
+    await t('ap-run').click(); await inRound(1);
+    await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' });
+    await t('plan-chip').click(); await dlg.waitFor();
+    assert.deepEqual(await state(), [false, true, true, false, false], 'back from the chip: still running, Stop shown');
+    await t('ap-stop').click(); await becomes(() => status(), 'Stopped');
+    assert.deepEqual(await state(), [true, false, false, false, false]);
+    await shut();
+    await closeTabs(/./);
   });
 
   await step('TODO 402: Auto plan runs two workers, Stop keeps the rows and terminates both workers', async () => {
@@ -24877,7 +24945,7 @@ try {
     assert.equal(await t('preflight-offsheet-select').isDisabled(), true);
     assert.equal(await t('duplicate-count').textContent(), '2 found', 'Preflight updates the duplicate count');
     const openCount = await t('preflight-open-count').textContent();
-    assert.deepEqual(await t('preflight').locator('.pfmanual').allTextContents(), ['Manual', 'Manual', 'Manual']);
+    assert.deepEqual(await t('preflight').locator('.pfmanual').allTextContents(), ['Fix by hand', 'Fix by hand', 'Fix by hand']);
     await t('preflight-duplicates-select').click();
     assert.equal(await t('sel-count').textContent(), '2 selected');
     assert.equal(await t('preflight').isVisible(), true, 'Select keeps the canvas panel open');
@@ -35364,6 +35432,33 @@ try {
     await shows('preflight-note', /Layout changed/);
     await t('preflight-recheck').click(); await shows('preflight-wide-count', /^9$/);       // one Undo brings the wide stroke back
     await t('preflight-close').click(); assert.equal(await t('preflight').isVisible(), false);
+  });
+
+  await step('TODO 438d2: Preflight on a layout with flagged rows: they come first with an orange count, the zeros are grey, the pill is orange, a row with no Fix says Fix by hand', async () => {
+    await closeTabs(/./);
+    const raw = newDoc(4); addLayer(raw, 'Cut'); addEntities(raw, dxfLine(0, 0, 100, 50, { layer: 'Cut' }));
+    const part = makePart('438d2-part', 'Open part', raw, 1), lay = newLayout('438d2');
+    lay.parts = { [part.id]: part }; lay.placed = [{ partId: part.id, x: 20, y: 30, rot: 0 }];
+    await t('picker').setInputFiles({ name: 'pf438d2.dxf', mimeType: 'text/plain', buffer: Buffer.from(writeDxf(layoutRaw(lay))) });
+    await waitTab(page, 'pf438d2.dxf');
+    await menuItem('Tools', 'Preflight…');
+    await page.waitForFunction(() => document.querySelector('[data-testid=preflight-open-count]')?.textContent === '1', null, { timeout: 8000 });
+    const read = () => page.evaluate(() => ({
+      ids: [...document.querySelectorAll('[data-testid=preflight] .pfrow:not(.pfcols)')].map((r) => r.dataset.testid.replace('preflight-', '')),
+      counts: [...document.querySelectorAll('[data-testid=preflight] .pfcount')].map((c) => [c.textContent, c.classList.contains('none'), getComputedStyle(c).color]),
+      pill: [document.querySelector('[data-testid=preflight-flagged]').textContent, getComputedStyle(document.querySelector('[data-testid=preflight-flagged]')).color],
+      hand: [...document.querySelectorAll('[data-testid=preflight] .pfmanual')].map((e) => e.textContent),
+    }));
+    const got = await read();
+    const flagged = got.counts.filter(([text]) => text !== '0' && !text.startsWith('n/a')).length;
+    assert.ok(flagged >= 1 && got.ids.slice(0, flagged).includes('open'), 'the flagged rows are first');
+    assert.deepEqual(got.counts.map(([, none]) => none), got.counts.map((_, i) => i >= flagged), 'flagged first, then only the zeros are grey');
+    assert.notEqual(got.counts[0][2], got.counts.at(-1)[2], 'orange against grey');
+    assert.equal(got.pill[0], `${flagged} checks flagged`);
+    assert.equal(got.pill[1], got.counts[0][2], 'the pill is the flagged colour');
+    assert.ok(got.hand.length > 0 && got.hand.every((x) => x === 'Fix by hand' || x === 'fix in its drawing'), 'Fix by hand, not Manual');
+    await shotBoth('layout-preflight-flagged-first');
+    await t('preflight-close').click();
   });
 
   await step('TODO 156e3b: Preflight on a layout: a part placed twice with an open cut path is one report-only row ("fix in its drawing") and Select picks both copies; a locked wide object says locked objects skipped; the rows follow the tab', async () => {

@@ -516,6 +516,8 @@ span.start-thumb { display: flex; flex-direction: column; align-items: center; j
 .pfcols { min-height: 30px; border: 0; color: var(--muted); font-size: 11px; }
 .pfrow .btn { padding: 0 7px; font-size: 12px; }
 .pfcount { color: var(--mark); font-family: var(--mono); font-weight: 600; text-align: center; }
+.pfcount.none { color: var(--muted); font-weight: 400; }
+.chip.warn { color: var(--mark); border-color: var(--mark); }
 .pfmanual { text-align: center; color: var(--muted); font-size: 11px; }
 .pfbuttons { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .selrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; border-radius: var(--r); background: var(--sel); }
@@ -1192,6 +1194,9 @@ button.cswatch, button.ribbon-swatch { padding: 0; cursor: pointer; }
 .aptable tbody tr.apgap { cursor: default; }
 .aptable tbody tr.apgap td { border: 0; padding: 6px 0 2px; text-align: left; background: var(--canvas); color: var(--muted); font-weight: 600; }
 .apstale { color: var(--mark); font-weight: 600; }
+.ap-before { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
+.ap-before[hidden] { display: none; }
+.ap-before-row { display: flex; align-items: center; gap: 8px; }
 .nestdlg { width: min(1000px, 100%); height: min(700px, 100%); }
 .nestdlg .pd-left { width: 340px; gap: 10px; }
 .nestdlg .pd-left > * { flex-shrink: 0; }   /* a long parts list scrolls (see .nlist) instead of squashing the rows after it */

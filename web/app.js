@@ -2534,6 +2534,8 @@ function openAutoPlanDialog(onSkip) {
   openAutoPlan({ onSkip, owner: d, stamp, onChip: (text) => planChipSet(d, text), title: box ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] : null, layName: d.name, parts, ticked:st.gridPart ? [st.gridPart] : list.filter((p) => p.inLayout).map((p) => p.part.id), jumboL: st.jumboL, jumboW: st.jumboW, rollW: st.rollW,
     gapX: st.gapX, gapY: st.gapY, grip: Math.max(st.gripTop, st.gripRight, st.gripBottom, st.gripLeft), align: st.align, grippers: usableArea(st), saved: lay.autoPlan,
     gridFixed: () => gridFixed(lay),
+    // TODO 438d2: the Before Run list's "Set jumbo…": the Print layout tab with the Jumbo section open and its first field focused
+    onSetJumbo: () => { setPtab('step'); docker.folds['jumbo-panel'] = false; applySectionFold(ui.jumboSec); ui.jumboSec.querySelector('input')?.focus(); },
     thisSheet: () => {
       const { area, fixed } = nestSheet(lay, (part) => outlineOf(part).poly);
       return area.w > 0 && area.h > 0 ? { w: st.sheetW, h: st.sheetH, area, fixed, grippers: [st.gripTop, st.gripRight, st.gripBottom, st.gripLeft] } : null;
@@ -15215,13 +15217,14 @@ function recheckPreflight(check) {
   ui.preflightNote = h('p', { class: 'lbl', 'data-testid': 'preflight-note' },
     (ui.preflightSource !== pfSource(d) ? (d.lay ? 'Layout' : 'Drawing') + ' changed · Recheck for other counts.' : d.lay ? 'Whole layout · checked just now.' : 'Whole drawing · checked just now.') + ' Cut layer: name contains “cut” (any case).');
   ui.preflight.replaceChildren(
-    h('div', { class: 'pfhead' }, h('strong', {}, 'Preflight'), h('span', { class: 'chip', 'data-testid': 'preflight-flagged' }, `${rows.filter((r) => r.count).length} checks flagged`)),
+    h('div', { class: 'pfhead' }, h('strong', {}, 'Preflight'), h('span', { class: `chip${rows.some((r) => r.count) ? ' warn' : ''}`, 'data-testid': 'preflight-flagged' }, `${rows.filter((r) => r.count).length} checks flagged`)),
     h('div', { class: 'pfbody' }, ui.preflightNote,
       h('div', { class: 'pfrow pfcols', 'aria-hidden': 'true' }, ['Check', 'Count', 'Select', 'Fix'].map((label) => h('span', {}, label))),
-      rows.map((r) => h('div', { class: 'pfrow', 'data-testid': `preflight-${r.id}` }, h('span', {}, r.label),
-        h('span', { class: 'pfcount', 'data-testid': `preflight-${r.id}-count` }, r.count ?? 'n/a (no sheet)'),
+      // TODO 438d2: flagged rows first (a stable split keeps each group's own order), a 0 or "n/a" count grey
+      [...rows.filter((r) => r.count), ...rows.filter((r) => !r.count)].map((r) => h('div', { class: 'pfrow', 'data-testid': `preflight-${r.id}` }, h('span', {}, r.label),
+        h('span', { class: `pfcount${r.count ? '' : ' none'}`, 'data-testid': `preflight-${r.id}-count` }, r.count ?? 'n/a (no sheet)'),
         button('Select', `preflight-${r.id}-select`, () => select(r.id), !r.count),
-        r.fix && !(r.placed && r.placed === r.count) ? Object.assign(button(r.fix, `preflight-${r.id}-fix`, () => fix(r.id), !r.count), r.placed ? { title: 'Fixes loose objects only: fix a placed part in its drawing' } : {}) : h('span', { class: 'pfmanual' }, r.placed ? 'fix in its drawing' : 'Manual'))),
+        r.fix && !(r.placed && r.placed === r.count) ? Object.assign(button(r.fix, `preflight-${r.id}-fix`, () => fix(r.id), !r.count), r.placed ? { title: 'Fixes loose objects only: fix a placed part in its drawing' } : {}) : h('span', { class: 'pfmanual' }, r.placed ? 'fix in its drawing' : 'Fix by hand'))),
       h('p', { class: 'lbl' }, `Tiny gaps use Drawing scale’s ${state.gapMm} mm tolerance. Hairline: 0.05 mm. ${d.lay ? 'Locked objects are checked; hidden ones are skipped' : 'Hidden / locked objects are checked'}; fixes skip locks. Warnings only; output is never blocked.`)),
     h('div', { class: 'pfbuttons' }, button('Recheck', 'preflight-recheck', () => recheckPreflight()), button('Close', 'preflight-close', closePreflight))
   );

@@ -651,8 +651,15 @@ export function openAutoPlan(cfg) {
     ranges,
     h('label', { class: 'row swrow' }, h('span', null, 'Multiple print sizes'), multi),
     more);
+  // TODO 438d2: what Run still needs (only the jumbo can be missing here; a part not ticked has its own line, ap-warn)
+  const before = h('div', { class: 'ap-before', role: 'alert', 'data-testid': 'ap-before', hidden: true },
+    h('b', null, 'Before Run'),
+    h('div', { class: 'ap-before-row' }, h('span', { class: 'warn', 'aria-hidden': 'true' }, '✕'), h('span', { class: 'warn' }, 'Jumbo (sheet or roll) not set'), h('span', { style: 'flex:1' }),
+      h('button', { class: 'btn sm', type: 'button', 'data-testid': 'ap-set-jumbo', onclick: () => { dismiss(); cfg.onSetJumbo?.(); } }, 'Set jumbo…')));
+  const notReady = h('span', { class: 'lbl', 'data-testid': 'ap-notready', hidden: true }, 'Not ready: 1 thing missing');
   const right = h('div', { class: 'pd-right' }, partText,
     h('span', { 'data-testid': 'ap-jumbo' }, `Jumbo ${jumbo || 'not set'}`),
+    before,
     h('div', { class: 'ap-preview' }, previewPick, h('div', { class: 'ap-preview-drawing' }, canvas), caption, legend),
     countText, warn, stale, none, table);
 
@@ -661,7 +668,9 @@ export function openAutoPlan(cfg) {
   const elapsed = h('span', { class: 'mono lbl', 'data-testid': 'ap-elapsed', hidden: true });
   const minBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-minimise', hidden: true, title: 'Hide this window; the search keeps running. The chip at the bottom right brings it back', onclick: () => minimise() }, 'Minimise');
   const runBtn = h('button', { class: 'btn primary', type: 'button', 'data-testid': 'ap-run', onclick: () => run() }, 'Run');
-  const stopBtn = h('button', { class: 'btn danger', type: 'button', 'data-testid': 'ap-stop', disabled: true, onclick: () => end('Stopped') }, 'Stop');
+  const stopBtn = h('button', { class: 'btn danger', type: 'button', 'data-testid': 'ap-stop', disabled: true, hidden: true, onclick: () => end('Stopped') }, 'Stop');
+  // TODO 438d2: Run and Stop take turns in one place: Stop only while a run goes, Run otherwise
+  const showRunStop = () => { runBtn.hidden = !!pool; stopBtn.hidden = !pool; };
 
   const cancelBtn = h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-cancel', hidden: true, onclick: () => { count(); runBtn.focus(); } }, 'Cancel');
 
@@ -675,7 +684,7 @@ export function openAutoPlan(cfg) {
     h('div', { class: 'pd-head' }, h('h1', null, 'Auto plan'), h('span', { class: 'lbl' }, cfg.layName), h('span', { style: 'flex:1' }), sizeBtn,
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => dismiss() }, icon('close', 14))),
     h('div', { class: 'pd-body' }, h('div', { class: 'ap-side' }, partsCol, settings), right),
-    h('div', { class: 'pd-footer' }, bar, status, elapsed, h('span', { style: 'flex:1' }),
+    h('div', { class: 'pd-footer' }, bar, status, elapsed, notReady, h('span', { style: 'flex:1' }),
       h('button', { class: 'btn', type: 'button', 'data-testid': 'ap-close', onclick: () => dismiss() }, cfg.onSkip ? 'Skip' : 'Close'), cancelBtn, minBtn, stopBtn, runBtn));
   showSize();
   const back = h('div', { class: 'pdlg-back' }, dlg);
@@ -760,8 +769,10 @@ export function openAutoPlan(cfg) {
     ready = null;
     countText.textContent = '';
     warn.textContent = '';
+    const noJumbo = !!ticked.size && !jumbo && !!part;
+    before.hidden = notReady.hidden = !noJumbo;
     if (!ticked.size) warn.textContent = cfg.parts.length ? 'Tick a part to plan.' : 'Add parts in the Parts library, then tick one to plan.';
-    else if (!jumbo && part) warn.textContent = 'Set a jumbo (sheet or roll) to plan.';
+    else if (noJumbo) { /* the Before Run list says it */ }
     else {
       try {
         const perSet = typed.mode === 'sets' ? chosen.map((p) => {
@@ -1027,6 +1038,9 @@ export function openAutoPlan(cfg) {
     stopBtn.disabled = true;
     lock(false);
     runBtn.disabled = !ready;
+    const stopHadFocus = document.activeElement === stopBtn;
+    showRunStop();
+    if (stopHadFocus) runBtn.focus();                           // the Stop button is gone: Run takes its place and its focus
     paint();
     showStatus(why);
     if (!last) return;                                          // nothing came in: the layout keeps the run before
@@ -1214,6 +1228,7 @@ export function openAutoPlan(cfg) {
     dlg.dataset.state = 'running';
     runBtn.disabled = true;
     stopBtn.disabled = false;
+    showRunStop();
     lock(true);
     updatePreview();
     stopBtn.focus();
