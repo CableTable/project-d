@@ -22150,7 +22150,7 @@ try {
     await closeTabs(/./);
   });
 
-  await step('TODO 438a2b: a big selection box side handle stretches one axis (widths change, heights do not, one Undo); a corner scales both; a circle in the selection refuses it', async () => {
+  await step('TODO 438a2b: a big selection box side handle stretches one axis (widths change, heights do not, one Undo); a corner scales both; TODO 439 stretches a circle and refuses a hatch', async () => {
     const lines = (n, extra = []) => { const raw = newDoc(4); addEntities(raw, ...Array.from({ length: n }, (_, i) => dxfLine(20, 20 + i * 8, 80, 20 + i * 8)), ...extra); return writeDxf(raw); };
     const drag = async (a, b) => { await page.mouse.move(a[0], a[1]); await page.mouse.down(); await page.mouse.move(b[0], b[1], { steps: 5 }); await frames(); await page.mouse.up(); await frames(); };
     const span = () => page.evaluate(() => {
@@ -22186,8 +22186,32 @@ try {
     await page.keyboard.press('Control+a'); await frames();
     const c = await span();
     await drag([c[2], (c[1] + c[3]) / 2], [c[0] + (c[2] - c[0]) * 2, (c[1] + c[3]) / 2]);
-    near(await span(), c, 'a circle in the selection: the side handle changes nothing');
-    await page.waitForFunction(() => document.body.textContent.includes('Cannot resize CIRCLE'));
+    const savedCurve = async () => (await savedDoc()).entities.find((e) => e.type !== 'LINE');
+    const stretched = await savedCurve();
+    assert.equal(stretched.type, 'ELLIPSE');
+    assert.ok(Math.abs(GR.get(stretched.r, 11) - 10) < .05 && Math.abs(GR.get(stretched.r, 40) - .5) < .005, 'the side handle doubles the horizontal radius');
+    await page.keyboard.press('Control+z'); await frames();
+    assert.equal((await savedCurve()).type, 'CIRCLE', 'one Undo restores the circle');
+    await page.keyboard.press('Control+a'); await frames();
+    await t('panel-size-padlock').click();
+    try {
+      await t('dw').fill('120'); await t('dw').press('Enter');
+      assert.equal((await savedCurve()).type, 'ELLIPSE', 'unlocked Properties width uses the same stretch');
+      await page.keyboard.press('Control+z'); await frames();
+      assert.equal((await savedCurve()).type, 'CIRCLE', 'one Undo restores the Properties edit');
+
+      const hatch = fillHatch(dxfPoly([[40, 50], [60, 50], [60, 70], [40, 70]], { closed: true, fill: 'aci:1' }));
+      await openGrips(lines(12, [hatch]), 'box-439-hatch.dxf');
+      await page.keyboard.press('Control+a'); await frames();
+      const hbox = await span(), mid = (hbox[1] + hbox[3]) / 2;
+      await drag([hbox[2], mid], [hbox[0] + (hbox[2] - hbox[0]) * 2, mid]);
+      await page.waitForFunction(() => document.querySelector('[data-testid=cmd-hist]').textContent.endsWith('Cannot stretch: 1 HATCH in the selection'));
+      near(await span(), hbox, 'a hatch refuses the whole side stretch');
+      await page.keyboard.press('Escape'); await page.keyboard.press('Control+a'); await frames();
+      await t('dw').fill('120'); await t('dw').press('Enter');
+      await said(/^Cannot stretch: 1 HATCH in the selection\. Lock the padlock to scale proportionally\.$/);
+      assert.equal((await savedCurve()).type, 'HATCH');
+    } finally { await t('panel-size-padlock').click(); }
     await closeTabs(/./);
   });
 

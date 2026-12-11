@@ -55,7 +55,7 @@ function mirror(raw, sel, p1, p2, copy) {
   return { entities, blocks: removeEntities({ entities: entities.concat(olds), blocks }, new Set(olds.map((_, k) => entities.length + k))).blocks, skipped };
 }
 
-/** 438a2b: a box side handle's Scale: factor v on one axis ('x' | 'y') about base; the objects a one-axis scale cannot keep make resizeAbout throw (its message), as the size boxes do. */
+/** A box side handle stretches one axis ('x' | 'y') about base. Show resizeAbout's refusal as written. */
 export function stretch(raw, sel, base, v, axis, space = 0, copy = false) {
   if (!(v >= 1e-4 && v <= 1e4)) throw new Error('The scale factor must be between 0.0001 and 10000');
   if (Math.abs(v - 1) < 1e-12) return null;

@@ -8964,7 +8964,7 @@ function sizeTyped(input, axis) {
     if (!commit(d, followDimensions(d.raw, r, d.factor), 'Resize ' + (selection ? 'selection' : 'drawing'))) { renderEdit(); return; }
     if (selection) setSel(d, selection);
     note('Resized ' + (selection ? 'selection' : 'drawing') + ' about its bottom-left. Ctrl+Z undoes this size change');
-  } catch (error) { note(error.message); renderEdit(); }
+  } catch (error) { note(error.message.startsWith('Cannot stretch:') ? error.message + '. Lock the padlock to scale proportionally.' : error.message); renderEdit(); }
 }
 
 // Set length: two points, then the real distance between them in mm
