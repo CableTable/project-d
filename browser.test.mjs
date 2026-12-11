@@ -21706,9 +21706,9 @@ try {
     await leave();
     await openNodes(50, 100, 2); await leave(); await gripWhen(3);
     await openNodes(140, 120, 2); await leave(); await gripWhen(4);
-    await dbl(154, 64); assert.ok(await tool('select').count(), 'circle stays in Select'); await esc(); await gripWhen(5);
+    await dbl(154, 64); assert.ok(await tool('select').count(), 'circle stays in Select'); await gripWhen(5);       // 437b: the double-click's 2nd click no longer starts Rotate, so no Esc to end it
     await dbl(215, 100); assert.ok(await tool('shape').count(), 'filled interior opens Shape (TODO 437a)'); await leave();
-    await dbl(300, 30); assert.ok(await tool('select').count(), 'rectangle block stays in Select'); await esc(); await gripWhen(1);
+    await dbl(300, 30); assert.ok(await tool('select').count(), 'rectangle block stays in Select'); await gripWhen(1);
 
     await typeCmd('compare'); await openNodes(215, 30, 3);
     await key('Control+a'); assert.deepEqual(await hot(), ['4:n0', '4:n1', '4:n2']);
