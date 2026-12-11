@@ -3816,7 +3816,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
     const p = await context.newPage(), q = (id) => p.getByTestId(id), panel = p.locator('aside.panel');
     p.on('pageerror', (e) => errors.push(String(e)));
-    const titles = () => p.locator('[data-docker=drawing] > section:visible > .sec .section-title, [data-docker=drawing] > section:visible > .layers-head .section-title').allTextContents();
+    const titles = () => p.locator('.panel-scroll > section:visible > .sec .section-title, [data-docker=drawing] > section:visible > .sec .section-title, [data-docker=drawing] > section:visible > .layers-head .section-title').allTextContents();       // 438d1: Sheet sits above the docker panes
     const savedFold = (folded) => p.waitForFunction(async (folded) => {
       const { idbStore } = await import('./idbstore.js');
       return (await idbStore('project-d-view', 'settings', '').all()).find((x) => x.id === 'docker')?.folded === folded;
@@ -4056,8 +4056,10 @@ try {
     };
     const expected = {
       Drawing: { drawing: ['Properties', 'Select', 'Guides', 'Drawing scale', 'Outlines in this drawing', 'Tiny gaps', 'Duplicates'], objects: [], library: ['Parts'], step: null },
-      Layout: { drawing: ['Properties', 'Select', 'Parts on this layout'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
-      'Layout selected': { drawing: ['Selected part', 'Properties', 'Select', 'Arrange', 'Transform', 'Rotate', 'Mirror', 'Nudge', 'Duplicate', 'Group and lock'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
+      // 438d1: Plan on a layout; with nothing picked Select stands alone, no Properties head
+      Layout: { drawing: ['Plan', 'Select', 'Parts on this layout'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
+      // 438d1: Rotate, Mirror, Nudge, Duplicate, Group and lock sit in the folded More
+      'Layout selected': { drawing: ['Selected part', 'More', 'Arrange', 'Plan', 'Select'], objects: ['Guides'], library: ['Parts'], step: ['Jumbo', 'Step and repeat', 'Extra gaps', 'Sheet size'] },
       Compare: { drawing: ['Properties', 'Select', 'Guides', 'Compare', 'Differences'], objects: [], library: ['Parts'], step: null },
     };
     const audit = async (kind) => {
@@ -11704,6 +11706,7 @@ try {
 
   await step('TODO 438d1: Layout right panel fits 1366 x 768', async () => {
     if (only) await freshLayoutWithPlate();
+    await page.keyboard.press('Control+a');       // the runner's Esc after the last step cleared the selection
     await page.setViewportSize({ width: 1366, height: 768 });
     try {
       const scroll = page.locator('.panel-scroll'), panel = page.locator('aside.panel');

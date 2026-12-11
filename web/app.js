@@ -14298,11 +14298,12 @@ function renderPropsPanel(d) {
   ui.shapeRow.hidden = picked < 2;
   // 438d1: a layout keeps one order, Sheet, Selected part, Arrange, Plan, Select. 438a1 on the other tabs: with 2+ picked Arrange tops the panel; with one it stays in its old place (TODO 282b order)
   const arr = ui.placedSecs[1], put = (el, after) => { if (after.nextElementSibling !== el) after.after(el); };
-  if (lay) { put(arr, ui.placedSecs[0]); put(ui.planSec, arr); put(ui.propSec, ui.planSec); }
+  if (lay) { put(arr, ui.placedSecs[0]); put(ui.planSec, arr); put(ui.propSec, ui.planSec); put(dup, ui.placedSecs[6]); }
   else {
     put(ui.propSec, ui.placedSecs[0]);
     if (picked < 2) { put(arr, ui.guideSec); put(ui.planSec, arr); }
     else if (ui.dockerPanes.drawing.firstElementChild !== arr) ui.dockerPanes.drawing.prepend(arr);
+    put(dup, ui.planSec);       // a drawing's Duplicate (TODO 285) stays in the pane: More sits in Selected part, which is layout-only
   }
   ui.centreOnPage.disabled = !lay;
   ui.centreOnPage.title = lay ? 'Centre the selection as one block on the whole sheet (CP)' : 'a drawing has no page';
