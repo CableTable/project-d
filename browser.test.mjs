@@ -1713,7 +1713,7 @@ try {
       const info = q('props-jump-info').locator('.jump-icon svg');
       for (const [kind, show] of [['Drawings', () => open('icons-411d.dxf', raw)], ['Layouts', () => open('icons-layout-411d.dxf', layoutRaw(lay))], ['Compare', compare]]) {
         await show(); await p.keyboard.press('Control+a'); await q('ptab-drawing').click();
-        await jumps.first().waitFor();
+        if (kind === 'Layouts') await q('part-delete').waitFor(); else await jumps.first().waitFor();       // 438d1: a layout's panel has no jump row
         const tabNames = await p.locator('[data-ribbon-tab]').allTextContents();
         assert.deepEqual(tabNames, Object.keys(expected[kind]), kind);
         for (const name of tabNames) {
@@ -1723,10 +1723,10 @@ try {
           assert.deepEqual(await names(ribbon), buttonNames, `${kind} / ${name} names`);
           await checkIcons(ribbon, `${kind} / ${name} ribbon`);
         }
-        const jumpNames = kind === 'Layouts' ? ['Arrange', 'Transform', 'Duplicate', 'Group/lock'] : ['General', 'Outline', 'Fill', 'Info'];
+        const jumpNames = kind === 'Layouts' ? [] : ['General', 'Outline', 'Fill', 'Info'];       // 438d1: the 4 layout jump buttons are gone by design
         assert.equal(await jumps.getByRole('button').count(), jumpNames.length, `${kind} jump count`);
-        assert.deepEqual(await names(jumps), jumpNames, `${kind} jump names`);
-        assert.deepEqual(await p.locator('.jump-icon').allTextContents(), Array(8).fill(''));
+        if (jumpNames.length) assert.deepEqual(await names(jumps), jumpNames, `${kind} jump names`);
+        assert.ok((await p.locator('.jump-icon').allTextContents()).every((t) => t === ''), `${kind} jump icons are drawn`);
         assert.equal(await jumps.locator('.jump-icon svg:visible').count(), jumpNames.length);
         await checkIcons(panel, `${kind} Properties`);
         if (kind === 'Drawings') normalInfo = await info.innerHTML();
@@ -5442,7 +5442,7 @@ try {
       await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
       await page.setViewportSize({ width: size[0], height: size[1] });
       const r = await t('size-strip').evaluate((e) => ({ rows: new Set([...e.querySelectorAll('input')].map((i) => Math.round(i.getBoundingClientRect().top))).size, over: e.scrollWidth > e.clientWidth, h: e.getBoundingClientRect().height, right: e.getBoundingClientRect().right, panel: e.closest('aside').getBoundingClientRect().right }));
-      assert.ok(r.rows <= 2 && !r.over && r.h < 80 &&r.right <= size[0] && r.panel <= size[0], `${name}: strip fits ${JSON.stringify(r)}`);
+      assert.ok(r.rows <= 2 && !r.over && r.h < 80 && r.right <= size[0] && r.panel <= size[0], `${name}: strip fits ${JSON.stringify(r)}`);
       await page.screenshot({ path: shotDir + `/s282a-strip-${name}.png` });
     }
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
@@ -11700,6 +11700,29 @@ try {
     assert.match(await page.locator('[data-testid=sec-rotate] .lbl').last().textContent(), /^Click the part again to turn it by hand; drag ◎ to move the pivot\.$/);
     assert.match(await page.locator('[data-testid=sec-nudge]').textContent(), /Arrow keys move the part by this step\./);
     assert.equal(await t('dup-gap').getAttribute('aria-label'), 'Distance between copies in mm');
+  });
+
+  await step('TODO 438d1: Layout right panel fits 1366 x 768', async () => {
+    if (only) await freshLayoutWithPlate();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    try {
+      const scroll = page.locator('.panel-scroll'), panel = page.locator('aside.panel');
+      const read = () => scroll.evaluate((n) => {
+        const secs = [...n.querySelectorAll('[data-docker=drawing] > section:not([hidden])')];
+        return { heads: secs.map((s) => s.querySelector('h2.sec').textContent), scrolls: n.scrollHeight > n.clientHeight + 1, bottom: secs.at(-1).getBoundingClientRect().bottom, box: n.getBoundingClientRect().bottom };
+      });
+      const r = await read();
+      assert.deepEqual(r.heads, ['Sheet', 'Selected part', 'Arrange', 'Plan', 'Properties'], 'the panel order (Select is the folded section inside Properties)');
+      assert.equal(await panelControl(page, t('prop-qselect')).count(), 1, 'Select is the last section');
+      assert.equal(r.scrolls, false, `no scroll: ${JSON.stringify(r)}`);
+      assert.ok(r.bottom <= r.box + 0.5, `the last section is inside the panel: ${JSON.stringify(r)}`);
+      mkdirSync('shots-438d1', { recursive: true });
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+        const path = `shots-438d1/panel-${theme}.png`;
+        await panel.screenshot({ path }); assert.ok(readFileSync(path).length > 1000);
+      }
+    } finally { await page.setViewportSize({ width: 1440, height: 900 }); }
   });
 
   await step('placing: drag moves the part; Shift keeps it straight; Esc cancels; Ctrl+Z undoes', async () => {

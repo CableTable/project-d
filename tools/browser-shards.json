@@ -207,6 +207,7 @@
   "review: the smallest window (1024 × 700): every tool is reachable without scrolling, on a drawing and on a layout": 2.23,
   "Recent files (TODO 33): in the app the File menu lists them; one that is gone comes off the list": 0.34,
   "placing: a selected part shows the hint, size handles and the Part ribbon; Build B wording is gone": 2.95,
+  "TODO 438d1: Layout right panel fits 1366 x 768": 1.2,
   "placing: drag moves the part; Shift keeps it straight; Esc cancels; Ctrl+Z undoes": 0.54,
   "placing: Ctrl-drag copies (the original stays); Ctrl+Shift-drag copies straight": 0.27,
   "placing: arrow keys nudge by the step, Shift+arrow by 10 times; the step field is remembered; not while typing": 4.12,
