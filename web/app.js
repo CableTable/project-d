@@ -12984,7 +12984,7 @@ function gripRefVal(g, v) {
 function gripModeRun(g) {
   g.res = null; g.err = null; g.next = null;
   if (g.val == null) return;
-  try { g.res = g.axis && GM.MODES[g.mode] === 'SCALE' ? GM.stretch(g.acc, g.sel, g.base, g.val, g.axis, spaceOf(g.d.fl)) : GM.apply(g.acc, g.sel, GM.MODES[g.mode], g.base, g.val, g.copy); } catch (err) { g.err = err.message; }       // g.acc: the drawing with the copies so far (d.raw when none)
+  try { g.res = g.axis && GM.MODES[g.mode] === 'SCALE' ? GM.stretch(g.acc, g.sel, g.base, g.val, g.axis, spaceOf(g.d.fl), g.copy) : GM.apply(g.acc, g.sel, GM.MODES[g.mode], g.base, g.val, g.copy); } catch (err) { g.err = err.message; }       // g.acc: the drawing with the copies so far (d.raw when none)
 }
 /** Space or Enter on a hot grip: the next grip mode, AutoCAD's header in the history and its prompt (the preview follows the pointer). */
 function gripCycle() {

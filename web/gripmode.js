@@ -56,9 +56,12 @@ function mirror(raw, sel, p1, p2, copy) {
 }
 
 /** 438a2b: a box side handle's Scale: factor v on one axis ('x' | 'y') about base; the objects a one-axis scale cannot keep make resizeAbout throw (its message), as the size boxes do. */
-export function stretch(raw, sel, base, v, axis, space = 0) {
+export function stretch(raw, sel, base, v, axis, space = 0, copy = false) {
   if (!(v >= 1e-4 && v <= 1e4)) throw new Error('The scale factor must be between 0.0001 and 10000');
-  return Math.abs(v - 1) < 1e-12 ? null : resizeAbout(raw, axis === 'x' ? v : 1, axis === 'y' ? v : 1, base[0], base[1], space, sel);
+  if (Math.abs(v - 1) < 1e-12) return null;
+  let r = raw, s = sel;
+  if (copy) { r = copyEntities(raw, sel, 0, 0); s = new Set(Array.from({ length: r.entities.length - raw.entities.length }, (_, k) => raw.entities.length + k)); }       // the originals stay: only the new copies are resized
+  return resizeAbout(r, axis === 'x' ? v : 1, axis === 'y' ? v : 1, base[0], base[1], space, s);
 }
 
 /** copy: the originals stay and the transformed copies are added at the end (the Copy option, Ctrl). */

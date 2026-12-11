@@ -50,6 +50,9 @@ test('438a2b: stretch scales one axis about the base; 1 changes nothing; a circl
   assert.equal(GM.stretch(r, new Set([0]), [0, 0], 1, 'x'), null);
   assert.throws(() => GM.stretch(r, new Set([0, 2]), [0, 0], 2, 'x'), /Cannot resize CIRCLE/);
   assert.throws(() => GM.stretch(r, new Set([0]), [0, 0], 0, 'x'));
+  const cp = GM.stretch(r, new Set([0, 1]), [0, 0], 2, 'x', 0, true);       // copy: originals stay, two stretched copies are added
+  assert.equal(cp.entities.length, r.entities.length + 2);
+  near(val(cp.entities[0], 11), val(r.entities[0], 11)); near(val(cp.entities[r.entities.length], 11), 200);
 });
 
 test('Move shifts every selected object by base → point', () => {
