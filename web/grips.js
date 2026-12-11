@@ -48,6 +48,22 @@ export const gripSide = (n = GRIP_SIZE) => 2 * n + 1;
 export const MAX_GRIPS = 5000;    // shortcut: hide all grips above 5000 handles; use a virtualized overlay if denser editing is needed
 /** The grips to show: all of them, or none when there are too many handles. */
 export const capGrips = (list) => (list.length > MAX_GRIPS ? [] : list);
+export const BOX_LIMIT = 10;                 // 438a2: above this many objects one box replaces their grips (a setting; 0 = never)
+/** 438a2: the grips of a big selection's box [x0, y0, x1, y1]: 8 handles, each with `base` (the opposite one, which stays put), and the centre 'c'. A flat box drops the handles that sit on their own base. */
+export function boxGrips([x0, y0, x1, y1]) {
+  const xs = [x0, (x0 + x1) / 2, x1], ys = [y0, (y0 + y1) / 2, y1], list = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const x = xs[i], y = ys[j], base = [xs[2 - i], ys[2 - j]];
+    if (i === 1 && j === 1) list.push({ id: 'c', x, y });
+    else if (Math.hypot(x - base[0], y - base[1]) > 1e-9) list.push({ id: `h${i}${j}`, x, y, base });
+  }
+  return list;
+}
+/** 438a2: the scale factor of a handle pulled from `from` to q about `base`: how far q is along that direction (a side handle reads one axis, a corner the diagonal). */
+export function pullFactor(base, from, q) {
+  const vx = from[0] - base[0], vy = from[1] - base[1];
+  return ((q[0] - base[0]) * vx + (q[1] - base[1]) * vy) / (vx * vx + vy * vy);
+}
 /** The grip a press picks from [grip, distance in px] pairs: the nearest within 8.5 px (none is picked at 8.5 or more). Only against a dimension's grip a tie (within half a pixel: the points differ by rounding, and only inside that 8.5 px reach) goes to the other object's grip (345b1: its origin sits on the end it measures; TODO 345b3). */
 export function pickGrip(hits) {
   let best = null, bd = 8.5;

@@ -1049,4 +1049,16 @@ test('345b3 pickGrip: the full 8.5 px hit, the nearer of two plain grips, the ha
   assert.equal(GR.pickGrip([[A, 8.5]]), null, 'lowsD55e: 8.5 px exactly is not hit');
 });
 
+test('TODO 438a2: a big selection box has 8 handles about their opposites and a centre; a pull gives the scale factor', () => {
+  const list = GR.boxGrips([0, 0, 40, 20]), at = (id) => list.find((g) => g.id === id);
+  assert.equal(list.length, 9);
+  assert.deepEqual(at('c'), { id: 'c', x: 20, y: 10 });
+  assert.deepEqual(at('h22'), { id: 'h22', x: 40, y: 20, base: [0, 0] });
+  assert.deepEqual(at('h01'), { id: 'h01', x: 0, y: 10, base: [40, 10] });
+  assert.equal(GR.pullFactor([0, 0], [40, 20], [80, 40]), 2);                  // a corner, along its diagonal
+  assert.equal(GR.pullFactor([40, 10], [0, 10], [20, 99]), 0.5);               // a left side handle reads X only
+  assert.ok(GR.pullFactor([0, 0], [40, 20], [-40, -20]) < 0);                  // past the base: Scale refuses it
+  assert.deepEqual(GR.boxGrips([0, 5, 40, 5]).map((g) => g.id).sort(), ['c', 'h00', 'h01', 'h02', 'h20', 'h21', 'h22']);       // a flat box has no top / bottom middle
+});
+
 console.log(n + ' grips tests passed');

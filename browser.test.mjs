@@ -21932,6 +21932,128 @@ try {
     await closeTabs(/./);
   });
 
+  await step('TODO 438a2: above 10 objects one box replaces the grips (a handle scales all, inside moves all, one Undo, Esc cancels, a click picks one); the limit is a saved setting; Layouts and Compare too', async () => {
+    const handles = () => t('box-handle').count(), tag = () => t('sel-bbox-tag').textContent();
+    const span = () => page.evaluate(() => {       // the box's screen rect, from the handle centres
+      const c = [...document.querySelectorAll('[data-testid=box-handle]')].map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      const xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    });
+    const near = (a, b, why, tol = 2) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= tol), `${why}: ${a.map(Math.round)} vs ${b.map(Math.round)}`);
+    const drag = async (a, b, esc = false) => {
+      await page.mouse.move(a[0], a[1]); await page.mouse.down(); await page.mouse.move(b[0], b[1], { steps: 5 }); await frames();
+      if (esc) { await page.keyboard.press('Escape'); await frames(); }
+      await page.mouse.up(); await frames();
+    };
+    const all = async () => { await page.keyboard.press('Control+a'); await frames(); };
+    const undo = async () => { await page.keyboard.press('Control+z'); await frames(); await all(); };
+    const setLimit = async (v) => {
+      await menuItem('Tools', 'Options…');
+      await t('opt-grip-limit').fill(String(v)); await t('opt-grip-limit').dispatchEvent('change');
+      await page.getByRole('dialog', { name: 'Options' }).getByRole('button', { name: 'Close' }).click(); await frames();
+    };
+    const lines = (n) => { const raw = newDoc(4); addEntities(raw, ...Array.from({ length: n }, (_, i) => dxfLine(20, 20 + i * 8, 80, 20 + i * 8))); return writeDxf(raw); };
+    /** One box on the current tab: a corner scales about the opposite one, inside moves, each one Undo, Esc cancels. */
+    const boxRuns = async (where, n) => {
+      assert.equal(await handles(), 8, where + ': 8 handles');
+      assert.equal(await gripCount(), 0, where + ': no per-object grips');
+      assert.equal(await tag(), `${n} objects`);
+      await t('sel-bbox-centre').waitFor({ state: 'attached' });
+      const a = await span(), w = a[2] - a[0], h = a[3] - a[1];
+      await drag([a[2], a[1]], [a[0] + w * 1.5, a[3] - h * 1.5], true);
+      near(await span(), a, where + ': Esc cancels a handle drag');
+      await drag([a[2], a[1]], [a[0] + w * 1.5, a[3] - h * 1.5]);
+      near(await span(), [a[0], a[3] - h * 1.5, a[0] + w * 1.5, a[3]], where + ': the corner scales all about the opposite corner', 4);
+      await undo();
+      near(await span(), a, where + ': one Undo takes the scale back');
+      await drag([a[2], (a[1] + a[3]) / 2], [a[0] + w * 1.4, (a[1] + a[3]) / 2]);
+      near(await span(), [a[0], a[1] - h * 0.2, a[0] + w * 1.4, a[3] + h * 0.2], where + ': a side handle scales about the opposite side', 4);
+      await undo();
+      const mid = [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2];       // the centre mark
+      await drag(mid, [mid[0] + 60, mid[1]]);
+      near(await span(), [a[0] + 60, a[1], a[2] + 60, a[3]], where + ': the centre mark moves all', 6);
+      await undo();
+      const off = [a[0] + w * 0.25, a[1] + h * 0.5];       // inside, between two lines (an even number of them)
+      await drag(off, [off[0] + 60, off[1]]);
+      near(await span(), [a[0] + 60, a[1], a[2] + 60, a[3]], where + ': a drag inside moves all', 6);
+      await undo();
+      near(await span(), a, where + ': one Undo takes the move back');
+      const on = [a[0] + w * 0.25, a[1] + h / (n - 1)];       // on the second line
+      await drag(on, [on[0] + 60, on[1]]);
+      near(await span(), [a[0] + 60, a[1], a[2] + 60, a[3]], where + ': a drag on one of the objects moves all', 8);
+      await undo();
+      near(await span(), a, where + ': and one Undo takes that back');
+      const pct = t(where === 'Layouts' ? 'pscale' : 'sel-scale');
+      await pct.fill('50'); await pct.press('Enter'); await frames();
+      near(await span(), [a[0] + w / 4, a[1] + h / 4, a[2] - w / 4, a[3] - h / 4], where + ': Scale % still works on a big selection, and the box follows', 4);
+      await undo();
+      near(await span(), a, where + ': one Undo takes the Scale % back');
+    };
+
+    await openGrips(lines(10), 'box-438a2-ten.dxf');
+    await all();
+    assert.equal(await handles(), 0, '10 objects: still their own grips');
+    assert.equal(await gripCount(), 30);
+    await closeTabs(/./);
+
+    await openGrips(lines(12), 'box-438a2.dxf');
+    await all();
+    for (const theme of ['dark', 'light']) {
+      await menuItem('View', 'Theme: ' + theme);
+      await t('sel-bbox').waitFor();
+      await page.screenshot({ path: join(shotDir, `438a2-box-${theme}.png`) });
+    }
+    await boxRuns('Drawings', 12);
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1024, height: 768 }); await menuItem('Tools', 'Options…');
+    await page.screenshot({ path: join(shotDir, '438a2-options-1024.png') });
+    await page.getByRole('dialog', { name: 'Options' }).getByRole('button', { name: 'Close' }).click();
+    await page.setViewportSize(size); await frames();
+    await click(35, 20); await frames();       // (50, 20) is the bottom handle
+    assert.equal(await handles(), 0, 'a click on one object drops the box');
+    assert.equal(await gripCount(), 3, 'and shows that line\'s own grips');
+
+    await setLimit(0); await all();
+    assert.equal(await handles(), 0, 'limit 0: never a box');
+    assert.equal(await gripCount(), 36);
+    await setLimit(3);
+    assert.equal(await handles(), 8, 'limit 3: a box');
+    await page.reload(); await frames();
+    await menuItem('Tools', 'Options…');
+    await page.waitForFunction(() => document.querySelector('[data-testid=opt-grip-limit]').value === '3');       // the limit survives a reload
+    await page.getByRole('dialog', { name: 'Options' }).getByRole('button', { name: 'Close' }).click();
+    await closeTabs(/./);
+
+    await openGrips(lines(3), 'box-438a2-three.dxf');
+    await all();
+    assert.equal(await handles(), 0, 'limit 3: three objects keep their grips');
+    await closeTabs(/./);
+    await openGrips(lines(4), 'box-438a2-cmp.dxf');
+    await typeCmd('compare'); await page.locator('[data-tool=select]').click();
+    await all();
+    await boxRuns('Compare', 4);
+    await closeTabs(/./);
+
+    const drawFour = async () => {
+      for (const y of [560, 590, 620, 650]) { await typeCmd('line'); await typeCmd(`100,${y}`); await typeCmd(`220,${y}`); await typeCmd(''); }
+      await page.locator('[data-tool=select]').click(); await all();
+    };
+    await freshLayoutWithPlate();
+    await drawFour();       // 4 objects and a placed Part: a box of the objects alone would leave the Part behind
+    assert.equal(await handles(), 0, 'Layouts with a placed Part selected too: no box');
+    assert.equal(await gripCount(), 0, 'and no per-object grips');
+    await page.keyboard.press('Delete'); await frames();
+    await drawFour();
+    await page.screenshot({ path: join(shotDir, '438a2-box-layout.png') });
+    await boxRuns('Layouts', 4);
+    await page.waitForFunction(() => !document.querySelector('.pick-badge, .grip-sq rect'));       // Layouts: no second set of squares or numbers under the box
+    await click(130, 560); await frames();
+    assert.equal(await handles(), 0, 'Layouts: a click on one object drops the box');
+    assert.equal(await gripCount(), 3);
+    await page.evaluate(() => localStorage.removeItem('pd-grip-limit'));
+    await closeTabs(/./);
+  });
+
   await step('TODO 416b: Reduce nodes previews tolerance, cancels with Esc and commits one Undo on each tab', async () => {
     const bar = t('shape-bar'), action = (name) => bar.getByRole('button', { name, exact: true });
     const slider = t('reduce-nodes-slider'), value = t('reduce-nodes-value'), preview = t('reduce-nodes-preview');
@@ -23186,6 +23308,7 @@ try {
   await step('Grips: off past 200 selected shapes (and on for fewer)', async () => {
     const doc = newDoc(4);
     addEntities(doc, Array.from({ length: 205 }, (_, i) => dxfLine(10 + (i % 41) * 4, 20 + Math.floor(i / 41) * 20, 12 + (i % 41) * 4, 26 + Math.floor(i / 41) * 20)));
+    await page.evaluate(() => localStorage.setItem('pd-grip-limit', '0'));       // 438a2: per-object grips at any count; the 200 cap is theirs
     await openGrips(writeDxf(doc), 'many.dxf');
     const a = await at(0, 0), b = await at(200, 130);
     await boxSelect('window', [a, b]);                                     // a box round everything (TODO 391a: click-click, a drag is a lasso)
@@ -23198,6 +23321,7 @@ try {
     const n = Number((await t('sel-count').textContent()).replace(/\D+/g, ''));
     assert.ok(n <= GR.MAX_SELECTED && 3 * n > GR.MAX_SELECTED, 'a part of them: ' + n);
     await gripWhen(3 * n);
+    await page.evaluate(() => localStorage.removeItem('pd-grip-limit'));
   });
 
   await step('Grips: screenshots, light and dark (blue squares on each kind; a grip being dragged: hot, ghost, rubber band, readout)', async () => {
@@ -36416,6 +36540,7 @@ try {
 
   await step('TODO 79: the immediate Text to outlines selection has no grips; selecting it again uses both caps, light and dark', async () => {
     await closeTabs(/./); await t('new-tab').click();
+    await page.evaluate(() => localStorage.setItem('pd-grip-limit', '0'));       // 438a2: per-object grips at any count; the two caps are theirs
     await page.locator('[data-tool=text]').click();
     await t('text-height').fill('12'); await t('text-height').press('Enter'); await t('text-font').selectOption('Standard');
     await click(30, 100); await t('text-editor').waitFor(); await page.keyboard.type('BOBOBOBO'); await page.keyboard.press('Enter');
@@ -36435,6 +36560,7 @@ try {
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await page.keyboard.press('Control+a');
     await gripWhen(handles);
+    await page.evaluate(() => localStorage.removeItem('pd-grip-limit'));
     await closeTabs(/./);
   });
 

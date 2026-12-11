@@ -574,7 +574,18 @@ const RIGHT_CLICK_HOLD_MS = 250;
 function quickRightClick() {
   try { return localStorage.getItem('pd-quick-right-click') === '1'; } catch { return false; }
 }
+/** 438a2: above this many selected objects one box replaces their grips; 0 = never. */
+function gripLimit() {
+  try { const v = localStorage.getItem('pd-grip-limit'), n = Number(v); return v !== null && Number.isInteger(n) && n >= 0 ? n : GR.BOX_LIMIT; } catch { return GR.BOX_LIMIT; }
+}
 function showOptions() {
+  const limit = h('input', { id: 'opt-grip-limit', class: 'fld nbox', type: 'number', min: 0, max: 1000, step: 1, value: gripLimit(), 'data-testid': 'opt-grip-limit' });
+  const boxAbove = numStepper(limit, 'One selection box above', () => ({ step: 1, lo: 0, hi: 1000 }), { caption: h('label', { for: limit.id }, 'One selection box above (objects, 0 = never):') });
+  limit.addEventListener('change', () => {
+    const n = limit.value.trim() === '' ? NaN : Math.round(Number(limit.value));
+    if (Number.isFinite(n)) try { localStorage.setItem('pd-grip-limit', String(Math.min(1000, Math.max(0, n)))); } catch { note('Could not remember the selection box limit'); }
+    limit.value = gripLimit(); boxAbove.paint(); paintOverlay();
+  });
   const mode = select([['start', 'Start screen'], ['blank', 'Blank drawing']], startMode(), (value) => {
     try { localStorage.setItem('pd-start-mode', value); } catch { note('Could not remember At start'); }
   });
@@ -588,7 +599,7 @@ function showOptions() {
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const back = h('div', { class: 'pop-back' }, h('div', { class: 'pop-dialog', role: 'dialog', 'aria-label': 'Options' },
     h('strong', null, 'Options'), labelled('At start:', mode), recent,
-    h('label', { class: 'lbl inline' }, quick, 'Quick right-click = Enter, hold = menu'),
+    h('label', { class: 'lbl inline' }, quick, 'Quick right-click = Enter, hold = menu'), boxAbove,
     h('button', { class: 'btn', type: 'button', onclick: close }, 'Close')));
   document.body.append(back); document.addEventListener('keydown', onKey, true); mode.focus();
 }
@@ -6414,6 +6425,8 @@ function drawTools() {
     const ghosts = pdrag && pdrag.ghosts;
     if (ghosts) for (const gh of ghosts) out.push(s('polygon', { class: 'ghost', points: poly(PL.corners(gh.part, gh.pl).map(Y)) }));
     for (const x of items) outline(x, { class: 'sel-box sel-multi', 'stroke-dasharray': '6 6' });
+    const gd = gripDoc();
+    if (gripOn(gd) && gripList(gd)[0]?.kind === 'bbox') { done(); return; }       // 438a2: the one box (gripOvl) takes the place of these squares, readout and numbers
     const ub = A.unionBox(items.map(boxOf)), pad = 8 * k, x0 = ub[0] - pad, x1 = ub[2] + pad, yT = H - ub[3] - pad, yB = H - ub[1] + pad, xm = (x0 + x1) / 2, ym = (yT + yB) / 2;
     out.push(s('g', { class: 'grip-sq' }, [[x0, yT], [xm, yT], [x1, yT], [x0, ym], [x1, ym], [x0, yB], [xm, yB], [x1, yB]].map((q) => s('rect', { x: q[0] - 6 * k, y: q[1] - 6 * k, width: 12 * k, height: 12 * k }))));
     const whole = wholeGroup(), text = whole ? `Group of ${items.length}` : `${items.length} parts · ${fmt(ub[2] - ub[0])} × ${fmt(ub[3] - ub[1])}`;
@@ -8566,7 +8579,7 @@ function clickSelect(d, p, shift) {
     return;
   }
   if (e < 0) { if (!shift && d.sel.size) { setSel(d, new Set()); if (state.tool === 'shape') { setTool('select'); note('Shape tool ended'); } } return; }       // TODO 437a: a click on empty space ends Shape (Esc keeps the selection)
-  if (!shift && state.tool === 'select' && d.sel.has(e) && !groupOf(d.raw.groups, e)) {
+  if (!shift && state.tool === 'select' && d.sel.has(e) && !groupOf(d.raw.groups, e) && !bigSel(d)) {       // 438a2: in a big selection a click picks that object alone
     const box = OB.boxOf(d.fl, [...d.sel]);
     if (box) {
       if (!turnOk()) return;                                       // TODO 437b: a click within 0.5 s of the last one is a double-click's; the selection stays
@@ -10197,6 +10210,7 @@ function drawOvl(paint = false) {
   const gh = d && (d.lay ? gd : d), hintGrips = gh && gripOn(gh) ? gripList(gh) : [];
   ui.cmdUI.setHint('grip', !hintGrips.length ? '' : reduceRun(gh) ? 'Release the slider or press Enter to apply · Esc cancels'
     : state.tool === 'shape' ? 'Shape: click a node · Shift+click adds / removes · a box selects several · drag one to move them all · Delete removes · right-click breaks, joins, curves · Esc ends'
+    : hintGrips[0].kind === 'bbox' ? 'Drag a box handle to scale them all · drag inside to move · click one object for its grips · Esc clears'
     : hintGrips.some((g) => g.rect) ? 'Grips: drag an edge to resize · Shift = keep proportions · Esc cancels'
     : 'Grips: drag, or click one then click the new place · type x,y · Shift = straight · Esc cancels');
   const t = ui.tip;
@@ -12836,7 +12850,9 @@ function layDimDoc(d) {
   return v;
 }
 /** Do grips show? On a drawing tab (or a layout's objects) with the Select tool, something selected (not too many things). A single text shows them with its handles: the grip takes the click (gripDown runs first). */
-const gripOn = (d) => !!d && !state.drawingRotate && !state.match && !state.colourTool && gripDoc() === d && (state.tool === 'select' || state.tool === 'shape') && !state.setlen && !!d.sel && d.sel !== d.txoSel && d.sel.size > 0 && (d.sel.size <= GR.MAX_SELECTED || !!wholeDrawingGroup(d.raw.groups, d.sel)) && !textEditing();
+const gripOn = (d) => !!d && !state.drawingRotate && !state.match && !state.colourTool && gripDoc() === d && (state.tool === 'select' || state.tool === 'shape') && !state.setlen && !!d.sel && d.sel !== d.txoSel && d.sel.size > 0 && (d.sel.size <= GR.MAX_SELECTED || bigSel(d) || !!wholeDrawingGroup(d.raw.groups, d.sel)) && !textEditing();
+/** 438a2: is d's selection past the limit, so it gets one box and no per-object grips (not in the Shape tool; a whole group keeps its own box)? */
+const bigSel = (d) => { const n = gripLimit(); return n > 0 && state.tool === 'select' && !d.layDim && !!d.sel && d.sel.size > n && !wholeDrawingGroup(d.raw.groups, d.sel); };
 /** 164a: the drawing's attribute display mode (0 none, 1 normal, 2 all): the block attribute grips follow it. */
 const attMode = (d) => { const v = Number(d.raw.header?.$ATTMODE ?? 1); return Number.isFinite(v) ? v : 1; };
 /** Does a dimension of d show grips: a drawing tab, a PDF sheet, Compare's linked drawing or a layout's selected dimension (layDimDoc, TODO 345b3)? Not a layout's objects-as-a-drawing (it has no dimensions). */
@@ -12845,7 +12861,14 @@ const dimGripsOk = (d) => !d.lay && (!d.vlay || !!d.layDim);
 function gripList(d) {
   const ents = d.raw.entities, shape = state.tool === 'shape';
   const keys = shape ? shapeKeys(d) : null;       // TODO 139e1: the handles of the selected nodes are listed too
-  if (d.gripCache && d.gripCache.sel === d.sel && d.gripCache.ents === ents && d.gripCache.blocks === d.raw.blocks && d.gripCache.groups === d.raw.groups && d.gripCache.shape === shape && d.gripCache.keys === keys) return d.gripCache.list;       // blocks: an edited dimension keeps its entity list
+  // 438a2: 'box' = the big selection's box; 'none' = a big one on a layout that also holds placed parts, which a box of the objects alone would leave behind
+  const big = !bigSel(d) ? '' : d.vlay && gripModeBlocked() ? 'none' : 'box';
+  if (d.gripCache && d.gripCache.sel === d.sel && d.gripCache.ents === ents && d.gripCache.blocks === d.raw.blocks && d.gripCache.groups === d.raw.groups && d.gripCache.shape === shape && d.gripCache.keys === keys && d.gripCache.big === big) return d.gripCache.list;       // blocks: an edited dimension keeps its entity list
+  if (big) {
+    const box = big === 'box' && OB.boxOf(d.fl, [...d.sel]), e = d.sel.values().next().value;
+    d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, big, list: box ? GR.boxGrips(box).map((g) => ({ ...g, e, kind: 'bbox', box })) : [] };
+    return d.gripCache.list;
+  }
   const list = [], grouped = new Set();
   if (shape) {       // TODO 139a: the Shape tool lists the nodes of the selected objects (shape.js), no group, dimension or leader grips
     for (const e of d.sel) {
@@ -12855,7 +12878,7 @@ function gripList(d) {
       for (const g of nodes) list.push({ e, ...g });
       if (ent.type === 'SPLINE') for (const g of SHP.handlesOf(ent, nodes.filter((n) => keys.has(e + ':' + n.id)).map((n) => n.id))) list.push({ e, ...g });       // a Bezier curve's handles, on its selected nodes only
     }
-    d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, list: GR.capGrips(list) };
+    d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, big, list: GR.capGrips(list) };
     return d.gripCache.list;
   }
   for (const g of d.raw.groups || []) {
@@ -12877,20 +12900,34 @@ function gripList(d) {
     for (const g of GR.gripsOf(ent, attMode(d))) list.push({ e, ...g });
   }
   const shown = GR.capGrips(list);
-  d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, list: shown };
+  d.gripCache = { sel: d.sel, ents, blocks: d.raw.blocks, groups: d.raw.groups, shape, keys, big, list: shown };
   return shown;
 }
 const sheetPx = (d, p) => { const [sx, sy] = toSheetPt(d, p), r = ui.canvas.getBoundingClientRect(); return [(sx - view.ox) * view.scale + r.left, (sy - view.oy) * view.scale + r.top]; };
 /** The grip under a pointer position (8 px), or null. */
 function gripAt(d, cx, cy) {
-  return GR.pickGrip(gripList(d).map((g) => { const [px, py] = sheetPx(d, [g.x, g.y]); return [g, Math.hypot(cx - px, cy - py)]; }));       // a tie with a dimension's grip goes to the other object; the dimension's origin goes with it (dimsOnGrip)
+  const list = gripList(d), hit = GR.pickGrip(list.map((g) => { const [px, py] = sheetPx(d, [g.x, g.y]); return [g, Math.hypot(cx - px, cy - py)]; }));       // a tie with a dimension's grip goes to the other object; the dimension's origin goes with it (dimsOnGrip)
+  if (hit || list[0]?.kind !== 'bbox') return hit;
+  // 438a2: empty space inside the box moves them all (a press on an object is left to the object's own drag, which moves them too)
+  const p = toDrawing(d, cx, cy), [x0, y0, x1, y1] = list[0].box;
+  const empty = p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 && Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d)) < 0 && !(d.vlay ? partAt(d, p) : ownSnap(d, p, d.sel));       // an object's own point (a circle's centre) grabs from there (340)
+  return empty ? { ...list[0], id: 'in', x: p[0], y: p[1], base: undefined } : null;
+}
+/** 438a2: a click (no drag) on the box's centre mark or empty inside is a plain click there: on an object, just that one. */
+function boxClick(d, e) {
+  const p = toDrawing(d, e.clientX, e.clientY);
+  if (!d.vlay) { clickSelect(d, p, false); paintOverlay(); return; }
+  const k = Ed.hitEntity(edIndex(d), p[0], p[1], pickTol(d));
+  if (k < 0) { layoutBoxSelect({ x: e.clientX, y: e.clientY, shift: false, ctrl: false, moved: false }, e); return; }
+  const i = d.at.get(d.raw.entities[k]);
+  selectMany(groupIdxs(i), i); update();
 }
 /** The point under the pointer for a grip: the snaps (the 0.01 mm grid when free), and Shift / ORTHO along X or Y from where the rubber band starts. */
 function gripPick(g, cx, cy, shift, hover) {
   const d = g.d, f = d.factor, p = toDrawing(d, cx, cy);
   if (g.kind === 'handle') return p.length === 2 ? [Math.round(p[0] * f * 100) / 100 / f, Math.round(p[1] * f * 100) / 100 / f] : p;       // TODO 139e1: a Bezier handle goes where the pointer is: no snap, no tracking (grill R5)
-  let q = snapPoint(d, p, g.hots ? g.skip : g.e);                // not to the shape(s) being dragged: the old place is going away
-  const ref = g.mode || g.hots ? g.base : GR.refPoint(g.ent, g.id), base = ref && (g.mode || g.hots || !g.id.startsWith('e') && g.ent.type !== 'CIRCLE' && g.ent.type !== 'ARC') ? ref : null, straight = !!((shift || state.ortho) && base);       // a grip mode works from the hot grip itself
+  let q = snapPoint(d, p, g.skip || g.e);                // not to the shape(s) being dragged: the old place is going away
+  const ref = g.mode || g.hots ? g.base : GR.refPoint(g.ent, g.id), base = ref && (g.mode || g.hots || !g.id.startsWith('e') && g.ent.type !== 'CIRCLE' && g.ent.type !== 'ARC') ? ref : null, straight = !!((shift || state.ortho) && base && !g.pull);       // a grip mode works from the hot grip itself; a box handle (438a2) is never held to X / Y
   const tq = trackPick(d, p, q, base, straight, hover);
   if (tq) return tq;
   if (q.length === 2) q = [Math.round(q[0] * f * 100) / 100 / f, Math.round(q[1] * f * 100) / 100 / f];
@@ -12901,7 +12938,7 @@ function gripPick(g, cx, cy, shift, hover) {
 function gripAim(g, q, shift = false) {
   g.to = q; g.move = null;
   if (g.baseAsk || g.ref && g.ref.step !== 'new') { g.val = null; g.res = null; g.next = null; return; }       // picking a base point or the reference: nothing to preview yet
-  if (g.mode) { g.val = gripRefVal(g, GM.valueAt(GM.MODES[g.mode], g.base, q)); gripModeRun(g); return; }
+  if (g.mode) { g.val = gripRefVal(g, g.pull && !g.ref && GM.MODES[g.mode] === 'SCALE' ? GR.pullFactor(g.base, g.pull, q) : GM.valueAt(GM.MODES[g.mode], g.base, q)); gripModeRun(g); return; }
   if (g.hots) { gripStretchHots(g, q, shift); return; }
   const to = [g.pos[0] + q[0] - g.base[0], g.pos[1] + q[1] - g.base[1]];       // a Base point sets where the offset starts
   const r = g.opt ? GR.dragOption(g.ent, g.id, g.opts[g.opt], to) : GR.dragGrip(g.ent, g.id, to, shift, true);
@@ -12968,6 +13005,7 @@ function strandedDims() {
 const gripModeBlocked = () => curLay() && (selItems().some((x) => x.p.src !== 'loose' || !x.part.obj) || strandedDims());
 function gripModeTo(g, i) {
   if (gripModeBlocked()) { note('Grip Move / Rotate / Scale / Mirror take loose objects only here. Use the ribbon command for Parts'); return; }       // they act on the loose objects of the selection (a dimension or leader too, 156e1c), not on a Part
+  if (g.kind === 'bbox') i ||= 1;       // 438a2: a big selection's box has no one shape to Stretch: Move instead
   g.mode = i; g.opt = 0; g.move = null; g.res = null; g.err = null; g.next = null; g.val = null; g.to = null; g.ref = null; g.baseAsk = false; g.cursorPreview = false; g.cursorInput = null;
   if (g.cursor) gripAim(g, gripPick(g, g.cursor[0], g.cursor[1], false));
   state.msg = null; ui.cmdUI.message(GM.header(GM.MODES[g.mode])); renderCommand(); paintOverlay();
@@ -13069,7 +13107,7 @@ function gripHoverAt(e) {
   if (id === state.gripHover) return;
   state.gripHover = id; drawOvl();
   clearTimeout(gripOptTimer);
-  if (hit && !hit.group && hit.kind !== 'dim' && !ui.ctx && state.tool === 'select') gripOptTimer = setTimeout(() => gripOptionsOpen(hit), 300);       // 163a: the grip's options list after 300 ms of rest
+  if (hit && !hit.group && hit.kind !== 'dim' && hit.kind !== 'bbox' && !ui.ctx && state.tool === 'select') gripOptTimer = setTimeout(() => gripOptionsOpen(hit), 300);       // 163a: the grip's options list after 300 ms of rest
 }
 /** The hot grips (Shift-click) of d's selection as a Map 'e:id' → grip, or null when there are none or the selection / drawing changed since. */
 function hotsOf(d) {
@@ -13339,6 +13377,7 @@ function gripDown(e) {
   if (!gripOn(d)) return false;
   const hit = gripAt(d, e.clientX, e.clientY);
   if (!hit) return false;
+  if (hit.id === 'in' && (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) return false;       // 438a2: Shift / Ctrl inside the box still selects with a window
   if (hit.kind === 'dim' && d.layDim) {       // a layout dimension's grip (TODO 345b3): the layout's own dimension drag (placedMove / layDimTextEnd), as dimGrab on a drawing tab
     const g = dimGrab(d, sheetAt(e.clientX, e.clientY), hit);
     if (g) pdrag = { kind: 'dimtext', moved: false, part: d.layDim.part, placed: d.vlay.lay.placed[d.layDim.p.i], g, cx: e.clientX, cy: e.clientY };
@@ -13356,7 +13395,9 @@ function gripStart(d, hit, e) {
   const map = hotsOf(d), bezier = state.tool === 'shape' && d.raw.entities[hit.e]?.type === 'SPLINE';       // TODO 139e1: a Bezier node or handle goes through shape.js dragNodes as hot grips do
   const hots = (!e.shiftKey || state.tool === 'shape') && map && map.size > 1 && map.has(key) && hit.kind !== 'handle' ? [...map.values()] : bezier ? [hit] : null;       // a click on one of several hot grips: Stretch moves them all; the Shape tool's Shift+drag on a selected node too (139b2)
   if (!e.shiftKey) state.hots = null;                                // Shift: decided on release (gripUp: a click makes it hot, 155e3) or on the first move (a drag keeps proportions)
-  state.grip = { tog: e.shiftKey ? hit : null, hots, skip: hots && new Set(hots.map((x) => x.e)), ents: hots && new Map(hots.map((x) => [x.e, ldrPseudo(d, x.e) || d.raw.entities[x.e]])), nexts: null, d, e: hit.e, id: hit.id, ent: ldrPseudo(d, hit.e) || d.raw.entities[hit.e], next: null, to: null, label: null, kind: hit.kind, hot: false, moved: false, px: [e.clientX, e.clientY], sel: new Set(d.sel), mode: 0, opt: 0, opts: hots || e.shiftKey || state.tool === 'shape' ? [] : GR.optionsOf(ldrPseudo(d, hit.e) || d.raw.entities[hit.e], hit.id), base: [hit.x, hit.y], pos: [hit.x, hit.y], copy: false, acc: d.raw, hist: [], baseAsk: false, ref: null };
+  state.grip = { tog: e.shiftKey ? hit : null, hots, skip: hots && new Set(hots.map((x) => x.e)), ents: hots && new Map(hots.map((x) => [x.e, ldrPseudo(d, x.e) || d.raw.entities[x.e]])), nexts: null, d, e: hit.e, id: hit.id, ent: ldrPseudo(d, hit.e) || d.raw.entities[hit.e], next: null, to: null, label: null, kind: hit.kind, hot: false, moved: false, px: [e.clientX, e.clientY], sel: new Set(d.sel), mode: 0, opt: 0, opts: hots || e.shiftKey || state.tool === 'shape' || hit.kind === 'bbox' ? [] : GR.optionsOf(ldrPseudo(d, hit.e) || d.raw.entities[hit.e], hit.id), base: [hit.x, hit.y], pos: [hit.x, hit.y], copy: false, acc: d.raw, hist: [], baseAsk: false, ref: null };
+  // 438a2: a box handle starts in Scale about the opposite one, the centre or the inside in Move
+  if (hit.kind === 'bbox') Object.assign(state.grip, { tog: null, hots: null, skip: new Set(d.sel), mode: GM.MODES.indexOf(hit.base ? 'SCALE' : 'MOVE'), base: hit.base || [hit.x, hit.y], pull: hit.base ? [hit.x, hit.y] : null });
   state.msg = null; renderCommand(); renderEdit(); paintOverlay();       // renderEdit: the Undo button is on in a run
 }
 // ---- 163a Grip options: the list a line / arc grip offers after 300 ms of rest (AutoCAD's multifunctional grips) ----
@@ -13406,6 +13447,7 @@ function gripUp(e) {
   const g = state.grip;
   if (!g || g.hot) return;
   if (g.moved) { gripPut(g, e); return; }
+  if (g.kind === 'bbox' && !g.pull) { gripCancel(); boxClick(g.d, e); return; }
   if (state.tool === 'shape') {                                      // TODO 139a: a click selects the node alone, a Shift+click adds or removes it; no hot grip run
     if (g.kind === 'handle') { gripCancel(); return; }               // TODO 139e1: a click on a handle changes nothing
     const key = g.e + ':' + g.id, keys = new Set(g.tog ? shapeKeys(g.d) : []);
@@ -13419,7 +13461,7 @@ function gripUp(e) {
     paintOverlay(); return;
   }
   g.hot = true; g.cursor = [e.clientX, e.clientY];                  // a click on the grip: it is hot until the next click puts it down
-  ui.cmdUI.message(GM.header('STRETCH', g.copy)); renderCommand(); paintOverlay();
+  ui.cmdUI.message(GM.header(GM.MODES[g.mode], g.copy)); renderCommand(); paintOverlay();
 }
 function gripCancel() { state.grip = null; trackClear(); renderCommand(); renderEdit(); paintOverlay(); }
 /** Puts the dragged grip down: one undo step, named for what it did; the selection stays. */
@@ -13565,8 +13607,29 @@ function gripModeOvl(d, out, grips, g, square) {
     const sh = previewShape(ent, f);
     if (sh) out.push(s('path', { class: 'gr-mode', transform: drawingTransform(d), d: DR.svgPath(sh, state.sheetH), 'data-testid': 'grip-preview' }));
   }
-  for (const x of gripList(d)) grips.push(square([x.x, x.y], x.e === g.e && x.id === g.id, x.e + ':' + x.id, x.tri));
+  const list = gripList(d);
+  if (list[0]?.kind === 'bbox') boxOvl(d, out, 1 / view.scale, grips, list, square, g.id);
+  else for (const x of list) grips.push(square([x.x, x.y], x.e === g.e && x.id === g.id, x.e + ':' + x.id, x.tri));
   return g.res && g.to ? { text: GM.readout(M, g.base, g.val, f, drawingUnit()), px: g.cursor || sheetPx(d, g.to) } : null;
+}
+/** 438a2: the one box of a big selection: dashed outline, "N objects" tag, 8 handles and the centre mark (it follows a drag of the objects). */
+function boxOvl(d, out, k, grips, list, square, hot) {
+  const move = state.entityDrag?.d === d ? state.entityDrag : null, dx = move?.dx || 0, dy = move?.dy || 0;
+  const [x0, y0, x1, y1] = list[0].box, cor = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => toSheetPt(d, [x + dx, y + dy]));
+  const left = Math.min(...cor.map((c) => c[0])), top = Math.min(...cor.map((c) => c[1])), text = `${d.sel.size} objects`, tw = (text.length * 7 + 18) * k;
+  out.push(s('polygon', { class: 'sel-box drawing-group-box', points: cor.map((c) => c.join(',')).join(' '), 'data-testid': 'sel-bbox' }),
+    s('rect', { class: 'group-tag', x: left, y: top - 30 * k, width: tw, height: 22 * k, rx: 4 * k }),
+    s('text', { class: 'group-tag-text', x: left + tw / 2, y: top - 14 * k, 'text-anchor': 'middle', 'font-size': 12 * k, 'data-testid': 'sel-bbox-tag' }, text));
+  for (const x of list) {
+    if (x.id === 'c') {
+      const [sx, sy] = toSheetPt(d, [x.x + dx, x.y + dy]), px = (sx - view.ox) / k, py = (sy - view.oy) / k;
+      grips.push(s('path', { class: 'gr-cross', d: `M${px - 5} ${py - 5}l10 10M${px + 5} ${py - 5}l-10 10`, 'data-testid': 'sel-bbox-centre' }));
+      continue;
+    }
+    const el = square([x.x + dx, x.y + dy], x.id === hot, x.e + ':' + x.id);
+    el.firstChild.setAttribute('data-testid', 'box-handle');
+    grips.push(el);
+  }
 }
 /** Grips, and while one is dragged: the original as a dashed ghost, the new shape dashed, the hot grip, and the readout. Returns the readout tip or null. */
 function gripOvl(d, out, k, grips) {
@@ -13625,6 +13688,7 @@ function gripOvl(d, out, k, grips) {
     return null;
   }
   const list = gripList(d);
+  if (list[0]?.kind === 'bbox') { boxOvl(d, out, k, grips, list, square); return null; }
   for (const x of list.filter((x) => x.group)) {
     const move = state.entityDrag?.d === d && x.group.members.every((i) => state.entityDrag.sel.has(i)) ? state.entityDrag : null;
     const dx = move?.dx || 0, dy = move?.dy || 0, pad = 7 * k;
@@ -15642,7 +15706,7 @@ function cmpDown(e) {
     if (x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad) return false;
   }
   const source = editable(), p = source && toDrawing(source, e.clientX, e.clientY);
-  if (source && (e.target.closest('[data-rot], [data-pivot]') || gripOn(source) && gripAt(source, e.clientX, e.clientY) || dimGrab(source, p)?.text)) return false;       // a press on the selected dimension's text moves it in its drawing (TODO 345a); on its line the snapshot moves, as before
+  if (source && (e.target.closest('[data-rot], [data-pivot]') || gripOn(source) && (gripAt(source, e.clientX, e.clientY) || gripList(source)[0]?.kind === 'bbox' && (source.sel.has(hitAt(source, p)) || ownSnap(source, p, source.sel))) || dimGrab(source, p)?.text)) return false;       // a press on the selected dimension's text moves it in its drawing (TODO 345a); on its line the snapshot moves, as before, except in a big selection (438a2: its objects move)
   const target = ref === item ? c.items.find((x) => x !== item && x.checked && x.visible) : ref?.visible ? ref : null;
   let grab, g;                        // looked up at the first move, so a click builds no snap index (150 000 entities: 350 ms, TODO 327)
   c.moving = true;
