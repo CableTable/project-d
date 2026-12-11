@@ -7700,6 +7700,7 @@ try {
       await pick(120, 100); await connected(120, 100); await count(4);
       await pick(120, 100, 'Control'); await count(3); // only one member is removed
       await connected(80, 80); await count(4); // empty space uses the selected seeds
+      await p.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
       await pick(100, 120); await count(4); // a selected member turns on rotate arrows for the whole selection
       await p.locator('.ovl [data-rot]').first().waitFor();
       assert.equal(await p.locator('.ovl [data-rot]').count(), 4);
@@ -11820,6 +11821,7 @@ try {
   await step('placing: click again to turn it by hand (arrows, pivot, ghost, Shift snaps to 15°); click once more or Esc ends', async () => {
     await page.locator('[data-group=parts] .part-hit').first().click({ force: true });
     const q = await partPoint(0.5);
+    await page.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
     await page.mouse.click(q.x, q.y);
     const controls = async () => (await page.waitForFunction(() => {
       const arrow = document.querySelector('[data-group=tools] [data-rot="0"]'), pivot = document.querySelector('[data-group=tools] [data-pivot]');
@@ -11899,10 +11901,12 @@ try {
     await t('rot-pivot').selectOption('centre');
     // click once more: back to the plain selection (and Esc does the same)
     const q2 = await partPoint(0.5);
+    await page.waitForTimeout(600);       // TODO 437b: 0.5 s since the last click
     await page.mouse.click(q2.x, q2.y);
     assert.equal(await page.locator('[data-group=tools] [data-rot]').count(), 0);
     assert.equal(await page.locator('[data-group=tools] .grip-sq').count(), 1);
     const q3 = await partPoint(0.5);
+    await page.waitForTimeout(600);       // TODO 437b: 0.5 s since the last click
     await page.mouse.click(q3.x, q3.y);
     assert.equal(await page.locator('[data-group=tools] [data-rot]').count(), 4);
     await page.keyboard.press('Escape');
@@ -18370,6 +18374,7 @@ try {
       const groupOf2 = () => page.waitForFunction(() => document.querySelector('[data-testid=pp-name]').textContent === 'Group of 2');
       await groupOf2();
       assert.equal(await page.locator('[data-group=tools] [data-rot]').count(), 0, 'no arrows after the first click');
+      await page.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
       await click(150, 330);
       await page.waitForFunction(() => document.querySelectorAll('[data-group=tools] [data-rot]').length === 4);
       await said(/^Angle </);            // the second click turns the Rotate mode on
@@ -18437,7 +18442,7 @@ try {
       assert.ok(moved(before.plate.own, s.plate.own) > 10 && Math.abs(moved(before.plate.own, s.plate.own) - moved(before.plate.con, s.plate.con)) < 0.05, 'the Plate and its contour moved by the same');
       assert.equal(moved(before.block.own, s.block.own), 0); assert.equal(moved(before.block.con, s.block.con), 0, 'the Block and its contour stayed');
       // after Ungroup: the Block turns by hand with its contour; the Plate and its contour stay
-      await click(440, 340); await click(440, 340);
+      await click(440, 340); await page.waitForTimeout(600); await click(440, 340);       // TODO 437b: 0.5 s between the two clicks
       await page.waitForFunction(() => document.querySelectorAll('[data-group=tools] [data-rot]').length === 4);
       await said(/^Angle </);            // the second click's update is done: arrows and pivot are where the drag reads them
       await turnBy(30);
@@ -19814,6 +19819,7 @@ try {
     await openGrips(writeDxf(raw), 'pivot-338.dxf');
     const before = await savedDoc();
     await click(45, 30); await gripWhen(3);
+    await page.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
     await click(45, 30); await frames();
     await page.locator('.ovl [data-rot]').first().waitFor(); assert.equal(await page.locator('.ovl [data-rot]').count(), 4);
     await settle338('.ovl');
@@ -19848,6 +19854,7 @@ try {
     const [x0, y0, x1, y1] = placedBox(lay.parts.plate, lay.placed[0]), [, v0, u1] = placedBox(lay.parts.other, lay.placed[1]);
     const centre = await exact338((x0 + x1) / 2, (y0 + y1) / 2);
     await page.locator('[data-group=parts] .part-hit').first().click({ force: true });
+    await page.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
     await page.mouse.click(centre.x, centre.y);
     await page.waitForFunction(() => document.querySelectorAll('[data-group=tools] [data-rot]').length === 4);
     await settle338('[data-group=tools]');
@@ -19880,7 +19887,7 @@ try {
     await t('cmp-run').click(); await page.waitForFunction(() => /difference/.test(document.querySelector('[data-testid=cmp-count]').textContent));
     await t('cmp-name-1').click(); await page.locator('[data-tool=select]').click();
     await page.keyboard.press('Escape'); await frames();
-    await click(45, 30); await frames(); await click(45, 30); await frames();
+    await click(45, 30); await frames(); await page.waitForTimeout(600); await click(45, 30); await frames();       // TODO 437b: 0.5 s between the two clicks
     await page.locator('.ovl [data-rot]').first().waitFor(); assert.equal(await page.locator('.ovl [data-rot]').count(), 4);
     await settle338('.ovl');
     const own = await exact338(120, 30), other = await exact338(45, 30);
@@ -20199,6 +20206,7 @@ try {
     await openGrips(writeDxf(raw), 'corner-rotate.dxf');
     const before = await savedDoc();
     await click(45, 30); await gripWhen(3);
+    await page.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
     await click(45, 30); await frames();
     const arrows = page.locator('.ovl [data-rot]');
     assert.equal(await arrows.count(), 4); await gripWhen(0);
@@ -20240,7 +20248,7 @@ try {
     const sameGeometry = (got, expected) => {
       for (let i = 0; i < expected.entities.length; i++) for (const c of [10, 20, 11, 21]) approx(fieldOf(got.entities[i], c), fieldOf(expected.entities[i], c), 1e-4, `entity ${i} field ${c}`);
     };
-    const clickLine = async (doc) => { const e = doc.entities[0]; await click(fieldOf(e, 10) * .75 + fieldOf(e, 11) * .25, fieldOf(e, 20) * .75 + fieldOf(e, 21) * .25); await frames(); };
+    const clickLine = async (doc) => { const e = doc.entities[0]; await page.waitForTimeout(600); await click(fieldOf(e, 10) * .75 + fieldOf(e, 11) * .25, fieldOf(e, 20) * .75 + fieldOf(e, 21) * .25); await frames(); };
     const pv = await pivotPoint(), center = await at(70, 30);
     approx(pv.x, center.x, .1); approx(pv.y, center.y, .1);
     for (const theme of ['light', 'dark']) {
@@ -20264,7 +20272,7 @@ try {
     await page.keyboard.press('Control+z'); sameGeometry(await savedDoc(), before);
     // Pivot movement did not add an undo step; a cancelled turn adds none either.
     const history = await histLabels();
-    await click(45, 30); await click(45, 30); await frames(); await turn(40, false, true);
+    await click(45, 30); await page.waitForTimeout(600); await click(45, 30); await frames(); await turn(40, false, true);       // TODO 437b: 0.5 s between the two clicks
     assert.equal(await arrows.count(), 0); await gripWhen(3); sameGeometry(await savedDoc(), before);
     assert.deepEqual(await histLabels(), history, 'Esc during a turn adds no undo step');
     await click(45, 30); await frames(); await boxSelect('window', [await at(80, 55), await at(85, 60)]); await frames();       // TODO 391a: an empty click-click rectangle clears
@@ -20276,13 +20284,13 @@ try {
     await page.keyboard.press('Control+z');
     // Several selected entities share one box, one pivot and one undo step.
     addEntities(raw, dxfLine(30, 65, 100, 80)); await openGrips(writeDxf(raw), 'corner-rotate-multiple.dxf');
-    const multiple = await savedDoc(); await page.keyboard.press('Control+a'); await click(45, 30); await frames();
+    const multiple = await savedDoc(); await page.keyboard.press('Control+a'); await page.waitForTimeout(600); await click(45, 30); await frames();       // TODO 437b: 0.5 s since the last click
     assert.equal(await arrows.count(), 4); await gripWhen(0);
     await turn(23, true); sameGeometry(await savedDoc(), rotateEntities(multiple, new Set([0, 1]), [70, 55], 30));
     await page.keyboard.press('Control+z'); sameGeometry(await savedDoc(), multiple);
     for (const selector of ['.or.layer[data-file-layer="0"] [data-act=vis]', '.or.layer[data-layer="0"] [data-act=vis]']) {
       const history = await histLabels();
-      await page.keyboard.press('Control+a'); await click(45, 30); await frames();
+      await page.keyboard.press('Control+a'); await page.waitForTimeout(600); await click(45, 30); await frames();       // TODO 437b: 0.5 s since the last click
       const a = await arrow();
       await page.locator('[data-tab=objects]').click();
       const eye = panelControl(page, page.locator(selector));
@@ -20295,7 +20303,7 @@ try {
       await eye.click();
     }
     await freshLayoutWithPlate(); await partTab();
-    const q = await partPoint(.5); await page.mouse.click(q.x, q.y); await frames();
+    const q = await partPoint(.5); await page.waitForTimeout(600); await page.mouse.click(q.x, q.y); await frames();       // TODO 437b: 0.5 s since the last click
     assert.equal(await page.locator('[data-group=tools] [data-rot]').count(), 4);
     const a = await arrowPoint(0), lp = await pivotPx(), theta = Math.PI / 6, dx = a.x - lp.x, dy = a.y - lp.y;
     await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.keyboard.down('Shift');
@@ -21779,7 +21787,7 @@ try {
       };
       await opens('second press just off outline', mid, drift);
       const p = await at(...mid); await page.mouse.click(p.x, p.y); await frames();
-      await page.mouse.click(p.x, p.y); await frames();       // too slow for a double-click: selected, then rotate arrows
+      await page.waitForTimeout(600); await page.mouse.click(p.x, p.y); await frames();       // too slow for a double-click (TODO 437b: 0.5 s): selected, then rotate arrows
       assert.equal(await page.locator('.drawing-rotate-box').count(), 1, name);
       await opens('over the rotate arrows', mid);
       await typeCmd('compare'); await opens('Compare', mid); await opens('Compare, slipped release', mid, slipped);
@@ -21851,6 +21859,62 @@ try {
     await dbl(100, 600);
     assert.ok(await tool('select').count(), 'Layout: a locked object opens no nodes');
     await said(/A locked object\. Unlock it to edit its nodes/);
+    await closeTabs(/./);
+  });
+
+  // TODO 437b: the click-again rotate needs 0.5 s since the last click; a double-click opens the nodes instead
+  const turnGate437b = async (where, [x, y], groupAt = null) => {
+    const tool = (name) => page.locator(`[data-tool=${name}].on`), arrows = () => page.locator('[data-rot]').count();
+    const slow = () => page.waitForTimeout(600);
+    const dbl = async () => { const p = await at(x, y); await page.mouse.dblclick(p.x, p.y); await frames(); };
+    await click(x + 200, y + 40); await frames();       // empty space: nothing selected
+    await click(x, y); await frames();
+    assert.ok(await gripCount() > 0, where + ': the click selects');
+    assert.equal(await arrows(), 0, where + ': the selecting click starts no rotate');
+    await click(x, y); await frames();       // 3d: a 2nd click inside 0.5 s is an ordinary click
+    assert.equal(await arrows(), 0, where + ': a quick 2nd click does not turn rotate on');
+    assert.ok(await gripCount() > 0, where + ': and the selection stays');
+    await slow(); await click(x, y); await frames();
+    assert.equal(await arrows(), 4, where + ': a click 0.6 s later turns rotate on');
+    await slow(); await click(x, y); await frames();
+    assert.equal(await arrows(), 0, where + ': a click 0.6 s later turns rotate off');
+    await slow(); await dbl();
+    assert.ok(await tool('shape').count(), where + ': a fast double-click opens the nodes (437a)');
+    assert.equal(await arrows(), 0, where + ': and leaves rotate off');
+    await page.keyboard.press('Escape'); await frames();
+    assert.ok(await tool('select').count(), where + ': Esc returns to Select');
+    assert.ok(await gripCount() > 0, where + ': Esc keeps the object selected (437a Q10)');
+    if (groupAt) {       // 437a Q7: a group opens no nodes
+      await groupAt();
+      await slow(); await dbl();
+      assert.ok(await tool('select').count(), where + ': a double-click on a grouped object\'s outline opens no nodes');
+      assert.equal(await tool('shape').count(), 0);
+    }
+  };
+
+  await step('TODO 437b: Drawings click again turns rotate on only 0.5 s after the last click; a fast double-click opens nodes, a group opens none', async () => {
+    const raw = newDoc(4);
+    addEntities(raw, dxfPoly([[20, 30], [80, 30], [80, 70], [20, 70]], { closed: true }), dxfLine(120, 30, 180, 30));
+    await openGrips(writeDxf(raw), 'turn-437b.dxf');
+    await turnGate437b('Drawings', [35, 30], async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+a'); await page.keyboard.press('Control+g'); await frames(); });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 437b: Layouts click again turns rotate on only 0.5 s after the last click; a fast double-click opens nodes, a group opens none', async () => {
+    await freshLayoutWithPlate();
+    await typeCmd('polyline'); for (const p of ['50,600', '150,600', '150,680']) await typeCmd(p);
+    await typeCmd(''); await typeCmd('polyline'); for (const p of ['250,600', '350,600', '350,680']) await typeCmd(p);
+    await typeCmd(''); await page.locator('[data-tool=select]').click();
+    await turnGate437b('Layouts', [75, 600], async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+a'); await page.keyboard.press('Control+g'); await frames(); });
+    await closeTabs(/./);
+  });
+
+  await step('TODO 437b: Compare click again turns rotate on only 0.5 s after the last click; a fast double-click opens nodes', async () => {
+    const raw = newDoc(4);
+    addEntities(raw, dxfPoly([[20, 30], [80, 30], [80, 70], [20, 70]], { closed: true }), dxfLine(120, 30, 180, 30));
+    await openGrips(writeDxf(raw), 'turn-437b-cmp.dxf');
+    await typeCmd('compare');
+    await turnGate437b('Compare', [35, 30]);
     await closeTabs(/./);
   });
 
@@ -41431,6 +41495,7 @@ try {
     const rawRot = newDoc(4); addEntities(rawRot, dxfLine(20, 30, 120, 30));
     await openGrips(writeDxf(rawRot), 'rotate337.dxf');
     let p0 = await at(45, 30); await page.mouse.click(p0.x, p0.y); await gripWhen(3);
+    await page.waitForTimeout(600);       // TODO 437b: a click-again turn needs 0.5 s since the last click
     p0 = await at(45, 30); await page.mouse.click(p0.x, p0.y); await gripWhen(0);
     await page.waitForFunction(() => document.querySelector('.ovl .drawing-rotate-box'));
     const rotBox = '.ovl .drawing-rotate-box', rot1 = await drawn(rotBox);

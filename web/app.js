@@ -63,7 +63,7 @@ import * as MD from './modify.js';
 import * as AR from './array.js';
 import { movePoint, movePrompt, parseArrayCount, arrayOffsets } from './move.js';
 import { dragTarget } from './drag.js';
-import { rotateEntities, rotationAngle, rotationDragAngle, rotationMatrix, referenceTurn } from './rotate.js';
+import { rotateEntities, rotationAngle, rotationDragAngle, rotationMatrix, referenceTurn, turnAllowed } from './rotate.js';
 import { scaleEntities, scaleFactor, scaleDistance, scaleMatrix, referenceFactor } from './scale.js';
 import { filletEntities, filletPolylineShape, filletAllPolyline, chamferEntities, chamferSegment, chamferAllPolyline } from './fillet.js';
 import { breakEntity, breakAtPoint, breakWhy } from './break.js';
@@ -4413,6 +4413,8 @@ function placedMove(e) {
   p.label = { text: fmt1(lay.placed[p.idx].rot) + '°' };
   selLooseMany = p.idxs; queueUpdate();
 }
+const clickUp = { prev: null, at: null };       // TODO 437b: the last two left-button releases on the canvas (e.timeStamp, ms)
+const turnOk = () => turnAllowed(clickUp.prev, clickUp.at);
 function placedUp() {
   const p = pdrag;
   pdrag = null;
@@ -4436,6 +4438,7 @@ function placedUp() {
       if (cursorTool()?.layoutRotate && DI.hasTyped(cursorInput())) { cursorCommit(); return; }   // a typed Rotate angle: the click applies it
       if (one >= 0 && one !== state.sel) { const keep = selIdxs(); state.sel = one; state.picks = keep; }       // the turn arrows follow the part, not its contour (setting sel clears the picks)
       if (selectedPlaced().p.lock) { note(LOCKED); return; }
+      if (!turnOk()) return;                                       // TODO 437b: a click within 0.5 s of the last one is a double-click's
       state.mode = state.mode === 'rotate' ? 'select' : 'rotate'; state.pivot = centrePivot(); state.rotCopy = false; state.lref = null;
       update();
       if (state.mode === 'select') note('Rotate done');
@@ -7173,6 +7176,7 @@ function attachCanvasEvents() {
     }
     pan = null; c.classList.remove('panning');
   };
+  c.addEventListener('pointerup', (e) => { if (e.button === 0) { clickUp.prev = clickUp.at; clickUp.at = e.timeStamp; } }, true);       // capture: before the handlers (and Compare's window one) read the gap
   c.addEventListener('pointerup', (e) => {
     if (outlineFirst && outlineFirst.press === press && (drag?.moved || pdrag?.moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 4)) outlineFirst = null;
     if (e.button === 0 && areaPointer === e.pointerId) {
@@ -8552,6 +8556,7 @@ function clickSelect(d, p, shift) {
   if (!shift && state.tool === 'select' && d.sel.has(e) && !groupOf(d.raw.groups, e)) {
     const box = OB.boxOf(d.fl, [...d.sel]);
     if (box) {
+      if (!turnOk()) return;                                       // TODO 437b: a click within 0.5 s of the last one is a double-click's; the selection stays
       state.drawingRotate = state.drawingRotate ? null : { d, box, pivot: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] };
       state.gripHover = null; paintOverlay();
       note(state.drawingRotate ? 'Rotate: drag a corner arrow · Shift = 15° · drag ◎ to move the pivot · Esc ends' : 'Rotate done');
@@ -13216,10 +13221,10 @@ function openOutlineNodes(e, prior) {
   if (lay) {
     const slot = d.at.get(ent), k = placedNow.findIndex((q) => q.src === 'loose' && q.i === slot);
     const hit = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-i]')).find(Boolean);
-    if (k < 0 || (hit && +hit.dataset.i !== k) || (inside && groupIdxs(k).length > 1)) return;       // a group: today's way only (437a Q7)
+    if (k < 0 || (hit && +hit.dataset.i !== k) || groupIdxs(k).length > 1) return;       // a group opens no nodes, on its outline too (437a Q7, 437b)
     state.mode = 'select'; state.rotCopy = false;
     selectMany(groupIdxs(k), k); update();
-  } else if (inside && groupOf(d.raw.groups, i)) return;
+  } else if (groupOf(d.raw.groups, i)) return;
   else setSel(d, new Set([i]));
   setTool('shape');
 }

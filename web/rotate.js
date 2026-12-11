@@ -11,6 +11,10 @@ export function rotationAngle(pivot, point, shift = false) {
   return shift ? Math.round(a / 15) * 15 : a;
 }
 
+/** TODO 437b: a click on a selected object turns rotate on / off only when the click before it was released 500 ms or more earlier (faster = a double-click: node edit). Times in ms; no previous click = allowed. */
+export const TURN_GAP = 500;
+export const turnAllowed = (prevUp, up) => prevUp == null || up - prevUp >= TURN_GAP;
+
 /** Reference: the turn that takes the reference angle to the new angle (degrees). */
 export const referenceTurn = (reference, next) => next - reference;
 

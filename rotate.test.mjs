@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from './web/dxf-write.js';
 import { flatten, mapply, readDxf } from './web/drawing.js';
-import { rotateEntities, rotationAngle, rotationDragAngle, rotationMatrix, referenceTurn } from './web/rotate.js';
+import { rotateEntities, rotationAngle, rotationDragAngle, rotationMatrix, referenceTurn, TURN_GAP, turnAllowed } from './web/rotate.js';
 import { addDimension, buildDim } from './web/edit.js';
 
 const value = (e, code) => +e.r.v[e.r.c.indexOf(code)];
@@ -184,4 +184,14 @@ test('Reference: the turn is the new angle minus the reference angle', () => {
   assert.equal(referenceTurn(0, 0), 0);
   assert.equal(referenceTurn(90, 30), -60);
   assert.equal(referenceTurn(rotationAngle([0, 0], [1, 1]), rotationAngle([0, 0], [0, 1])), 45);
+});
+
+test('TODO 437b: a click-again turn needs 500 ms or more since the last release', () => {
+  assert.equal(TURN_GAP, 500);
+  assert.equal(turnAllowed(null, 1000), true);       // no click before it
+  assert.equal(turnAllowed(1000, 1500), true);       // exactly 0.5 s
+  assert.equal(turnAllowed(1000, 1600), true);
+  assert.equal(turnAllowed(1000, 1499.9), false);
+  assert.equal(turnAllowed(1000, 1250), false);      // a double-click's second click
+  assert.equal(turnAllowed(1000, 61000), true);      // no upper limit
 });
