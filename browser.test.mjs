@@ -6157,6 +6157,8 @@ try {
       return { name: dl.suggestedFilename(), buffer: readFileSync(await dl.path()) };
     };
     try {
+      // Keep the automatic title block date stable across midnight.
+      await titlePage.clock.setFixedTime(new Date('2026-06-15T12:00:00'));
       await titlePage.goto(URL_);
       const raw = newDoc();
       addEntities(raw, dxfLine(0, 0, 100, 0), dxfLine(100, 0, 100, 200), dxfLine(100, 200, 0, 200), dxfLine(0, 200, 0, 0));
@@ -7202,6 +7204,8 @@ try {
     const openFull = async () => { await q('pdf-fullscreen').click(); await q('pdf-full').waitFor(); await inked('pdf-full-canvas'); };
     const centre = async () => { const b = await q('pdf-full-canvas').boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); return b; };
     try {
+      // Keep the printed date stable between the two preview snapshots.
+      await p.clock.setFixedTime(new Date('2026-06-15T12:00:00'));
       await p.goto(URL_);
       await openTab('full-screen.dxf', writeDxf(layoutRaw(lay)));
       await open();
